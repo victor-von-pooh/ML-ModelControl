@@ -422,8 +422,8 @@ def infer(
     if estimate is None or set(counted) - set(bad):
         result["issues"].append(vars(Issue(
             "warning", "no_estimate",
-            "パラメータ数を前もって数えられない部品があるので, 上限を確かめ"
-            "ずに計算します"
+            "パラメータ数を前もって数えられない部品があるので, 上限を確認"
+            "せずに計算します"
         )))
 
     # cpu で組み立て, 入力の例をノードごとに計算

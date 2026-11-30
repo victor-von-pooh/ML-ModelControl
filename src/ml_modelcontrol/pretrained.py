@@ -61,7 +61,7 @@ WEIGHT_OVERRIDE_PARAMS = (
 # 手元のパスと, 置き場の名前の形でない名前の説明 (サーバーにディレクトリが
 # あるかを文で分からせないように 1 つにまとめる)
 LOCAL_SOURCE = (
-    "読めなかった (手元のパスか, Hugging Face の置き場の名前の形でない. "
+    "読めなかった (手元のパスか, Hugging Face のリポジトリの名前の形でない. "
     "配布元の情報が無い)"
 )
 
@@ -108,7 +108,7 @@ ATTRIBUTION_TABLE = (
 )
 
 # 表に無いライセンスと, 配布元の説明で確かめられなかった重みの表示の義務
-ATTRIBUTION_UNKNOWN = "配布元の条件を原文で確かめ, 求められる表示をする"
+ATTRIBUTION_UNKNOWN = "配布元の条件を原文で確認し, 求められる表示をする"
 
 # 重みの大きさを読むファイル (ライブラリが読む順. 分けたファイルは全ての
 # 合計)
@@ -164,17 +164,17 @@ GATED_TEXT = {
     "no_token": (
         "環境変数 HF_TOKEN (無ければ HUGGING_FACE_HUB_TOKEN) にトークンが"
         "無い. 配布元のページで申請し, 通ったアカウントのトークンを "
-        "HF_TOKEN に設定してから, 起動し直して読み直す"
+        "HF_TOKEN に設定してから, 起動し直して読み込み直す"
     ),
     "invalid_token": (
         "環境変数 HF_TOKEN (無ければ HUGGING_FACE_HUB_TOKEN) のトークンが"
         "無効. Hugging Face の設定のページでトークンを作り直して設定し, "
-        "起動し直して読み直す"
+        "起動し直して読み込み直す"
     ),
     "not_granted": (
         "環境変数 HF_TOKEN (無ければ HUGGING_FACE_HUB_TOKEN) のトークンの"
         "アカウントでは申請が通っていない (申請していないか, 審査の途中). "
-        "配布元のページで申請し, 通ってから読み直す"
+        "配布元のページで申請し, 通ってから読み込み直す"
     )
 }
 
@@ -190,7 +190,7 @@ class GatedWeightsError(ValueError):
         self.hub_id = hub_id
         self.url = f"{hub_endpoint()}/{hub_id}" if hub_id else None
         where = (
-            f" (置き場 {hub_id}, 配布元のページ {self.url})" if hub_id else ""
+            f" (リポジトリ {hub_id}, 配布元のページ {self.url})" if hub_id else ""
         )
 
         # 親クラスのコンストラクタを呼び出す
@@ -810,7 +810,7 @@ def timm_info(
         info = make_info("timm", model_name)
         info["source"] = (
             "読めなかった (pretrained_cfg を辞書で書いていて, 読む重みの"
-            "出どころを確かめられない)"
+            "出どころを確認できない)"
         )
         return info
 
@@ -838,7 +838,7 @@ def timm_info(
     if license_id:
         info["license"] = license_id
         info["source"] = (
-            "timm のモデルの設定から読んだ (配布元の説明では確かめていない)"
+            "timm のモデルの設定から読んだ (配布元の説明では確認していない)"
             + (f". {info['source']}" if info["source"] else "")
         )
     elif not info["source"]:
@@ -891,7 +891,7 @@ def smp_info(params: dict, fetch: bool) -> dict:
     else:
         info["source"] = (
             "読めなかった (segmentation_models_pytorch が無いか, 符号化器と"
-            "重みの組に置き場の情報が無い)"
+            "重みの組にリポジトリの情報が無い)"
         )
 
     return info
@@ -952,7 +952,7 @@ def library_info(spec: UnitSpec, params: dict) -> dict:
     info = make_info(spec.source, " ".join(names) or spec.name)
     info["source"] = (
         f"読めなかった ({spec.source} の重みには機械で読めるライセンスの"
-        "情報が無い. 配布元のページで確かめる)"
+        "情報が無い. 配布元のページで確認する)"
     )
 
     return info
@@ -1090,17 +1090,17 @@ def finish_info(info: dict) -> dict:
             ". 申請制の重みで, 研究や評価だけに使い, 商用の製品には使わない"
         )
     elif info["gated"]:
-        message += ". 申請制の重み (配布元のページで条件を確かめる)"
+        message += ". 申請制の重み (配布元のページで条件を確認する)"
     elif status == "noncommercial":
         message += ". 研究や評価だけに使い, 商用の製品には使わない"
     elif not info["confirmed"]:
         message += (
-            ". 配布元の説明で確かめられなかったので, 配布元のページで確かめる"
+            ". 配布元の説明で確認できなかったので, 配布元のページで確認する"
         )
     elif status == "unknown" and info["license"]:
-        message += ". 独自の条件か制限つきなので, 配布元の条件を原文で確かめる"
+        message += ". 独自の条件か制限つきなので, 配布元の条件を原文で確認する"
     elif status == "unknown":
-        message += ". 配布元のページで条件を確かめる"
+        message += ". 配布元のページで条件を確認する"
     info["message"] = message
 
     # 表示の義務と出どころの表記の例

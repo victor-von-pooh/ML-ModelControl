@@ -817,7 +817,7 @@ def check_node(
         issues.append(Issue(
             "warning", "unchecked_model",
             "Hugging Face のモデルの名前と設定は, 組み立てと形の推定のときに"
-            "読み込むまで確かめられません", node=name,
+            "読み込むまで確認できません", node=name,
             location="params.model_name"
         ))
 
@@ -1039,7 +1039,7 @@ def check_weights(name: str, weights: Any, issues: list[Issue]) -> None:
     if len(sources) != 1:
         errors.append((
             "weights", "weights の出どころは path (ファイル), hub (Hugging "
-            "Face の置き場), unit (学習済みの部品) のどれか 1 つにして"
+            "Face のリポジトリ), unit (学習済みの部品) のどれか 1 つにして"
             "ください"
         ))
     state_key = weights.get("state_key")
@@ -1058,12 +1058,12 @@ def check_weights(name: str, weights: Any, issues: list[Issue]) -> None:
         not valid_hub_id(weights["hub"])
     ):
         errors.append((
-            "weights.hub", "hub は Hugging Face の置き場の名前 "
+            "weights.hub", "hub は Hugging Face のリポジトリの名前 "
             "(組織/名前) にしてください"
         ))
     if "hub" in weights and "file" not in weights:
         errors.append((
-            "weights.file", "hub には置き場の中のファイルの名前 (file. 例: "
+            "weights.file", "hub にはリポジトリの中のファイルの名前 (file. 例: "
             "model.safetensors) を書いてください"
         ))
     for key, source in (("file", "hub"), ("revision", "hub"),

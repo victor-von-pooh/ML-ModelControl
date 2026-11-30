@@ -296,7 +296,7 @@ OPS = [
     ("Positions", ops.Positions,
      "(バッチ, 長さ) の位置の番号を作る (位置の埋め込みの入力)", False),
     ("Equal", ops.Equal,
-     "値が value に等しい所を True にする (例: 詰め物の番号から注意の印)",
+     "値が value に等しい所を True にする (例: 詰め物の番号から注意のマスク)",
      False),
     ("Exp", ops.Exp, "要素ごとに指数を取る (例: 対数分散から分散)", False),
     ("Scale", ops.Scale, "factor 倍にする (例: 0.5 倍, 温度で割る)", False),

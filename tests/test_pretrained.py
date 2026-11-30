@@ -817,7 +817,7 @@ def test_gated_error_follows_cause(monkeypatch: pytest.MonkeyPatch) -> None:
         OSError("You are trying to access a gated repo.")
     )
     assert gated is not None and gated.hub_id is None
-    assert "置き場" not in str(gated)
+    assert "リポジトリ" not in str(gated)
 
     # 関係の無い誤り (置き場が無いか非公開の文も) と, 置き場でない URL
     assert pretrained.gated_error(ValueError("形が違う")) is None

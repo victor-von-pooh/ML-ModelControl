@@ -369,7 +369,7 @@ def copy_own_classes(
     overlap = used & set(class_names)
     if overlap:
         raise ValueError(
-            f"クラスの名前 {sorted(overlap)} は, 書き写した部品のクラスが使う"
+            f"クラスの名前 {sorted(overlap)} は, コピーした部品のクラスが使う"
             "名前と重なるので使えません"
         )
 
