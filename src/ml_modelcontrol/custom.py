@@ -186,7 +186,7 @@ def import_listed_module(module_name: str) -> ModuleType:
         raise ValueError(
             f"自作の部品のモジュール {module_name} を読み込めません: "
             f"{type(error).__name__}: {error}. Python の import の探す場所 "
-            "(入れたパッケージか PYTHONPATH) にあるかを確かめてください"
+            "(入れたパッケージか PYTHONPATH) にあるかを確認してください"
         ) from error
 
     return module
