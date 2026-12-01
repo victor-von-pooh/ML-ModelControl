@@ -250,7 +250,7 @@ def pick_state(loaded: Any, state_key: Any) -> dict:
     if not isinstance(value, dict):
         raise ValueError(
             "読んだ中身が state_dict (キーとテンソルの辞書) ではありません. "
-            "入れ物の辞書なら state_key を書いてください"
+            "state_dict を包む辞書なら, state_key に取り出すキーを書いてください"
         )
 
     # 中に辞書があれば, 黙って除かずに誤り (入れ物のままのため)
@@ -260,7 +260,8 @@ def pick_state(loaded: Any, state_key: Any) -> dict:
     if nested:
         raise ValueError(
             f"読んだ中身に辞書 ({', '.join(nested[:SHOWN_KEYS])}) があります."
-            " 入れ物の辞書なら state_key に取り出すキーを書いてください"
+            " state_dict を包む辞書なら, state_key に取り出すキーを書いて"
+                "ください"
         )
     state = {
         str(key): tensor for key, tensor in value.items()
@@ -402,10 +403,10 @@ def torch_load(path: Path, written: str) -> Any:
             loaded = torch.load(path, map_location="cpu", weights_only=True)
     except pickle.UnpicklingError as error:
         raise ValueError(
-            f"重みのファイル {written} はテンソル以外の値 (読むとコードを"
-            "動かせる値) を含むので読みません. 信頼できる出どころなら, 元の"
-            "環境で state_dict だけを torch.save し直すか, safetensors に"
-            "してください"
+            f"重みのファイル {written} はテンソル以外の値 (読み込むとコードを"
+            "実行できる値) を含むので読み込みません. 信頼できる配布元の"
+            "ものなら, 元の環境で state_dict だけを torch.save し直すか, "
+            "safetensors に変換してください"
         ) from error
 
     return loaded
@@ -579,7 +580,7 @@ def read_source(
             hub_download(weights["hub"], weights["file"], revision),
             written, state_key, context
         )
-        source = f"Hugging Face {written} (版 {revision})"
+        source = f"Hugging Face {written} (リビジョン {revision})"
         license_info = hub_weights_info(
             weights["hub"], revision, context.fetch, str(weights["file"])
         )
@@ -707,8 +708,8 @@ def load_node_weights(
     ]
     unused = [key for key in shapes if key not in target]
     warnings_list = [
-        f"共有するパラメータ {key} はファイルから読まず, 共有の元のノードの"
-        "値を使います (使わない重みに数えた)"
+        f"共有するパラメータ {key} はファイルから読まず, 共有元のノードの"
+        "値を使います (使わなかった重みとして数えます)"
         for key in shapes if key in shared
     ]
     strict = bool(weights.get("strict", True))
@@ -800,9 +801,9 @@ def tie_parameter(
     name: str
         共有するノードのパラメータの名前
     source: nn.Module
-        共有の元のノードの部品
+        共有元のノードの部品
     source_name: str
-        共有の元のノードのパラメータの名前
+        共有元のノードのパラメータの名前
 
     Returns
     ----------
@@ -823,13 +824,13 @@ def tie_parameter(
         )
     if source_name not in other:
         raise ValueError(
-            f"共有の元のパラメータ {source_name} はありません (パラメータ: "
+            f"共有元のパラメータ {source_name} はありません (パラメータ: "
             f"{', '.join(list(other)[:10])})"
         )
     if own[name].shape != other[source_name].shape:
         raise ValueError(
             f"共有するパラメータ {name} の形 {list(own[name].shape)} と, "
-            f"共有の元の {source_name} の形 "
+            f"共有元の {source_name} の形 "
             f"{list(other[source_name].shape)} が違います"
         )
 

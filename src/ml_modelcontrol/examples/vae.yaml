@@ -1,13 +1,13 @@
 format_version: 1
 name: vae
 description: >-
-  VAE (変分自己符号化器): 符号化器の出力を平均と対数分散に分け,
+  VAE (変分オートエンコーダー): エンコーダーの出力を平均と対数分散に分け,
   再パラメータ化で引いた潜在変数から入力を作り直す.
   学習の step で再構成の誤差と KL (出力の mu と logvar から計算) を足す
 inputs:
   x: {shape: [8, 16], ui: {x: 0, y: 160}}
 nodes:
-  # 符号化器 (16 → 32 → 平均と対数分散を並べた 2 × 8)
+  # エンコーダー (16 → 32 → 平均と対数分散を並べた 2 × 8)
   enc1:
     unit: nn.Linear
     params: {in_features: 16, out_features: 32}

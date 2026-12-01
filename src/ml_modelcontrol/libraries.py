@@ -116,10 +116,10 @@ UNAVAILABLE_CLASSES = {
         "引数に設定のオブジェクトが必要なので, 今は定義から作れません"
     ),
     "monai.Transchex": (
-        "作るときに必ず BERT の重みを取得するので, 今は定義から作れません"
+        "作成時に必ず BERT の重みをダウンロードするので, 今は定義から作れません"
     ),
     "monai.MultiModal": (
-        "作るときに必ず BERT の重みを取得するので, 今は定義から作れません"
+        "作成時に必ず BERT の重みをダウンロードするので, 今は定義から作れません"
     )
 }
 
@@ -140,7 +140,7 @@ CLASS_NOTES: dict[str, dict] = {
     "tv.DeformConv2d": {
         "description": (
             "変形畳み込み層. offset に (バッチ, 2 * カーネルの要素数, 高さ, "
-            "幅) のずれをつなぐ"
+            "幅) のオフセットをつなぐ"
         )
     },
     "tv.SqueezeExcitation": {
@@ -196,7 +196,7 @@ CLASS_NOTES: dict[str, dict] = {
     "monai.UNet": {"description": "医用画像の領域分割の U-Net"},
     "smp.Unet": {
         "description": (
-            "符号化器 (encoder_name) を選べる U-Net. 学習済みの符号化器は "
+            "エンコーダー (encoder_name) を選べる U-Net. 学習済みのエンコーダーは "
             "encoder_weights (imagenet など) で読む"
         )
     }
@@ -674,7 +674,7 @@ def make_torchvision_checker(
                 "params.num_classes",
                 f"学習済みの重み {weights} は {expected} クラスなので, "
                 f"num_classes を {classes} にできません. 重みを使う場合は "
-                "num_classes を空にして後ろに新しい全結合の層を置くか, 重みを"
+                "num_classes を空にして後ろに新しい全結合層を置くか, weights を"
                 "空にしてください"
             ))
 
@@ -727,7 +727,7 @@ def load_timm_models() -> None:
             ParamSpec(
                 "features_only", "bool", False,
                 description=(
-                    "途中の特徴量のリストを返すか (検出や領域分割の符号化器に"
+                    "途中の特徴量のリストを返すか (検出や領域分割のエンコーダーに"
                     "使う)"
                 )
             ),

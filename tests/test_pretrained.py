@@ -738,9 +738,9 @@ GATED_TEXT = (
 @pytest.mark.parametrize(
     ("token", "status", "reason", "words"),
     [
-        (None, 401, "no_token", ["トークンが無い", "申請"]),
+        (None, 401, "no_token", ["トークンが設定されていない", "申請"]),
         ("hf_x", 401, "invalid_token", ["無効", "作り直して"]),
-        ("hf_x", 403, "not_granted", ["申請が通っていない"])
+        ("hf_x", 403, "not_granted", ["まだ利用を承認されていない"])
     ]
 )
 def test_gated_error_reason(
@@ -926,7 +926,7 @@ def test_attribution_and_size() -> None:
     assert info["author"] == "Org"
     assert "NOTICE" in info["attribution"]
     assert info["credit"] == (
-        f"Org の org/apache (版 {'a' * 12}), "
+        f"Org の org/apache (リビジョン {'a' * 12}), "
         "https://huggingface.co/org/apache, ライセンス apache-2.0"
     )
 
@@ -970,7 +970,7 @@ def test_attribution_unknown() -> None:
     assert info["attribution"] == unknown
     assert info["size_bytes"] is None
     assert info["credit"] == (
-        "org の org/missing (版 main), https://huggingface.co/org/missing, "
+        "org の org/missing (リビジョン main), https://huggingface.co/org/missing, "
         "ライセンス 不明"
     )
 

@@ -1,7 +1,7 @@
 format_version: 1
 name: contrastive_encoder
 description: >-
-  対照学習 (SimCLR の形) の符号化器:
+  対照学習 (SimCLR の形) のエンコーダー:
   1 つのデータの 2 通りの拡張をバッチの前半と後半に並べて入れ,
   L2 正規化した埋め込みと, 温度で割った類似度の表を返す.
   学習の step で表の対角を非常に小さな値で隠し,
@@ -11,7 +11,7 @@ inputs:
   # 2 通りの拡張を並べたバッチ (4 件 × 2)
   x: {shape: [8, 16], ui: {x: 0, y: 100}}
 nodes:
-  # 符号化器 (16 → 32 → 埋め込みの 16)
+  # エンコーダー (16 → 32 → 埋め込みの 16)
   fc1:
     unit: nn.Linear
     params: {in_features: 16, out_features: 32}

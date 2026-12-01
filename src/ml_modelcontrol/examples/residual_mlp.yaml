@@ -1,6 +1,6 @@
 format_version: 1
 name: residual_mlp
-description: 残差のつなぎ方を持つ全結合のモデル (入力と変換の結果を足す)
+description: 残差接続を持つ全結合のモデル (入力と変換の結果を足す)
 inputs:
   x: {shape: [8, 16], ui: {x: 0, y: 160}}
 nodes:

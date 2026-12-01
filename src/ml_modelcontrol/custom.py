@@ -119,8 +119,8 @@ def register_module(module_name: str, module: ModuleType) -> list[str]:
     if units is None and hook is None:
         raise ValueError(
             f"モジュール {module_name} は部品を宣言していません. UNITS "
-            "(クラスか register_unit の引数の辞書の並び) か, "
-            "register_units(register) の関数を書いてください"
+            "(クラスか, register_unit の引数の辞書のリスト) か, "
+            "関数 register_units(register) を書いてください"
         )
     names = []
     if units is not None:
@@ -185,8 +185,8 @@ def import_listed_module(module_name: str) -> ModuleType:
     except Exception as error:
         raise ValueError(
             f"自作の部品のモジュール {module_name} を読み込めません: "
-            f"{type(error).__name__}: {error}. Python の import の探す場所 "
-            "(入れたパッケージか PYTHONPATH) にあるかを確認してください"
+            f"{type(error).__name__}: {error}. Python が import で探す場所 "
+            "(インストールしたパッケージか PYTHONPATH) にあるか確認してください"
         ) from error
 
     return module
@@ -233,7 +233,7 @@ def register_declared(module_name: str, units: Any) -> list[str]:
             raise ValueError(
                 f"モジュール {module_name} の UNITS[{index}] の辞書は, cls と "
                 f"register_unit の引数 ({', '.join(sorted(UNIT_KEYS))}) "
-                f"だけにしてください (知らない項目: {unknown})"
+                f"だけにしてください (不明な項目: {unknown})"
             )
         cls = arguments.pop("cls")
         spec = register_listed(module_name, cls, **arguments)
@@ -345,8 +345,8 @@ def register_listed(
     fixed = sorted(FIXED_KEYS & set(arguments))
     if fixed:
         raise RegisterError(
-            f"モジュール {module_name} の部品に {', '.join(fixed)} は書けま"
-            "せん (宣言したモジュールの名前を付け, 他の部品は上書きしません)"
+            f"モジュール {module_name} の部品に {', '.join(fixed)} は指定"
+            "できません (モジュールの名前は自動で付き, 他の部品は上書きしません)"
         )
 
     # 登録の誤りはモジュールの名前を添えて返却

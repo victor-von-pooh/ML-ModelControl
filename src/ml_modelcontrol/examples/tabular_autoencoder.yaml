@@ -1,10 +1,10 @@
 format_version: 1
 name: tabular_autoencoder
 description: >-
-  表の行の自己符号化器 (異常の検知): 行の特徴を全結合の層で縮めてから戻し,
+  表の行のオートエンコーダー (異常の検知): 行の特徴を全結合の層で縮めてから戻し,
   入力と同じ幅の再構成を返す.
   学習の step で正常の行だけを入れ, 再構成と入力の二乗誤差を損失にする.
-  異常の度合いは行ごとの再構成の誤差 (特徴の次元で平均した二乗誤差) で,
+  異常スコアは行ごとの再構成の誤差 (特徴の次元で平均した二乗誤差) で,
   大きいほど異常とみなす.
   入力の幅 (x の shape の 2 番目, enc1 の in_features, dec2 の
   out_features) と縮めた幅 (enc2 の out_features, dec1 の in_features)
@@ -13,7 +13,7 @@ inputs:
   # 前処理を済ませた行の特徴 (8 行 × 16 列)
   x: {shape: [8, 16], ui: {x: 0, y: 100}}
 nodes:
-  # 符号化器 (16 → 8 → 縮めた幅の 4)
+  # エンコーダー (16 → 8 → 縮めた幅の 4)
   enc1:
     unit: nn.Linear
     params: {in_features: 16, out_features: 8}

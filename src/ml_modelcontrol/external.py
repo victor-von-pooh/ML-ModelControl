@@ -80,7 +80,7 @@ HUGGINGFACE_MODELS = [
     ),
     (
         "AutoModelForMaskedLM", "AutoModelForMaskedLM", "text",
-        "Hugging Face の穴埋めの言語モデル (BERT など)",
+        "Hugging Face のマスク言語モデル (BERT など)",
         [("logits", "語彙ごとのロジット (バッチ, 系列, 語彙)")], False
     ),
     (
@@ -91,7 +91,7 @@ HUGGINGFACE_MODELS = [
     (
         "AutoModelForQuestionAnswering", "AutoModelForQuestionAnswering",
         "text",
-        "Hugging Face の抜き出し型の質問応答のモデル",
+        "Hugging Face の抽出型の質問応答のモデル",
         [("start_logits", "答えの始まりの位置のロジット (バッチ, 系列)"),
          ("end_logits", "答えの終わりの位置のロジット (バッチ, 系列)")],
         False
@@ -118,9 +118,9 @@ HUGGINGFACE_MODELS = [
 HUGGINGFACE_INPUTS = {
     "text": [
         PortSpec("input_ids", "単語の番号 (バッチ, 系列) の int64"),
-        PortSpec("attention_mask", "注意のマスク (1 が使う位置)",
+        PortSpec("attention_mask", "注意のマスク (1 の位置を使う)",
                  optional=True),
-        PortSpec("token_type_ids", "文の区別の番号", optional=True)
+        PortSpec("token_type_ids", "文を区別する番号", optional=True)
     ],
     "image": [
         PortSpec("pixel_values", "画像 (バッチ, 3, 高さ, 幅)")
@@ -133,7 +133,7 @@ HUGGINGFACE_PARAMS = [
               description="モデルの名前 (例: bert-base-uncased) かローカルのパス"),
     ParamSpec("pretrained", "bool", True,
               description="学習済みの重みを読むか (false なら設定だけから作る)"),
-    ParamSpec("revision", "str", "main", description="モデルの版 (ブランチかコミット)"),
+    ParamSpec("revision", "str", "main", description="モデルのリビジョン (ブランチかコミット)"),
     ParamSpec("local_files_only", "bool", False,
               description="手元のファイルだけを使い, ネットワークを使わないか")
 ]

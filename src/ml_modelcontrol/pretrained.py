@@ -70,7 +70,7 @@ LOCAL_SOURCE = (
 ATTRIBUTION_TABLE = (
     ("apache-2.0", (
         "ライセンスの文と著作権の表示を添え, NOTICE のファイルがあれば"
-        "その中身も添える. 変えたファイルには変えたことを書く"
+        "その中身も添える. 変更したファイルには変更した旨を書く"
     )),
     ("cc-by-nc-nd", (
         "作者の名前, 作品の名前, ライセンスへのリンクを表示する. 変えた"
@@ -102,7 +102,7 @@ ATTRIBUTION_TABLE = (
     ("bsd", "ライセンスの文と著作権の表示を添える"),
     ("isc", "ライセンスの文と著作権の表示を添える"),
     ("zlib", (
-        "配る元のものにライセンスの文を残し, 変えたものは元のものと"
+        "配布するものにライセンスの文を残し, 変更したものを元のものと"
         "偽らない"
     ))
 )
@@ -163,18 +163,18 @@ class HubError(Exception):
 GATED_TEXT = {
     "no_token": (
         "環境変数 HF_TOKEN (無ければ HUGGING_FACE_HUB_TOKEN) にトークンが"
-        "無い. 配布元のページで申請し, 通ったアカウントのトークンを "
-        "HF_TOKEN に設定してから, 起動し直して読み込み直す"
+        "設定されていない. 配布元のページで利用を申請し, 承認されたアカウントの "
+        "トークンを HF_TOKEN に設定してから, 再起動して読み込み直す"
     ),
     "invalid_token": (
         "環境変数 HF_TOKEN (無ければ HUGGING_FACE_HUB_TOKEN) のトークンが"
         "無効. Hugging Face の設定のページでトークンを作り直して設定し, "
-        "起動し直して読み込み直す"
+        "再起動して読み込み直す"
     ),
     "not_granted": (
         "環境変数 HF_TOKEN (無ければ HUGGING_FACE_HUB_TOKEN) のトークンの"
-        "アカウントでは申請が通っていない (申請していないか, 審査の途中). "
-        "配布元のページで申請し, 通ってから読み込み直す"
+        "アカウントは, まだ利用を承認されていない (未申請か審査中). "
+        "配布元のページで申請し, 承認されてから読み込み直す"
     )
 }
 
@@ -434,17 +434,17 @@ def fetch_hub_metadata(hub_id: str, revision: str) -> dict:
     except urllib.error.HTTPError as error:
         if error.code in (401, 403, 404):
             raise HubError(
-                "Hugging Face にモデルが無いか, 非公開 (トークンが要る場合は"
+                "Hugging Face にモデルが無いか, 非公開 (トークンが必要な場合は"
                 "環境変数 HF_TOKEN に設定)"
             ) from error
         raise HubError(
-            f"Hugging Face の応答の誤り (HTTP {error.code})"
+            f"Hugging Face がエラーを返した (HTTP {error.code})"
         ) from error
     except (
         urllib.error.URLError, http.client.HTTPException, TimeoutError,
         OSError
     ) as error:
-        raise HubError("ネットワークの誤り") from error
+        raise HubError("ネットワークのエラー") from error
     except ValueError as error:
         raise HubError("Hugging Face の応答を読めない") from error
     if not isinstance(metadata, dict):
@@ -890,8 +890,8 @@ def smp_info(params: dict, fetch: bool) -> dict:
         fill_from_hub(info, fetch)
     else:
         info["source"] = (
-            "読めなかった (segmentation_models_pytorch が無いか, 符号化器と"
-            "重みの組にリポジトリの情報が無い)"
+            "読めなかった (segmentation_models_pytorch が無いか, エンコーダーと"
+            "重みの組み合わせにリポジトリの情報が無い)"
         )
 
     return info
@@ -1051,7 +1051,7 @@ def credit_text(info: dict) -> Optional[str]:
     revision = info["pinned_revision"] or info["revision"]
     credit = (
         (f"{author} の " if author else "") + f"{hub_id}"
-        + (f" (版 {revision[:12]})" if revision else "")
+        + (f" (リビジョン {revision[:12]})" if revision else "")
         + f", {info['url']}, ライセンス {info['license'] or '不明'}"
     )
 
