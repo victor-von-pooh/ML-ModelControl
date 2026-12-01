@@ -1,6 +1,6 @@
 # ML-ModelControl
 
-「機械学習を全て GUI 上で行う」アプリのうち, 「モデルの作成・選定」の段階を受け持つライブラリ. モデルの部品を登録簿として持ち, 部品をつないだ定義から PyTorch の `nn.Module` を組み立てる. この段階の画面のアプリは [ML-CreateArchitecture](https://github.com/victor-von-pooh/ML-CreateArchitecture).
+「機械学習を全て GUI 上で行う」アプリのうち, 「モデルの作成・選定」の段階を担うライブラリ. モデルの部品を登録簿として持ち, 部品をつないだ定義から PyTorch の `nn.Module` を組み立てる. この段階の画面のアプリは [ML-CreateArchitecture](https://github.com/victor-von-pooh/ML-CreateArchitecture).
 
 ## できること
 
@@ -19,7 +19,7 @@ PyTorch (と互換のライブラリ) で作れるモデルの部品を登録簿
 | 相手 | 使うもの |
 | --- | --- |
 | ML-CreateArchitecture (モデルの作成・選定) | 部品の一覧 (`describe_units`), 定義の確認と形の推定 (`validate`, `infer`), 定義の読み書き, 同梱の例, 学習済みの重みのライセンスに関する警告 |
-| ML-Found の学習のスクリプト (ML-Quest の骨組みを含む) | 定義から `build_model` でモデルを組み立てる. ML-Found は定義を実験の出力先にコピーする |
+| ML-Found の学習のスクリプト (ML-Quest の雛形を含む) | 定義から `build_model` でモデルを組み立てる. ML-Found は定義を実験の出力先にコピーする |
 | ML-Inference, ML-Provide | 実験にコピーした定義から, 推論に使うモデルを組み立てる. 自作の部品は `register_units_from` で読み込む. 学習済みの重みについては, 推論パッケージにコピーしてよいか (ライセンス) と重みのリビジョンを `pretrained_info` で読む |
 
 ## 導入
@@ -75,7 +75,7 @@ text = dump_spec(spec)                   # キーの順を固定した YAML の�
 code = export_python("model.yaml")       # 同じ計算をする Python のコード (下を参照)
 ```
 
-学習したモデルの一部だけを計算する場合は, `model.compute(値の辞書, 出力の名前)` を使う. 値は入力のほか, 途中のノードの出力の口にも渡せる (指定の仕方は, 定義のつなぎ先と同じく `ノード` か `ノード:口`). 求める出力に必要なノードだけを計算し, 結果を出力の名前の辞書で返す. 重みはそのモデルのものを使う. 例えば, 学習した VAE の例 (`vae`) で, 潜在変数から復号器だけを計算する場合は `model.compute({"z": z}, "recon")["recon"]` と書く. 2 塔モデルの例 (`two_tower_retrieval`) で, アイテムの埋め込みだけを前もって計算する場合は `model.compute({"item": item}, "item_embedding")` と書く. 必要な入力が渡されていない場合は `ValueError` になり, どの出力にどの入力が必要かをエラーの文に添える. 書き出したコードには `compute` が無い (書き出すのは全体の `forward` だけ).
+学習したモデルの一部だけを計算する場合は, `model.compute(値の辞書, 出力の名前)` を使う. 値は入力のほか, 途中のノードの出力の口にも渡せる (指定の仕方は, 定義のつなぎ先と同じく `ノード` か `ノード:口`). 求める出力に必要なノードだけを計算し, 結果を出力の名前の辞書で返す. 重みはそのモデルのものを使う. 例えば, 学習した VAE の例 (`vae`) で, 潜在変数から復号器だけを計算する場合は `model.compute({"z": z}, "recon")["recon"]` と書く. 2 タワーモデルの例 (`two_tower_retrieval`) で, アイテムの埋め込みだけを前もって計算する場合は `model.compute({"item": item}, "item_embedding")` と書く. 必要な入力が渡されていない場合は `ValueError` になり, どの出力にどの入力が必要かをエラーの文に添える. 書き出したコードには `compute` が無い (書き出すのは全体の `forward` だけ).
 
 `validate`, `infer`, `build_model`, `export_python` は, ファイルのパスの代わりに定義の辞書 (`load_spec` で読んだものや, 手で作ったもの) も受け付ける. `load_spec` は読み込みと版の変換だけをし, 誤りは確認しない (確認は `validate` が行う).
 
@@ -110,7 +110,7 @@ code = export_python("model.yaml")       # 同じ計算をする Python のコ�
 - 全結合, 残差, 部分モデル (残差のブロック) を重ねたもの (`stacked_blocks`)
 - CNN, LSTM, Transformer のエンコーダー, GCN
 - BERT の分類 (Hugging Face の BERT と, 部品から組んだ小さな BERT)
-- 役割ごとの雛形: VAE, GAN の生成器と識別器, 拡散モデルのノイズの予測, 対照学習のエンコーダー, 推薦の 2 塔モデル, 強化学習の方策と価値, 表データのオートエンコーダー (`tabular_autoencoder`), 表データの効果を見積もる T-learner (`tabular_uplift`), 処置を入力に入れて効果を見積もる S-learner (`tabular_uplift_s`), 値段を入力に入れて売れ行きを予測するもの (`tabular_price`), 将来の需要の分位点を予測するもの (`tabular_demand`)
+- 役割ごとの雛形: VAE, GAN の生成器と識別器, 拡散モデルのノイズの予測, 対照学習のエンコーダー, 推薦の 2 タワーモデル, 強化学習の方策と価値, 表データのオートエンコーダー (`tabular_autoencoder`), 表データの効果を見積もる T-learner (`tabular_uplift`), 処置を入力に入れて効果を見積もる S-learner (`tabular_uplift_s`), 値段を入力に入れて売れ行きを予測するもの (`tabular_price`), 将来の需要の分位点を予測するもの (`tabular_demand`)
 - 画像の領域分割 (U-Net), 点群の予測 (観測した点から決まった数の点を出す)
 
 役割ごとの雛形には, 学習の step で行うことを説明に書いてある. 自分のモデルを書き始めるときの元にできる. 役割ごとの雛形と, 領域分割と点群の例は, データの大きさに合わせて書き換えられる. `adapt_example("tabular_autoencoder", {"features": 12})` のように値を名前で渡すと (入力の幅, クラス数, 点の数など), 関わるノードの引数と入力の形をそろえて書き換えた定義を返す. 書き換えられる名前と今の値は, `example_args(名前)` で分かる.
