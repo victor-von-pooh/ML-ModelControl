@@ -142,7 +142,7 @@ def test_register_units_from_errors(lab_path: Path) -> None:
     with pytest.raises(ValueError, match="lab_clash の部品を登録できません"):
         register_units_from(["lab_clash"])
     assert get_unit("lab.Scale").module == "lab_units"
-    with pytest.raises(ValueError, match="overwrite は書けません"):
+    with pytest.raises(ValueError, match="overwrite は指定できません"):
         register_units_from(["lab_overwrite"])
     assert get_unit("lab.Scale").module == "lab_units"
 
@@ -201,11 +201,11 @@ def test_unknown_unit_is_not_imported(lab_path: Path) -> None:
     assert len(unknown) == 1
     message = unknown[0]["message"]
     assert "この部品 ('never_import.Block') は登録されていません" in message
-    assert "自作の部品なら起動の設定に足してください" in message
+    assert "自作の部品なら登録してください" in message
     assert "register_units_from" in message
     with pytest.raises(SpecError):
         build_model(spec)
-    with pytest.raises(KeyError, match="起動の設定に足してください"):
+    with pytest.raises(KeyError, match="自作の部品なら登録してください"):
         get_unit("never_import.Block")
 
     # モジュールは読み込まれていない

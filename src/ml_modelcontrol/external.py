@@ -80,7 +80,7 @@ HUGGINGFACE_MODELS = [
     ),
     (
         "AutoModelForMaskedLM", "AutoModelForMaskedLM", "text",
-        "Hugging Face の穴埋めの言語モデル (BERT など)",
+        "Hugging Face のマスク言語モデル (BERT など)",
         [("logits", "語彙ごとのロジット (バッチ, 系列, 語彙)")], False
     ),
     (
@@ -91,7 +91,7 @@ HUGGINGFACE_MODELS = [
     (
         "AutoModelForQuestionAnswering", "AutoModelForQuestionAnswering",
         "text",
-        "Hugging Face の抜き出し型の質問応答のモデル",
+        "Hugging Face の抽出型の質問応答のモデル",
         [("start_logits", "答えの始まりの位置のロジット (バッチ, 系列)"),
          ("end_logits", "答えの終わりの位置のロジット (バッチ, 系列)")],
         False
@@ -118,9 +118,9 @@ HUGGINGFACE_MODELS = [
 HUGGINGFACE_INPUTS = {
     "text": [
         PortSpec("input_ids", "単語の番号 (バッチ, 系列) の int64"),
-        PortSpec("attention_mask", "注意のマスク (1 が使う位置)",
+        PortSpec("attention_mask", "注意のマスク (1 の位置を使う)",
                  optional=True),
-        PortSpec("token_type_ids", "文の区別の番号", optional=True)
+        PortSpec("token_type_ids", "文を区別する番号", optional=True)
     ],
     "image": [
         PortSpec("pixel_values", "画像 (バッチ, 3, 高さ, 幅)")
@@ -133,7 +133,7 @@ HUGGINGFACE_PARAMS = [
               description="モデルの名前 (例: bert-base-uncased) かローカルのパス"),
     ParamSpec("pretrained", "bool", True,
               description="学習済みの重みを読むか (false なら設定だけから作る)"),
-    ParamSpec("revision", "str", "main", description="モデルの版 (ブランチかコミット)"),
+    ParamSpec("revision", "str", "main", description="モデルのリビジョン (ブランチかコミット)"),
     ParamSpec("local_files_only", "bool", False,
               description="手元のファイルだけを使い, ネットワークを使わないか")
 ]
@@ -225,7 +225,7 @@ def load_geometric_units() -> None:
     # ライブラリが無いか読み込めない場合は, 理由付きで使えない部品にして終了
     # 読み込みの警告 (PyTorch の古い機能の案内など) は表示しない
     reason = (
-        "PyTorch Geometric (torch_geometric) が入っていません (pip install -e "
+        "PyTorch Geometric (torch_geometric) がインストールされていません (pip install -e "
         "\".[geometric]\")"
     )
     geometric = None
@@ -343,7 +343,7 @@ def load_huggingface_units() -> None:
             ],
             available=available,
             reason="" if available else (
-                "Hugging Face の transformers が入っていません (pip install -e "
+                "Hugging Face の transformers がインストールされていません (pip install -e "
                 "\".[huggingface]\")"
             ),
             builder=make_huggingface_builder(kind),

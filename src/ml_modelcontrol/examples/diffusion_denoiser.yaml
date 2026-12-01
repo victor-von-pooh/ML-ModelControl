@@ -1,10 +1,10 @@
 format_version: 1
 name: diffusion_denoiser
 description: >-
-  拡散モデルの雑音の予測器: 雑音を加えたデータ x と時刻 t から,
-  加えた雑音を予測する.
-  学習の step で時刻を引いて x に雑音を加え, 予測と雑音の二乗誤差を計算する
-  (雑音の加え方と生成の繰り返しは学習のコードに書く)
+  拡散モデルのノイズの予測器: ノイズを加えたデータ x と時刻 t から,
+  加えたノイズを予測する.
+  学習の step で時刻を引いて x にノイズを加え, 予測とノイズの二乗誤差を計算する
+  (ノイズの加え方と生成の繰り返しは学習のコードに書く)
 inputs:
   x: {shape: [8, 16], ui: {x: 0, y: 60}}
   t: {shape: [8], dtype: int64, fill: arange, ui: {x: 0, y: 260}}
@@ -35,7 +35,7 @@ nodes:
     unit: op.Add
     inputs: {xs: [x_fc, t_act]}
     ui: {x: 970, y: 160}
-  # 雑音を予測する全結合 (32 → 32 → 16)
+  # ノイズを予測する全結合 (32 → 32 → 16)
   act1:
     unit: nn.SiLU
     inputs: add

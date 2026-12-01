@@ -283,16 +283,16 @@ class GraphModel(nn.Module):
         if isinstance(share, str):
             if share not in self.nodes:
                 raise ValueError(
-                    f"共有の元のノード {share} は作られていません (その"
-                    "ノードの誤りを先に直してください)"
+                    f"共有元のノード {share} は作られていません (その"
+                    "ノードのエラーを先に直してください)"
                 )
             self.nodes[name] = self.nodes[share]
             return
         for own, source, source_name in share_targets(share):
             if source not in self.nodes:
                 raise ValueError(
-                    f"共有の元のノード {source} は作られていません (その"
-                    "ノードの誤りを先に直してください)"
+                    f"共有元のノード {source} は作られていません (その"
+                    "ノードのエラーを先に直してください)"
                 )
             tie_parameter(
                 self.nodes[name], own, self.nodes[source], source_name
@@ -567,14 +567,14 @@ class GraphModel(nn.Module):
         # 渡されていない入力の, 出力ごとの案内
         if missing:
             lines = [
-                f"出力 {output} の計算に要る入力 "
+                f"出力 {output} の計算に必要な入力 "
                 f"{', '.join(sorted(names))} が渡されていません"
                 for output, names in missing.items()
             ]
             raise ValueError(
                 "\n".join(lines) + "\n(途中のノードの値を渡す場合は, その"
-                "ノードの名前か「ノード:口」をキーにし, 要らない出力は "
-                "outputs で除いてください)"
+                "ノードの名前か「ノード:口」をキーにし, 不要な出力は "
+                "outputs から除いてください)"
             )
 
         # 要るノードの計算の順への並べ替え

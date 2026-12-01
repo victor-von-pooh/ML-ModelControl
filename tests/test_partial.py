@@ -144,7 +144,7 @@ def test_compute_missing_input() -> None:
     # 利用者の入力が要る点数を, 品物だけから求めた場合
     model = build_model(load_example("two_tower_retrieval"), seed=0)
     item = torch.randn(8, 20)
-    with pytest.raises(ValueError, match="出力 score の計算に要る入力 user"):
+    with pytest.raises(ValueError, match="出力 score の計算に必要な入力 user"):
         model.compute({"item": item}, "score")
 
     # 復号器の出力を, 潜在変数も入力も渡さずに求めた場合
@@ -225,7 +225,7 @@ def test_compute_mixed_values() -> None:
     # 潜在変数だけで平均も求めた場合は, 平均の出力だけが入力 x を要る
     with pytest.raises(ValueError) as error:
         model.compute({"z": z}, ["recon", "mu"])
-    assert "出力 mu の計算に要る入力 x" in str(error.value)
+    assert "出力 mu の計算に必要な入力 x" in str(error.value)
     assert "出力 recon" not in str(error.value)
 
     # 値を辞書で渡さない場合
@@ -262,5 +262,5 @@ def test_compute_input_output() -> None:
     x = torch.randn(4, 8)
     part = model.compute({"x": x}, "raw")
     assert part["raw"] is x
-    with pytest.raises(ValueError, match="出力 raw の計算に要る入力 x"):
+    with pytest.raises(ValueError, match="出力 raw の計算に必要な入力 x"):
         model.compute({"fc": torch.zeros(4, 2)}, ["y", "raw"])

@@ -985,8 +985,8 @@ outputs:
     with pytest.raises(ValueError, match="ノード s"):
         build_model(spec)(torch.randn(2, 3, 4))
 
-    # 組み込みの部品の頭の名前は使えない
-    with pytest.raises(ValueError, match="組み込みの部品の頭"):
+    # 組み込みの部品の接頭辞の名前は使えない
+    with pytest.raises(ValueError, match="組み込みの部品の接頭辞"):
         register_unit(Stats, name="nn.MyStats")
 
     # register_unit の名前と口の確認, docstring の説明
@@ -1177,7 +1177,7 @@ def test_unused_input_message_and_combination():
         if issue["code"] == "unused_input"
     }
     assert messages == {
-        "inputs.x": "入力 x はつないだ先が出力に届きません",
+        "inputs.x": "入力 x からつないだノードが, 出力に届きません",
         "inputs.z": "入力 z は使われていません"
     }
 
@@ -1262,7 +1262,7 @@ def test_error_shows_incoming_values():
         "outputs": {"y": "fc"}
     }
     error = infer(spec)["nodes"]["fc"]["error"]
-    assert "(入った値: input [4, 16] float32)" in error
+    assert "(入力された値: input [4, 16] float32)" in error
 
 
 def test_error_shape_hints():
@@ -1298,8 +1298,8 @@ def test_error_shape_hints():
         "outputs": {"y": "fc", "z": "emb", "w": "conv"}
     }
     nodes = infer(spec)["nodes"]
-    assert "最後の次元 16 と in_features 8 が合いません" in nodes["fc"]["error"]
-    assert "番号 (int64) を入れてください" in nodes["emb"]["error"]
+    assert "最後の次元 16 と in_features 8 が一致しません" in nodes["fc"]["error"]
+    assert "番号 (int64) を入力してください" in nodes["emb"]["error"]
     assert "in_channels を 3 にする" in nodes["conv"]["error"]
 
 

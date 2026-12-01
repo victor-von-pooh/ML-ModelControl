@@ -125,8 +125,8 @@ def migrate(spec: dict) -> dict:
         raise ValueError(f"format_version は 1 以上にしてください: {version}")
     if version > FORMAT_VERSION:
         raise ValueError(
-            f"format_version {version} の定義は, このライブラリ (版 "
-            f"{FORMAT_VERSION} まで) では読めません. ライブラリを新しく"
+            f"format_version {version} の定義は, このライブラリ (format_version "
+            f"{FORMAT_VERSION} まで対応) では読めません. ライブラリを更新"
             "してください"
         )
 
@@ -135,8 +135,9 @@ def migrate(spec: dict) -> dict:
     for needed, places in ((2, state_places(spec)), (3, unit_places(spec))):
         if version < needed and places:
             raise ValueError(
-                f"format_version {version} の定義に版 {needed} の項目 "
-                f"({', '.join(places[:5])}) があります. format_version: "
+                f"format_version {version} の定義に, format_version "
+                f"{needed} で加わった項目 ({', '.join(places[:5])}) が"
+                "あります. format_version: "
                 f"{max(needed, lowest_version(spec))} にしてください"
             )
     spec["format_version"] = FORMAT_VERSION
@@ -401,13 +402,13 @@ def embed_subgraph(
     copied.pop("format_version", None)
     if name in nested:
         raise ValueError(
-            f"写す定義の中に同じ名前の部分モデル {name} があるので, 別の名前に"
+            f"コピーする定義の中に同じ名前の部分モデル {name} があるので, 別の名前に"
             "してください"
         )
     for key, value in nested.items():
         if key in subgraphs and subgraphs[key] != value and not replace:
             raise ValueError(
-                f"写す定義の部分モデル {key} と同じ名前で中身の違う部分モデルが"
+                f"コピーする定義の部分モデル {key} と同じ名前で中身の違う部分モデルが"
                 "既にあります"
             )
         subgraphs[key] = copy.deepcopy(value)

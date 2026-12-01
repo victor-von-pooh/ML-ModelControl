@@ -205,7 +205,7 @@ def incoming_text(model: Any, name: str, values: dict[str, Any]) -> str:
                 )
             else:
                 parts.append(f"{port} {info.get('kind')}")
-    text = f" (入った値: {', '.join(parts)})" if parts else ""
+    text = f" (入力された値: {', '.join(parts)})" if parts else ""
 
     return text
 
@@ -268,13 +268,13 @@ def shape_hint(
     hints = []
     if unit in INDEX_UNITS and not dtype.startswith("int"):
         hints.append(
-            f"{unit} には番号 (int64) を入れてください (入った値は {dtype})"
+            f"{unit} には整数の番号 (int64) を入力してください (入力は {dtype})"
         )
     elif dtype.startswith("int") and any(
         key in params for key in SHAPE_PARAMS
     ):
         hints.append(
-            f"{dtype} の値が入っています. 小数 (float32) の値を入れてください"
+            f"入力が {dtype} です. 小数 (float32) の値を入力してください"
         )
 
     # 次元と引数の食い違い
@@ -286,12 +286,12 @@ def shape_hint(
             continue
         if len(shape) <= max(axis, -axis - 1):
             hints.append(
-                f"入った値は {len(shape)} 次元で, {key} と比べる{label}が"
+                f"入力は {len(shape)} 次元なので, {key} と照合する{label}が"
                 "ありません"
             )
         elif shape[axis] != value:
             hints.append(
-                f"入る値の{label} {shape[axis]} と {key} {value} が合いません "
+                f"入力の{label} {shape[axis]} と {key} {value} が一致しません "
                 f"({key} を {shape[axis]} にするか, 前のノードを直してください)"
             )
     hint = f" → {'. '.join(hints)}" if hints else ""
@@ -445,7 +445,7 @@ def infer(
     for name, cause in skipped.items():
         result["nodes"][name] = {
             "status": "skipped", "outputs": {}, "params": 0, "trainable": 0,
-            "error": f"前のノード {cause} の誤りで計算できません"
+            "error": f"前のノード {cause} にエラーがあるので計算できません"
         }
     for name, ref in spec["outputs"].items():
         target = str(ref).partition(":")[0]
@@ -610,7 +610,7 @@ def run_nodes(
             if upstream:
                 entry["status"] = "skipped"
                 entry["error"] = (
-                    f"前のノード {upstream[0]} の失敗で計算できません"
+                    f"前のノード {upstream[0]} の計算に失敗したので計算できません"
                 )
                 failed[name] = entry["error"]
                 continue

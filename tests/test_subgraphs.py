@@ -249,7 +249,7 @@ def test_embed_and_dump():
     assert replaced["subgraphs"]["block"]["nodes"]["fc"]["params"]["bias"] is (
         False
     )
-    with pytest.raises(ValueError, match="写す定義の中"):
+    with pytest.raises(ValueError, match="コピーする定義の中"):
         embed_subgraph(yaml.safe_load(BLOCK), "block", spec)
 
     # 保存して読み直しても同じ, subgraphs は outputs の後

@@ -102,10 +102,10 @@ REGISTRY: dict[str, UnitSpec] = {}
 
 # 登録されていない部品の名前に付ける, 自作の部品の足し方の案内
 UNREGISTERED_HINT = (
-    "自作の部品なら起動の設定に足してください (部品を宣言したモジュールの"
-    "名前をアプリの起動の設定に書いて起動し直すか, Python のコードで "
-    "register_units_from([\"モジュールの名前\"]) を呼びます. 定義に書いた"
-    "名前からは何も読み込みません)"
+    "自作の部品なら登録してください. 部品を宣言したモジュールの名前を"
+    "アプリの起動時の設定に書いて再起動するか, Python のコードで "
+    "register_units_from([\"モジュールの名前\"]) を呼びます (定義に書いた"
+    "名前からモジュールを読み込むことはありません)"
 )
 
 
@@ -142,7 +142,7 @@ PARAM_DESCRIPTIONS = {
     "in1_features": "1 つ目の入力の特徴量の数",
     "in2_features": "2 つ目の入力の特徴量の数",
     "kernel_size": "カーネルの大きさ (整数か次元ごとのリスト)",
-    "stride": "ずらす幅 (整数か次元ごとのリスト)",
+    "stride": "カーネルを動かす幅 (整数か次元ごとのリスト)",
     "padding": "端に足す幅 (整数か次元ごとのリスト, 畳み込みは same も可)",
     "output_padding": "出力の片側に足す幅 (転置畳み込みの大きさの調整)",
     "dilation": "カーネルの要素の間隔",
@@ -153,7 +153,7 @@ PARAM_DESCRIPTIONS = {
     "inplace": "入力を書き換えて計算するか (メモリを減らす)",
     "eps": "割り算を安定させる小さな数",
     "momentum": "平均と分散の移動平均の割合 (null なら累積平均)",
-    "affine": "学習する倍率とずれを持つか",
+    "affine": "学習する重みとバイアスを持つか",
     "track_running_stats": "推論に使う平均と分散を記録するか",
     "num_features": "特徴量 (チャンネル) の数",
     "ceil_mode": "出力の大きさの計算で切り上げるか",
@@ -182,17 +182,17 @@ PARAM_DESCRIPTIONS = {
     "d_model": "埋め込みの大きさ",
     "nhead": "注意のヘッドの数 (d_model を割り切る)",
     "num_layers": "重ねる層の数",
-    "padding_idx": "埋め込みを 0 のままにする番号 (詰め物の単語など)",
+    "padding_idx": "埋め込みを 0 のままにする番号 (パディングの単語など)",
     "max_norm": "埋め込みのノルムの上限",
     "scale_grad_by_freq": "勾配を単語の出現の回数で割るか",
     "sparse": "勾配を疎なテンソルにするか",
     "num_embeddings": "埋め込みの数 (語彙の大きさ)",
     "embedding_dim": "埋め込みの大きさ",
-    "start_dim": "平らにする最初の次元",
-    "end_dim": "平らにする最後の次元",
+    "start_dim": "平坦化する最初の次元",
+    "end_dim": "平坦化する最後の次元",
     "num_groups": "チャンネルを分けるグループの数",
     "num_channels": "チャンネル数",
-    "elementwise_affine": "要素ごとの学習する倍率とずれを持つか",
+    "elementwise_affine": "要素ごとに学習する重みとバイアスを持つか",
     "negative_slope": "負の側の傾き",
     "min_val": "下限", "max_val": "上限",
     "min_value": "下限", "max_value": "上限",
@@ -226,21 +226,21 @@ PARAM_DESCRIPTIONS = {
     "gate_layer": "ゲートの活性化関数 (名前で選ぶ. sigmoid など)",
     "spatial_dims": "空間の次元の数 (1 は系列, 2 は画像, 3 は立体)",
     "pretrained": "学習済みの重みを読むか (形の推定では読まない)",
-    "progress": "重みの取得の進み具合を表示するか",
+    "progress": "重みのダウンロードの進捗を表示するか",
     "hidden_features": "中間の特徴量の数",
     "drop": "ドロップアウトの割合",
     "attn_drop": "注意の重みのドロップアウトの割合",
     "proj_drop": "出力の射影のドロップアウトの割合",
     "rd_ratio": "チャンネルを減らす割合 (Squeeze-and-Excitation など)",
     "rd_channels": "減らした後のチャンネル数 (None なら rd_ratio から)",
-    "rd_divisor": "減らした後のチャンネル数を割り切れる数にする約数",
+    "rd_divisor": "減らした後のチャンネル数をこの数の倍数にそろえる",
     "dim_out": "出力の次元の大きさ",
     "growth_rate": "層ごとに増やすチャンネル数 (DenseNet)",
     "dropout_prob": "ドロップアウトの割合",
     "encoder_layer": "重ねるエンコーダーの 1 層 (部品と引数. num_layers の数"
-                     "だけ写す)",
+                     "だけコピーする)",
     "decoder_layer": "重ねるデコーダーの 1 層 (部品と引数. num_layers の数"
-                     "だけ写す)"
+                     "だけコピーする)"
 }
 
 # 名前ごとの説明があっても, ライブラリによって意味が違うので docstring の

@@ -347,14 +347,14 @@ def copy_own_classes(
             source = inspect.getsource(getattr(module, short))
         except (OSError, TypeError):
             warnings.warn(
-                f"{unit.code_name} のクラスの中身を読めないので, 書き出す"
-                "コードは ml_modelcontrol を読み込みます", stacklevel=3
+                f"{unit.code_name} のクラスのソースを読めないので, 書き出す"
+                "コードは ml_modelcontrol から import します", stacklevel=3
             )
             fallback.append(unit.code_import)
             continue
         if short in class_names or short in bound:
             raise ValueError(
-                f"部品のクラス {short} の名前が, 書き出すクラスか読み込む"
+                f"部品のクラス {short} の名前が, 書き出すクラスか import する"
                 "クラスの名前と重なります. 名前を変えるか, "
                 "standalone=False で書き出してください"
             )
@@ -478,7 +478,7 @@ def state_code(spec: dict, analysis: Any) -> list[str]:
             )
             warnings.warn(
                 f"ノード {name} の外部の重み (weights) は書き出すコードでは"
-                "読みません. build_model で組み立てた"
+                "読み込みません. build_model で組み立てた"
                 "モデルの state_dict を保存し, 書き出したクラスの "
                 "load_state_dict で読み込んでください",
                 stacklevel=4
@@ -613,13 +613,13 @@ def check_names(
         if "<locals>" in unit.code_import or "__main__" in unit.code_import:
             raise ValueError(
                 f"部品 {unit.name} は関数の中か実行したスクリプトで定義した"
-                "クラスなので, 読み込むコードを書き出せません"
+                "クラスなので, import するコードを書き出せません"
             )
         if imported.get(code_name, unit.code_import) != unit.code_import and (
             code_name not in ("nn", "ops")
         ):
             raise ValueError(
-                f"同じ名前 {code_name} の別のクラスを読み込むので書き出せません"
+                f"同じ名前 {code_name} の別のクラスも import するので書き出せません"
             )
         imported.setdefault(code_name, unit.code_import)
         if code_name in {"self", "result", "_pick"}:

@@ -748,7 +748,7 @@ def contract_rows() -> dict[str, tuple[list[str], list[str]]]:
     # 見出しの後の表の行 (雛形, 受け持ち, 入力, 出力, ...)
     path = Path(__file__).resolve().parents[1] / "docs" / "DESIGN.md"
     text = path.read_text(encoding="utf-8")
-    section = text.split("### 受け持ちごとの雛形の入力と出力の約束", 1)[1]
+    section = text.split("### 役割ごとの雛形の入力と出力の約束", 1)[1]
     rows = {}
     for line in section.splitlines():
         cells = [cell.strip() for cell in line.strip().strip("|").split("|")]

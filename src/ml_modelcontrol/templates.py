@@ -140,7 +140,7 @@ def adapt_example(name: str, values: dict[str, Any]) -> dict:
     unknown = sorted(set(values) - set(places))
     if unknown:
         raise ValueError(
-            f"{name} に書き換えられない引数です: {', '.join(unknown)} "
+            f"{name} では書き換えられない引数です: {', '.join(unknown)} "
             f"(書き換えられるのは {', '.join(places)})"
         )
     checked = {}

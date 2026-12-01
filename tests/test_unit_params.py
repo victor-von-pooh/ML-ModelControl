@@ -210,7 +210,9 @@ def test_unit_param_version() -> None:
     )["format_version"] == 3
     nested["format_version"] = 1
     nested["nodes"]["block"]["train"] = False
-    with pytest.raises(ValueError, match="版 2 の項目.*format_version: 3"):
+    with pytest.raises(
+        ValueError, match="format_version 2 で加わった項目.*format_version: 3"
+    ):
         load_spec(nested)
 
 

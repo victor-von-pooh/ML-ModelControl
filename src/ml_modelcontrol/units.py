@@ -272,7 +272,7 @@ PARAM_CHOICES = {
 
 # 演算の部品 (名前, クラス, 説明, 入力が可変の数か)
 OPS = [
-    ("Add", ops.Add, "全ての入力を足し合わせる (残差のつなぎ方など)", True),
+    ("Add", ops.Add, "全ての入力を足し合わせる (残差接続など)", True),
     ("Multiply", ops.Multiply, "全ての入力を要素ごとに掛け合わせる", True),
     ("Concat", ops.Concat, "全ての入力を dim の次元でつなぐ", True),
     ("Stack", ops.Stack, "全ての入力を新しい dim の次元で重ねる", True),
@@ -296,7 +296,7 @@ OPS = [
     ("Positions", ops.Positions,
      "(バッチ, 長さ) の位置の番号を作る (位置の埋め込みの入力)", False),
     ("Equal", ops.Equal,
-     "値が value に等しい所を True にする (例: 詰め物の番号から注意のマスク)",
+     "値が value に等しい所を True にする (例: パディングの番号から注意のマスク)",
      False),
     ("Exp", ops.Exp, "要素ごとに指数を取る (例: 対数分散から分散)", False),
     ("Scale", ops.Scale, "factor 倍にする (例: 0.5 倍, 温度で割る)", False),
@@ -309,13 +309,13 @@ OPS = [
     ("MatMul", ops.MatMul,
      "input と other の行列の積を取る (例: 埋め込みの類似度の表)", False),
     ("Detach", ops.Detach,
-     "値はそのままに手前の層に勾配を流さない (例: 目標の側の枝)", False),
+     "値はそのままで, 手前の層に勾配を流さない (例: ターゲット側の枝)", False),
     ("SinusoidalEmbedding", ops.SinusoidalEmbedding,
      "時刻の値を, cos と sin を並べた embedding_dim 次元の埋め込みにする "
      "(例: 拡散の時刻. 出力は float32)", False),
     ("Reparameterize", ops.Reparameterize,
-     "平均と対数分散から潜在変数を引く (VAE の再パラメータ化. 評価の形では"
-     "既定で平均)", False)
+     "平均と対数分散から潜在変数を引く (VAE の再パラメータ化. 評価モードでは"
+     "既定で平均を返す)", False)
 ]
 
 # 演算の引数の説明
@@ -360,7 +360,7 @@ OP_PARAM_NOTES = {
         "start": {"description": "最初の位置の番号"}
     },
     "Equal": {
-        "value": {"description": "比べる値 (例: 詰め物の番号 0)"}
+        "value": {"description": "比べる値 (例: パディングの番号 0)"}
     },
     "Exp": {}, "MatMul": {}, "Detach": {},
     "Scale": {"factor": {"description": "掛ける定数 (例: 0.5)"}},
@@ -382,7 +382,7 @@ OP_PARAM_NOTES = {
     },
     "Reparameterize": {
         "sample_in_eval": {
-            "description": "評価の形 (eval()) でも乱数を引くか (false なら"
+            "description": "評価モード (eval()) でも乱数を使うか (false なら"
                            "平均を返す)"
         }
     }
@@ -797,9 +797,9 @@ def register_unit(
         )
     if unit_name.split(".")[0] in BUILTIN_PREFIXES:
         raise ValueError(
-            f"部品の名前 {unit_name} は組み込みの部品の頭 "
-            f"({unit_name.split('.')[0]}.) で始まるので使えません. 別の頭"
-            "にしてください (例: my.Block)"
+            f"部品の名前 {unit_name} は組み込みの部品の接頭辞 "
+            f"({unit_name.split('.')[0]}.) で始まるので使えません. 別の"
+            "接頭辞にしてください (例: my.Block)"
         )
     existing = REGISTRY.get(unit_name)
     if existing is not None and existing.source != "custom":
