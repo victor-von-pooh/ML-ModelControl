@@ -243,7 +243,7 @@ def import_quietly(name: str) -> tuple[Any, str]:
     if not has_module(package):
         extra = EXTRAS.get(package, package)
         return None, (
-            f"{package} が入っていません (pip install -e "
+            f"{package} がインストールされていません (pip install -e "
             f"\".[{extra}]\")"
         )
     try:

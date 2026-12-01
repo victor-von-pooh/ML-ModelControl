@@ -1177,7 +1177,7 @@ def test_unused_input_message_and_combination():
         if issue["code"] == "unused_input"
     }
     assert messages == {
-        "inputs.x": "入力 x は使われていますが, 出力に届きません",
+        "inputs.x": "入力 x からつないだノードが, 出力に届きません",
         "inputs.z": "入力 z は使われていません"
     }
 

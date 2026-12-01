@@ -238,9 +238,9 @@ PARAM_DESCRIPTIONS = {
     "growth_rate": "層ごとに増やすチャンネル数 (DenseNet)",
     "dropout_prob": "ドロップアウトの割合",
     "encoder_layer": "重ねるエンコーダーの 1 層 (部品と引数. num_layers の数"
-                     "だけ複製する)",
+                     "だけコピーする)",
     "decoder_layer": "重ねるデコーダーの 1 層 (部品と引数. num_layers の数"
-                     "だけ複製する)"
+                     "だけコピーする)"
 }
 
 # 名前ごとの説明があっても, ライブラリによって意味が違うので docstring の

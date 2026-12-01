@@ -402,13 +402,13 @@ def embed_subgraph(
     copied.pop("format_version", None)
     if name in nested:
         raise ValueError(
-            f"取り込む定義の中に同じ名前の部分モデル {name} があるので, 別の名前に"
+            f"コピーする定義の中に同じ名前の部分モデル {name} があるので, 別の名前に"
             "してください"
         )
     for key, value in nested.items():
         if key in subgraphs and subgraphs[key] != value and not replace:
             raise ValueError(
-                f"取り込む定義の部分モデル {key} と同じ名前で中身の違う部分モデルが"
+                f"コピーする定義の部分モデル {key} と同じ名前で中身の違う部分モデルが"
                 "既にあります"
             )
         subgraphs[key] = copy.deepcopy(value)

@@ -20,7 +20,7 @@ PyTorch (と互換のライブラリ) で作れるモデルの部品を登録簿
 | --- | --- |
 | ML-CreateArchitecture (モデルの作成・選定) | 部品の一覧 (`describe_units`), 定義の確認と形の推定 (`validate`, `infer`), 定義の読み書き, 同梱の例, 学習済みの重みのライセンスに関する警告 |
 | ML-Found の学習のスクリプト (ML-Quest の骨組みを含む) | 定義から `build_model` でモデルを組み立てる. ML-Found は定義を実験の出力先にコピーする |
-| ML-Inference, ML-Provide | 実験にコピーした定義から, 推論に使うモデルを組み立てる. 自作の部品は `register_units_from` で読み込む. 学習済みの重みについては, 推論パッケージにコピーしてよいか (ライセンス) と重みの版を `pretrained_info` で読む |
+| ML-Inference, ML-Provide | 実験にコピーした定義から, 推論に使うモデルを組み立てる. 自作の部品は `register_units_from` で読み込む. 学習済みの重みについては, 推論パッケージにコピーしてよいか (ライセンス) と重みのリビジョンを `pretrained_info` で読む |
 
 ## 導入
 
@@ -81,7 +81,7 @@ code = export_python("model.yaml")       # 同じ計算をする Python のコ�
 
 公開している名前は `GraphModel`, `SpecError`, `TEMPLATE_ARGS`, `adapt_example`, `build_model`, `classify_license`, `clear_pretrained_cache`, `describe_spec_units`, `describe_units`, `dump_spec`, `embed_subgraph`, `example_args`, `export_python`, `get_unit`, `infer`, `list_examples`, `load_example`, `load_spec`, `pretrained_info`, `register_unit`, `register_units_from`, `validate`, `__version__`.
 
-学習済みの重みを読むノードのライセンスは, `pretrained_info("hf.AutoModel", {"model_name": "google-bert/bert-base-uncased"})` で取得する. 情報は配布元から読む (Hugging Face のモデルカード. timm と segmentation_models_pytorch の重みでは, ライブラリが参照する Hugging Face のリポジトリ). 返す値は次の通り: `status` (`commercial`, `noncommercial`, `unknown`), 警告するか (`alert`), 画面に出す説明 (`message`), 情報の出どころ (`source`), 推論パッケージにコピーしてよいか (`redistributable`), 読んだ版 (`pinned_revision`), 表示の義務 (`attribution`), クレジット表記の例 (`credit`), 重みの大きさ (`size_bytes`). 重みを読まないノードでは `None` を返す. torchvision の重みには機械で読めるライセンスの情報が無いので, `unknown` になる. 取得にはネットワークを使い, 結果はプロセスの中にキャッシュする. 非公開のモデルと利用申請が必要なモデルは, 環境変数 `HF_TOKEN` のトークンで読む. `HF_HUB_OFFLINE=1` のときはネットワークを使わない. 詳しくは docs/DESIGN.md の「学習済みの重みのライセンス」.
+学習済みの重みを読むノードのライセンスは, `pretrained_info("hf.AutoModel", {"model_name": "google-bert/bert-base-uncased"})` で取得する. 情報は配布元から読む (Hugging Face のモデルカード. timm と segmentation_models_pytorch の重みでは, ライブラリが参照する Hugging Face のリポジトリ). 返す値は次の通り: `status` (`commercial`, `noncommercial`, `unknown`), 警告するか (`alert`), 画面に出す説明 (`message`), 情報の出どころ (`source`), 推論パッケージにコピーしてよいか (`redistributable`), 読んだリビジョン (`pinned_revision`), 表示の義務 (`attribution`), クレジット表記の例 (`credit`), 重みの大きさ (`size_bytes`). 重みを読まないノードでは `None` を返す. torchvision の重みには機械で読めるライセンスの情報が無いので, `unknown` になる. 取得にはネットワークを使い, 結果はプロセスの中にキャッシュする. 非公開のモデルと利用申請が必要なモデルは, 環境変数 `HF_TOKEN` のトークンで読む. `HF_HUB_OFFLINE=1` のときはネットワークを使わない. 詳しくは docs/DESIGN.md の「学習済みの重みのライセンス」.
 
 `validate` が返す 1 件は, `{severity, code, message, node, location, subgraph}` の辞書. `severity` は `error` か `warning`. `code` は `missing_param` のような決まった英字の識別子. `location` は `params.out_features` のような誤りの場所. 部分モデルの中の誤りでは `node` が `None` になり, `subgraph` に部分モデルの名前が入る.
 
@@ -150,7 +150,7 @@ dump_spec(spec, "model_with_block.yaml")  # コピーした定義を別の名前
 - `train: false`: 凍結する. 部分モデルのノードなら, 中の全てを凍結する
 - `eval_mode: true`: BatchNorm の統計と Dropout を, 評価モードのままにする. 凍結とは別に選ぶ
 - `zero_init: true` か `[weight]`: 0 で初期化する. 足した枝の最後の層に使う
-- `weights`: 外部の重みの一部を読み込む. 読み込み元は `path`, `hub` と `file`, `unit` と `params` のどれか. `remap` で `{from: "model.blocks.", to: "nodes."}` のように前置きを付け替える. 番号をずらす場合だけ, `{pattern: ..., to: ..., offset: -6}` の正規表現を使う. `strict` は既定で真
+- `weights`: 外部の重みの一部を読み込む. 読み込み元は `path`, `hub` と `file`, `unit` と `params` のどれか. `remap` で `{from: "model.blocks.", to: "nodes."}` のように接頭辞を付け替える. 番号をずらす場合だけ, `{pattern: ..., to: ..., offset: -6}` の正規表現を使う. `strict` は既定で真
 - `share`: 同じパラメータを使う. ノードの名前を書くとノード全体を, `{weight: embed.weight}` と書くとパラメータごとに共有する
 
 `build_model` は外部の重みを読み込み, 重みの数を `model.weights_report` に返す (読み込めた重み, 形の違う重み, 新しい重み, 使わない重み). Hugging Face と学習済みの部品から読んだ場合は, ライセンスも返す. 学習した重みを後から `load_state_dict` で読む場合は, `build_model(..., load_weights=False)` とする. 読み込める重みのファイルは, 定義のディレクトリ (か `base_dir`) と, 環境変数 `ML_MODELCONTROL_WEIGHTS_DIRS` のディレクトリの中にあるものだけ. 大きさの上限は既定で 4 GiB (`ML_MODELCONTROL_WEIGHTS_MAX_BYTES`). `torch.load` は `weights_only=True` で読む (PyTorch 2.6 以上). `dump_spec` は, 書ける最も低い版で保存する. 版 2 と版 3 の項目を使わない定義は版 1, 版 2 の項目だけを使う定義は版 2 になる. 書き方は [docs/DESIGN.md](docs/DESIGN.md) の「パラメータの状態」.

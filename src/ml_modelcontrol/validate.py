@@ -1803,7 +1803,7 @@ def check_unused(
     for name in input_names:
         if name not in used:
             message = (
-                f"入力 {name} は使われていますが, 出力に届きません"
+                f"入力 {name} からつないだノードが, 出力に届きません"
                 if name in referenced else f"入力 {name} は使われていません"
             )
             analysis.issues.append(Issue(
