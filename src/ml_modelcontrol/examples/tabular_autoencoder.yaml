@@ -43,7 +43,7 @@ nodes:
     params: {in_features: 8, out_features: 16}
     inputs: dec_act
     ui: {x: 1470, y: 80}
-# 再構成 (度合いと損失の計算に使う)
+# 再構成 (異常スコアと損失の計算に使う)
 outputs:
   recon: dec2
 ui:
