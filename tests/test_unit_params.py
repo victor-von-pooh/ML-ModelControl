@@ -87,7 +87,7 @@ def residual() -> Any:
 
 def issues_of(spec: dict) -> list[tuple[str, str]]:
     """
-    確認の誤りの識別子と場所の組を集める関数
+    確認のエラーの識別子と場所の組を集める関数
 
     Parameters
     ----------
@@ -97,7 +97,7 @@ def issues_of(spec: dict) -> list[tuple[str, str]]:
     Returns
     ----------
     found: list[tuple[str, str]]
-        誤りの code と location の組
+        エラーの code と location の組
     """
     found = [
         (issue["code"], issue["location"]) for issue in validate(spec)
@@ -176,8 +176,8 @@ def test_unit_param_build_infer_export() -> None:
 
 def test_unit_param_version() -> None:
     """
-    引数に部品を書いた定義が版 3 で保存され, 版 2 までと書いた定義は
-    読み込みで誤りになることを確かめる関数
+    引数に部品を書いた定義がバージョン 3 で保存され, バージョン 2 までと書いた定義は
+    読み込みでエラーになることを確かめる関数
 
     Parameters
     ----------
@@ -187,7 +187,7 @@ def test_unit_param_version() -> None:
     ----------
     None
     """
-    # 版 3 での保存と, 版 2 と書いた定義の誤り (場所と版の案内)
+    # バージョン 3 での保存と, バージョン 2 と書いた定義のエラー (場所とバージョンの案内)
     spec = load_spec(yaml.safe_load(ENCODER))
     assert yaml.safe_load(dump_spec(spec))["format_version"] == 3
     old = yaml.safe_load(ENCODER)
@@ -197,7 +197,7 @@ def test_unit_param_version() -> None:
     with pytest.raises(ValueError, match="format_version: 3"):
         load_spec(old)
 
-    # 部分モデルの中でも版 3, 版 2 の項目も使う版 1 の定義は 3 を案内
+    # 部分モデルの中でもバージョン 3, バージョン 2 の項目も使うバージョン 1 の定義は 3 を案内
     nested = yaml.safe_load(ENCODER)
     nested["subgraphs"] = {"block": {
         "inputs": {"x": {}},
@@ -218,7 +218,7 @@ def test_unit_param_version() -> None:
 
 def test_unit_param_errors(residual: Any) -> None:
     """
-    引数に書いた部品の誤りを, 場所を付けて全て返すことを確かめる関数
+    引数に書いた部品のエラーを, 場所を付けて全て返すことを確かめる関数
 
     Parameters
     ----------
@@ -229,7 +229,7 @@ def test_unit_param_errors(residual: Any) -> None:
     ----------
     None
     """
-    # 中の部品の引数の誤りは params.<引数>.params.<名前> の場所
+    # 中の部品の引数のエラーは params.<引数>.params.<名前> の場所
     spec = load_spec(yaml.safe_load(ENCODER))
     layer = spec["nodes"]["enc"]["params"]["encoder_layer"]
     layer["params"]["nhead"] = "four"
@@ -276,7 +276,7 @@ def test_unit_param_errors(residual: Any) -> None:
     spec["nodes"]["enc"]["params"]["num_layers"] = {"unit": "nn.ReLU"}
     assert issues_of(spec) == [("invalid_value", "params.num_layers")]
 
-    # 誤りのある中の部品のノードは, 形の推定で誤りになり先へ進まない
+    # エラーのある中の部品のノードは, 形の推定でエラーになり先へ進まない
     spec = load_spec(yaml.safe_load(ENCODER))
     spec["nodes"]["enc"]["params"]["encoder_layer"]["unit"] = "nn.Linearr"
     result = infer(spec)
@@ -344,7 +344,7 @@ def test_unit_param_nested_custom(residual: Any) -> None:
 
 def test_unit_param_depth_and_cycle(residual: Any) -> None:
     """
-    深すぎる入れ子と循環する引数の部品を, 落ちずに誤りとして返すことを
+    深すぎる入れ子と循環する引数の部品を, 落ちずにエラーとして返すことを
     確かめる関数
 
     Parameters
@@ -384,7 +384,7 @@ def test_unit_param_depth_and_cycle(residual: Any) -> None:
 
         return spec
 
-    # 10 段までは組み立てられ, 11 段目は深すぎる誤り (そこで止める)
+    # 10 段までは組み立てられ, 11 段目は深すぎるエラー (そこで止める)
     assert issues_of(nested(10)) == []
     build_model(nested(10))
     location = ".".join(["params.inner"] * 11)
@@ -392,12 +392,12 @@ def test_unit_param_depth_and_cycle(residual: Any) -> None:
     assert infer(nested(11))["nodes"]["res"]["status"] == "error"
     assert issues_of(nested(50)) == [("invalid_value", location)]
 
-    # 写せないほど深い定義は, 読めない定義の誤り 1 件
+    # 写せないほど深い定義は, 読めない定義のエラー 1 件
     issues = validate(nested(3000))
     assert [issue["code"] for issue in issues] == ["invalid_spec"]
     assert "深すぎます" in issues[0]["message"]
 
-    # YAML の &a と *a の循環は, 引数の部品でもリストでも誤り
+    # YAML の &a と *a の循環は, 引数の部品でもリストでもエラー
     spec = yaml.safe_load("""
 format_version: 3
 inputs: {x: {shape: [2, 3]}}

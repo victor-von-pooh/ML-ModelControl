@@ -66,7 +66,7 @@ def test_generative_ops_compute() -> None:
     detached = ops.Detach()(x)
     assert torch.equal(detached, x) and not detached.requires_grad
 
-    # 等分した何番目か (負の番号は後ろから, 割り切れない場合は誤り)
+    # 等分した何番目か (負の番号は後ろから, 割り切れない場合はエラー)
     value = torch.arange(24.0).reshape(2, 12)
     first, second, third = value.chunk(3, dim=1)
     assert torch.equal(ops.Chunk(3, 0)(value), first)
@@ -133,7 +133,7 @@ def test_reparameterize() -> None:
 
 def test_generative_ops_registry() -> None:
     """
-    演算の部品の登録 (口, 引数の説明と範囲, 組み合わせの確認) を確かめる
+    演算の部品の登録 (ポート, 引数の説明と範囲, 組み合わせの確認) を確かめる
     関数
 
     Parameters
@@ -157,7 +157,7 @@ def test_generative_ops_registry() -> None:
         assert all(param.description for param in unit.params)
         assert listed[name]["description"] == unit.description
 
-    # 2 つの入力の口は名前と説明を持つ
+    # 2 つの入力ポートは名前と説明を持つ
     matmul = get_unit("op.MatMul").inputs
     assert [(port.name, port.description) for port in matmul] == [
         ("input", "左の行列"), ("other", "右の行列")
@@ -191,7 +191,7 @@ def test_generative_ops_graph() -> None:
     ----------
     None
     """
-    # 確認は誤りなし, 形の推定は出力ごとの形
+    # 確認はエラーなし, 形の推定は出力ごとの形
     spec = yaml.safe_load(GENERATIVE)
     assert validate(spec) == []
     result = infer(spec)
@@ -228,7 +228,7 @@ def test_generative_ops_graph() -> None:
 
 def test_chunk_index_check() -> None:
     """
-    op.Chunk の番号が分ける数の範囲の外の場合に, 確認が誤りを返すことを
+    op.Chunk の番号が分ける数の範囲の外の場合に, 確認がエラーを返すことを
     確かめる関数
 
     Parameters
@@ -239,7 +239,7 @@ def test_chunk_index_check() -> None:
     ----------
     None
     """
-    # 範囲の外の番号は組み合わせの誤り, 範囲の中なら誤りなし
+    # 範囲の外の番号は組み合わせのエラー, 範囲の中ならエラーなし
     spec = yaml.safe_load(GENERATIVE)
     spec["nodes"]["mu"]["params"]["index"] = 2
     issues = validate(spec)
@@ -253,7 +253,7 @@ def test_chunk_index_check() -> None:
 
 def test_variadic_port_notes() -> None:
     """
-    可変の口の説明が, 順に意味がある演算と無い演算で違うことを確かめる関数
+    可変のポートの説明が, 順に意味がある演算と無い演算で違うことを確かめる関数
 
     Parameters
     ----------

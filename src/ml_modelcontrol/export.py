@@ -38,7 +38,7 @@ def var_name(name: str) -> str:
 
 def path_code(base: str, path: list, keyed: bool) -> str:
     """
-    出力の口の取り出し方を, 値を取り出す式にする関数
+    出力ポートの取り出し方を, 値を取り出す式にする関数
 
     Parameters
     ----------
@@ -125,9 +125,9 @@ def export_python(
     Raises
     ----------
     SpecError
-        定義に誤りがある場合
+        定義にエラーがある場合
     """
-    # 定義を確かめ, 誤りがあれば書き出さない
+    # 定義を確かめ, エラーがあれば書き出さない
     spec = load_spec(spec)
     analysis = analyze(spec)
     if not analysis.ok:
@@ -446,7 +446,7 @@ def class_code(
 
 def state_code(spec: dict, analysis: Any) -> list[str]:
     """
-    パラメータの状態 (版 2 の項目) を設定する __init__ の行を作る関数
+    パラメータの状態 (バージョン 2 の項目) を設定する __init__ の行を作る関数
 
     外部の重みはコードに書かず, コメントと注意にする
 
@@ -703,7 +703,7 @@ def part_code(
     var: str
         作った部品の変数の名前 (_part0 のような, 他の名前と重ならない名前)
     """
-    # 中の部品を先に作り, この部品を作る行を足す (深さは確かめで上限の内)
+    # 中の部品を先に作り, この部品を作る行を足す (深さは確認で上限の内)
     if depth > MAX_UNIT_DEPTH:
         raise ValueError(
             f"引数の部品の入れ子が深すぎます ({MAX_UNIT_DEPTH} 段まで)"
@@ -817,21 +817,21 @@ def forward_code(spec: dict, analysis: Any) -> list[str]:
 
 def ref_code(analysis: Any, ref: str) -> str:
     """
-    つなぎ先を, 変数と添字の式にする関数
+    入力元を, 変数と添字の式にする関数
 
     Parameters
     ----------
     analysis: Any
         定義の解析の結果
     ref: str
-        「名前」か「名前:口の名前」
+        「名前」か「名前:ポートの名前」
 
     Returns
     ----------
     code: str
         lstm[1][0] のような式
     """
-    # 入力はそのまま, ノードは出力の口の取り出し方の添字を付加
+    # 入力はそのまま, ノードは出力ポートの取り出し方の添字を付加
     name, port = parse_ref(ref)
     code = var_name(name)
     if name in analysis.units:
@@ -868,7 +868,7 @@ def call_args(spec: dict, analysis: Any, name: str) -> list[str]:
     args: list[str]
         x, edge_index=edge_index のような引数の式の並び
     """
-    # 位置で渡す口, 可変の数の口, キーワードの口と設定の値の順
+    # 位置で渡すポート, 可変の数のポート, キーワードのポートと設定の値の順
     connections = analysis.connections[name]
     args = []
     kwargs = []

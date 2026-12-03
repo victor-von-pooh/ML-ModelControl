@@ -15,7 +15,7 @@ from ml_modelcontrol.registry import (
 )
 from test_core import make_spec
 
-# ライブラリごとの部品の例 (部品, 引数, 入力の口, 入力の形, 出力の形)
+# ライブラリごとの部品の例 (部品, 引数, 入力ポート, 入力の形, 出力の形)
 CASES = [
     ("torchvision", "tv.SqueezeExcitation",
      {"input_channels": 8, "squeeze_channels": 2}, "input", [2, 8, 4, 4],
@@ -65,7 +65,7 @@ def one_node_spec(
     params: dict
         部品の引数
     port: str
-        入力をつなぐ口の名前
+        入力をつなぐポートの名前
     shape: list
         入力の例の形
 
@@ -110,7 +110,7 @@ def test_library_units(
     params: dict
         部品の引数
     port: str
-        入力をつなぐ口の名前
+        入力をつなぐポートの名前
     shape: list
         入力の例の形
     expected: list
@@ -339,7 +339,7 @@ outputs:
 def test_param_types_of_libraries() -> None:
     """
     数の選択肢 (Literal[8, 16]) と Kornia の数の組の引数が, 正しい値を確認で
-    誤りにしないことを確かめる関数
+    エラーにしないことを確かめる関数
 
     Parameters
     ----------

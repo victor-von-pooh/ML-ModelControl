@@ -16,7 +16,7 @@ from ml_modelcontrol.validate import MAX_UNIT_DEPTH, Analysis, analyze
 
 class SpecError(ValueError):
     def __init__(self, issues: list[dict]):
-        # 誤りの一覧の説明の文への変換
+        # エラーの一覧の説明の文への変換
         errors = [issue for issue in issues if issue["severity"] == "error"]
         lines = [
             f"{issue['node'] or '定義'}: {issue['message']}" for issue in errors
@@ -27,7 +27,7 @@ class SpecError(ValueError):
             "モデルの定義にエラーがあります:\n" + "\n".join(lines)
         )
 
-        # 誤りと注意の一覧を保存
+        # エラーと注意の一覧を保存
         self.issues = issues
 
 
@@ -46,7 +46,7 @@ class NodeBuildError(ValueError):
             f"ノード {node} の部品を作れません: {detail}"
         )
 
-        # 作れなかったノードの名前, 元のエラー, 申請制の重みの誤りを保存
+        # 作れなかったノードの名前, 元のエラー, 申請制の重みのエラーを保存
         self.node = node
         self.error = error
         self.gated = gated
@@ -70,7 +70,7 @@ def to_arg(value: Any, depth: int = 0) -> Any:
         リストはタプルに (kernel_size などの組), 部品の引数 (unit と
         params の辞書) は作った部品に, それ以外はそのまま
     """
-    # 確かめ済みの定義で辞書の値は, 部品の引数だけ
+    # 確認済みの定義で辞書の値は, 部品の引数だけ
     if depth > MAX_UNIT_DEPTH:
         raise ValueError(
             f"引数の部品の入れ子が深すぎます ({MAX_UNIT_DEPTH} 段まで)"
@@ -91,7 +91,7 @@ def to_arg(value: Any, depth: int = 0) -> Any:
 
 def follow_path(value: Any, path: list, lenient: bool = False) -> Any:
     """
-    出力の値から, 口の取り出し方 (番号か名前の並び) で値を取り出す関数
+    出力の値から, ポートの取り出し方 (番号か名前の並び) で値を取り出す関数
 
     Parameters
     ----------
@@ -141,7 +141,7 @@ class GraphModel(nn.Module):
         self.nodes = nn.ModuleDict()
         for name in analysis.order:
             node = spec["nodes"][name]
-            # 引数の部品も同じノードの誤りにする
+            # 引数の部品も同じノードのエラーにする
             try:
                 params = {
                     key: to_arg(value)
@@ -151,7 +151,7 @@ class GraphModel(nn.Module):
             except Exception as error:
                 raise NodeBuildError(name, error) from error
 
-        # 計算の順, 入力と出力の名前, つなぎ先, 口の順, 設定の値を保存
+        # 計算の順, 入力と出力の名前, 入力元, ポートの順, 設定の値を保存
         self.order = list(analysis.order)
         self.input_names = [str(name) for name in spec["inputs"]]
         self.outputs = {
@@ -166,7 +166,7 @@ class GraphModel(nn.Module):
             name for name in self.order
             if analysis.units[name].source == "transformers"
         }
-        # 誤りの文に添える部品の名前
+        # エラーメッセージに添える部品の名前
         self.unit_names = {
             name: analysis.units[name].name for name in self.order
         }
@@ -186,7 +186,7 @@ class GraphModel(nn.Module):
             for name in self.order
         }
 
-        # パラメータの状態 (版 2. 外部の重み, 零初期化, 凍結, 共有, 評価の
+        # パラメータの状態 (バージョン 2. 外部の重み, 零初期化, 凍結, 共有, 評価の
         # 形) の適用
         self.eval_nodes: list[str] = []
         self.weights_report: list[dict] = []
@@ -194,7 +194,7 @@ class GraphModel(nn.Module):
 
     def apply_state(self, nodes: dict) -> None:
         """
-        ノードのパラメータの状態 (版 2 の項目) を適用する関数
+        ノードのパラメータの状態 (バージョン 2 の項目) を適用する関数
 
         外部の重み, 零初期化, 凍結, 共有, 評価の形の順に行う
 
@@ -276,7 +276,7 @@ class GraphModel(nn.Module):
         Raises
         ----------
         ValueError
-            元のノードを作れなかった場合 (形の推定で誤りのあるノード) と,
+            元のノードを作れなかった場合 (形の推定でエラーのあるノード) と,
             パラメータが無いか形が違う場合
         """
         # ノード全体は部品の入れ替え, パラメータごとは属性の入れ替え
@@ -359,23 +359,23 @@ class GraphModel(nn.Module):
 
     def resolve(self, values: dict[str, Any], target: tuple) -> Any:
         """
-        つなぎ先 (名前と出力の口の名前) の値を取り出す関数
+        入力元 (名前と出力ポートの名前) の値を取り出す関数
 
         Parameters
         ----------
         values: dict[str, Any]
-            入力とノードの戻り値 (compute では, 渡した口の値も
-            「ノード:口」のキーで持つ)
+            入力とノードの戻り値 (compute では, 渡したポートの値も
+            「ノード:ポート」のキーで持つ)
         target: tuple
-            名前と出力の口の名前 (口の名前が無い場合は None)
+            名前と出力ポートの名前 (ポートの名前が無い場合は None)
 
         Returns
         ----------
         value: Any
-            つなぎ先の値
+            入力元の値
         """
-        # 入力はそのまま, ノードは口の取り出し方で取り出し
-        # (compute で口の値を渡した場合はその値)
+        # 入力はそのまま, ノードはポートの取り出し方で取り出し
+        # (compute でポートの値を渡した場合はその値)
         name, port = target
         paths = self.paths.get(name)
         port_name = None
@@ -386,7 +386,7 @@ class GraphModel(nn.Module):
         elif f"{name}:{port_name}" in values:
             value = values[f"{name}:{port_name}"]
         else:
-            # 取り出せない場合は, どのノードのどの口かを添える
+            # 取り出せない場合は, どのノードのどのポートかを添える
             try:
                 value = follow_path(
                     values[name], paths[port_name], name in self.lenient
@@ -403,8 +403,8 @@ class GraphModel(nn.Module):
         """
         1 つのノードを計算する関数
 
-        *args より前の口と位置だけの口は位置で, 可変の数の口は位置で並べ,
-        それ以外の口と呼び出すときの設定の値はキーワードで渡す
+        *args より前のポートと位置だけのポートは位置で, 可変の数のポートは位置で並べ,
+        それ以外のポートと呼び出すときの設定の値はキーワードで渡す
 
         Parameters
         ----------
@@ -418,8 +418,8 @@ class GraphModel(nn.Module):
         output: Any
             部品の戻り値
         """
-        # 口ごとのつなぎ先の値を集めて呼び出し
-        # 位置で渡す口 (*args より前) は省略しても None を置き, 可変の数の口は
+        # ポートごとの入力元の値を集めて呼び出し
+        # 位置で渡すポート (*args より前) は省略しても None を置き, 可変の数のポートは
         # 位置で並べ, それ以外はキーワードで受け渡し
         connections = self.connections[name]
         args: list[Any] = []
@@ -435,7 +435,7 @@ class GraphModel(nn.Module):
                 args.append(items[0] if items else None)
             elif items:
                 kwargs[port.name] = items[0]
-        # 部品の中の誤りへの, 起きたノードの名前の付加
+        # 部品の中のエラーへの, 起きたノードの名前の付加
         try:
             output = self.nodes[name](*args, **kwargs)
         except Exception as error:
@@ -481,25 +481,25 @@ class GraphModel(nn.Module):
 
     def port_key(self, ref: str) -> str:
         """
-        compute に渡した値の名前を, 入力の名前か「ノード:口」に直す関数
+        compute に渡した値の名前を, 入力の名前か「ノード:ポート」に直す関数
 
         Parameters
         ----------
         ref: str
-            「入力の名前」「ノードの名前」(最初の出力の口) か
-            「ノードの名前:口の名前」
+            「入力の名前」「ノードの名前」(最初の出力ポート) か
+            「ノードの名前:ポートの名前」
 
         Returns
         ----------
         key: str
-            入力の名前か「ノードの名前:口の名前」
+            入力の名前か「ノードの名前:ポートの名前」
 
         Raises
         ----------
         ValueError
-            入力にもノードにも無い名前と, ノードに無い口の場合
+            入力にもノードにも無い名前と, ノードに無いポートの場合
         """
-        # 入力はそのまま, ノードは口の名前を補ったもの
+        # 入力はそのまま, ノードはポートの名前を補ったもの
         name, port = parse_ref(str(ref))
         if port is None and name in self.input_names:
             return name
@@ -522,14 +522,14 @@ class GraphModel(nn.Module):
         """
         求める出力に要るノードを, 計算の順に返す関数
 
-        出力のつなぎ先から前へたどり, 値を渡した入力と口の所で止める
+        出力の入力元から前へたどり, 値を渡した入力とポートの所で止める
 
         Parameters
         ----------
         outputs: list[str]
             求める出力の名前 (定義の出力にあるもの)
         given: set[str]
-            値を渡した入力の名前と「ノード:口」(port_key で直したもの)
+            値を渡した入力の名前と「ノード:ポート」(port_key で直したもの)
 
         Returns
         ----------
@@ -589,15 +589,15 @@ class GraphModel(nn.Module):
         """
         渡した値から, 求める出力に要るノードだけを計算する関数
 
-        値は入力だけでなく途中のノードの出力の口にも渡せ (定義のつなぎ先と
-        同じく「ノード」か「ノード:口」), その値だけから求まるノードは
+        値は入力だけでなく途中のノードの出力ポートにも渡せ (定義の入力元と
+        同じく「ノード」か「ノード:ポート」), その値だけから求まるノードは
         計算しない. 重みはこのモデルのものをそのまま使う (復号器だけを
         呼ぶ, 品物の塔だけを呼ぶなど)
 
         Parameters
         ----------
         values: dict[str, Any]
-            入力の名前, ノードの名前 (最初の出力の口) か「ノード:口」ごとの
+            入力の名前, ノードの名前 (最初の出力ポート) か「ノード:ポート」ごとの
             値
         outputs: Optional[Union[str, list[str]]] = None
             求める出力の名前 (1 つなら文字, 複数ならリスト), None なら
@@ -686,12 +686,12 @@ def build_model(
     Raises
     ----------
     SpecError
-        定義に誤りがある場合
+        定義にエラーがある場合
     NodeBuildError
         部品を作れない場合, 外部の重みを読めない場合, パラメータの名前が
         無い場合, 共有の形が違う場合
     """
-    # 定義を読み込んで確かめ, 誤りがあれば組み立てずにエラー
+    # 定義を読み込んで確かめ, エラーがあれば組み立てずにエラー
     source = spec
     spec = load_spec(spec)
     analysis = analyze(spec)

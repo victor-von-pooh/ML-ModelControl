@@ -84,7 +84,7 @@ def load_module_units(module_name: str) -> list[str]:
         return list(LOADED_MODULES[module_name])
     module = import_listed_module(module_name)
 
-    # 途中で止まった場合は, このモジュールの部品を登録簿から外して元の誤り
+    # 途中で止まった場合は, このモジュールの部品を登録簿から外して元のエラー
     # を返却 (同じプロセスで直して読み直せるように)
     try:
         names = register_module(module_name, module)
@@ -179,7 +179,7 @@ def import_listed_module(module_name: str) -> ModuleType:
             "してください (例: my_lab.units. ファイルのパスは書けません)"
         )
 
-    # 読み込みの誤りは, モジュールの名前と元の誤りを添えて返却
+    # 読み込みのエラーは, モジュールの名前と元のエラーを添えて返却
     try:
         module = importlib.import_module(module_name)
     except Exception as error:
@@ -266,7 +266,7 @@ def call_register_hook(module_name: str, hook: Any) -> list[str]:
 
     # 渡す関数は, 登録した名前を記録しながら register_unit を呼ぶもの
     # (register_unit と同じ引数. モジュールの名前を付ける)
-    # 登録の誤り (モジュールの名前付き) 以外は, モジュールの名前を添えて返却
+    # 登録のエラー (モジュールの名前付き) 以外は, モジュールの名前を添えて返却
     recorder = Recorder(module_name)
     try:
         hook(recorder.record)
@@ -283,7 +283,7 @@ def call_register_hook(module_name: str, hook: Any) -> list[str]:
 
 
 class RegisterError(ValueError):
-    # モジュールの名前を添えた, 部品を登録できない誤り
+    # モジュールの名前を添えた, 部品を登録できないエラー
     pass
 
 
@@ -349,7 +349,7 @@ def register_listed(
             "できません (モジュールの名前は自動で付き, 他の部品は上書きしません)"
         )
 
-    # 登録の誤りはモジュールの名前を添えて返却
+    # 登録のエラーはモジュールの名前を添えて返却
     try:
         spec = register_unit(cls, module=module_name, **arguments)
     except (TypeError, ValueError) as error:

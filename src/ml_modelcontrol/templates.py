@@ -126,7 +126,7 @@ def adapt_example(name: str, values: dict[str, Any]) -> dict:
     Returns
     ----------
     spec: dict
-        書き換えた定義 (同梱の例の写し)
+        書き換えた定義 (同梱の例のコピー)
 
     Raises
     ----------
@@ -135,7 +135,7 @@ def adapt_example(name: str, values: dict[str, Any]) -> dict:
     ValueError
         知らない引数の名前と, 1 以上の整数でない値の場合
     """
-    # 名前と値の確かめ (真偽値と小数は断る)
+    # 名前と値の確認 (真偽値と小数は断る)
     places = template_places(name)
     unknown = sorted(set(values) - set(places))
     if unknown:
@@ -151,7 +151,7 @@ def adapt_example(name: str, values: dict[str, Any]) -> dict:
             raise ValueError(f"{arg} は 1 以上の整数にしてください")
         checked[arg] = int(value)
 
-    # 写しの定義の, 引数ごとの全ての場所の書き換え
+    # コピーの定義の, 引数ごとの全ての場所の書き換え
     spec = copy.deepcopy(load_example(name))
     for arg, value in checked.items():
         for place in places[arg]:

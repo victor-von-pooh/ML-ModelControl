@@ -80,7 +80,7 @@ def test_build_and_infer():
     ----------
     None
     """
-    # 誤りも注意も無く, 中の重みは部分モデルのノードの下のキー
+    # エラーも注意も無く, 中の重みは部分モデルのノードの下のキー
     spec = make_main()
     assert validate(spec) == []
     model = build_model(spec, seed=0)
@@ -96,7 +96,7 @@ def test_build_and_infer():
         model.nodes["pair"].nodes["inner"].nodes["fc"].weight
     )
 
-    # 形の推定は部分モデルのノードの口ごとの形とパラメータ数
+    # 形の推定は部分モデルのノードのポートごとの形とパラメータ数
     inferred = infer(spec)
     assert inferred["ok"]
     assert inferred["nodes"]["pair"]["outputs"]["a"]["shape"] == [4, 8]
@@ -138,7 +138,7 @@ def test_export_matches_model():
 
 def test_errors_inside_subgraph():
     """
-    部分モデルの中の誤りが場所付きで返り, 使うノードだけが計算されない
+    部分モデルの中のエラーが場所付きで返り, 使うノードだけが計算されない
     ことを確かめる関数
 
     Parameters
@@ -162,10 +162,10 @@ def test_errors_inside_subgraph():
         issue["node"] == "pair" and issue["code"] == "unavailable_unit"
         for issue in issues
     )
-    # 誤りの前のノードに, 出力に届かない注意を重ねない
+    # エラーの前のノードに, 出力に届かない注意を重ねない
     assert not any(issue["code"] == "unused_node" for issue in issues)
 
-    # 形の推定は誤りの前のノードだけ
+    # 形の推定はエラーの前のノードだけ
     inferred = infer(spec)
     assert not inferred["ok"]
     assert inferred["nodes"]["b1"]["status"] == "ok"
@@ -175,7 +175,7 @@ def test_errors_inside_subgraph():
 
 def test_cycle_and_unknown():
     """
-    部分モデルの循環, 無い部分モデル, 部分モデルに書けない項目を誤りに
+    部分モデルの循環, 無い部分モデル, 部分モデルに書けない項目をエラーに
     することを確かめる関数
 
     Parameters
@@ -223,7 +223,7 @@ def test_embed_and_dump():
     ----------
     None
     """
-    # 写した定義は版を持たず, 元の辞書は変えない
+    # 写した定義はバージョンを持たず, 元の辞書は変えない
     main = yaml.safe_load(MAIN)
     spec = embed_subgraph(main, "block", yaml.safe_load(BLOCK))
     assert "format_version" not in spec["subgraphs"]["block"]
@@ -244,7 +244,7 @@ def test_embed_and_dump():
     with pytest.raises(ValueError, match="名前"):
         embed_subgraph(spec, "1x", changed)
 
-    # 置き換えると中身が変わり, 写す定義の中と同じ名前は誤り
+    # 置き換えると中身が変わり, 写す定義の中と同じ名前はエラー
     replaced = embed_subgraph(spec, "block", changed, replace=True)
     assert replaced["subgraphs"]["block"]["nodes"]["fc"]["params"]["bias"] is (
         False
@@ -272,7 +272,7 @@ def test_embed_and_dump():
     }
     assert unused == {"subgraphs.spare", "subgraphs.pair"}
 
-    # GUI 向けの一覧は口を持ち, 出力が 2 つの部分モデルは口ごと
+    # GUI 向けの一覧はポートを持ち, 出力が 2 つの部分モデルはポートごと
     units = {unit["name"]: unit for unit in describe_spec_units(spec)}
     assert [port["name"] for port in units["sub.spare"]["inputs"]] == ["v"]
     assert [port["name"] for port in units["sub.spare"]["outputs"]] == [
@@ -331,7 +331,7 @@ subgraphs:
         assert f"class {class_name}(nn.Module):" in code
         exec(code, {})
 
-    # 部分モデルの入力の口は位置で渡すので, self という名前でも計算できる
+    # 部分モデルの入力ポートは位置で渡すので, self という名前でも計算できる
     spec = yaml.safe_load("""
 inputs:
   x: {shape: [2, 4]}
@@ -357,7 +357,7 @@ subgraphs:
 )
 def test_error_inside_subgraph_names_inner_node():
     """
-    部分モデルの中で計算の誤りが起きた場合に, 中のノードの名前を誤りの文に
+    部分モデルの中で計算のエラーが起きた場合に, 中のノードの名前をエラーメッセージに
     添えることを確かめる関数
 
     Parameters
@@ -377,8 +377,8 @@ def test_error_inside_subgraph_names_inner_node():
 
 def test_audit_fixes():
     """
-    形の推定での組み合わせの誤り, 使われない部分モデルの subgraph, 出力の
-    名前の注意, 中の部分モデルも置き換える写し直しを確かめる関数
+    形の推定での組み合わせのエラー, 使われない部分モデルの subgraph, 出力の
+    名前の注意, 中の部分モデルも置き換えるコピーし直しを確かめる関数
 
     Parameters
     ----------
@@ -404,7 +404,7 @@ def test_audit_fixes():
         issue["code"] == "export_name" for issue in validate(spec)
     )
 
-    # 中の部分モデルが変わった定義も replace=True で写し直せる
+    # 中の部分モデルが変わった定義も replace=True でコピーし直せる
     main = make_main()
     source = {
         **yaml.safe_load(BLOCK),
@@ -421,7 +421,7 @@ def test_audit_fixes():
 def test_infer_reports_combination():
     """
     形の推定 (重みを読まない) でも, 学習済みの重みとクラスの数の食い違いを
-    誤りにすることを確かめる関数
+    エラーにすることを確かめる関数
 
     Parameters
     ----------

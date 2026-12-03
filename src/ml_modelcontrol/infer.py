@@ -145,21 +145,21 @@ def offline_values(unit_name: str) -> dict:
 
 def describe_error(error: Exception) -> str:
     """
-    ノードの計算の誤りの文を作る関数
+    ノードの計算のエラーメッセージを作る関数
 
-    部分モデルのノードの誤りには, 中のどのノードで起きたかを添える
-    (組み立てたモデルが誤りに付けた注記のうち, 最後の 1 つ (外のノード
+    部分モデルのノードのエラーには, 中のどのノードで起きたかを添える
+    (組み立てたモデルがエラーに付けた注記のうち, 最後の 1 つ (外のノード
     自身のもの) を除いたもの. 注記は Python 3.11 以上)
 
     Parameters
     ----------
     error: Exception
-        ノードの計算で起きた誤り
+        ノードの計算で起きたエラー
 
     Returns
     ----------
     message: str
-        「型の名前: 誤りの文」と, 中のノードの場所
+        「型の名前: エラーメッセージ」と, 中のノードの場所
     """
     message = f"{type(error).__name__}: {error}"
     notes = [
@@ -173,9 +173,9 @@ def describe_error(error: Exception) -> str:
 
 def incoming_text(model: Any, name: str, values: dict[str, Any]) -> str:
     """
-    計算に失敗したノードに入った値の形と型を, 誤りの文に添える文にする関数
+    計算に失敗したノードに入った値の形と型を, エラーメッセージに添える文にする関数
 
-    形や型の合わない誤りを, 前のノードを見に行かずに直せるようにする
+    形や型の合わないエラーを, 前のノードを見に行かずに直せるようにする
 
     Parameters
     ----------
@@ -191,7 +191,7 @@ def incoming_text(model: Any, name: str, values: dict[str, Any]) -> str:
     text: str
         「 (入った値: x [4, 16] float32, ...)」, 分からない場合は空
     """
-    # 口ごとのつなぎ先の値の形と型 (テンソルでない値は種類だけ)
+    # ポートごとの入力元の値の形と型 (テンソルでない値は種類だけ)
     parts = []
     for port, targets in model.connections.get(name, {}).items():
         for target in targets:
@@ -229,7 +229,7 @@ def shape_hint(
     """
     計算に失敗したノードの, よくある形と型の食い違いの直し方を返す関数
 
-    最初の口に入った値の次元と引数 (in_features, in_channels など) の
+    最初のポートに入った値の次元と引数 (in_features, in_channels など) の
     食い違いと, 番号を受け取る部品に小数が入った場合などを日本語で示す
 
     Parameters
@@ -248,7 +248,7 @@ def shape_hint(
     hint: str
         「 → 直し方」の文, 分からない場合は空
     """
-    # 最初の口に入ったテンソルの形と型
+    # 最初のポートに入ったテンソルの形と型
     targets = next(iter(model.connections.get(name, {}).values()), [])
     if not targets:
         return ""
@@ -307,7 +307,7 @@ def infer(
     入力の例をモデルに通し, ノードごとの出力の形とパラメータ数を求める関数
 
     cpu で eval() と勾配なしで, ノードを 1 つずつ計算する. 失敗したノードは
-    誤りの文を, その先のノードは計算できないことを返す
+    エラーメッセージを, その先のノードは計算できないことを返す
 
     Parameters
     ----------
@@ -322,17 +322,17 @@ def infer(
     Returns
     ----------
     result: dict
-        ok (全て計算できたか), issues (定義の誤りと注意), nodes (ノードごとの
+        ok (全て計算できたか), issues (定義のエラーと注意), nodes (ノードごとの
         status, outputs, params, trainable, error), outputs (モデルの出力の
         形), params, trainable (全体), estimated_only (上限を超えて計算
         しなかったか)
     """
-    # 定義の誤りがある場合と, 形の無い入力がある場合は計算なし
+    # 定義のエラーがある場合と, 形の無い入力がある場合は計算なし
     # 学習済みの重みを読む部品は読まない値で作成 (形は同じで, 大きな重みの
     # 取得と読み込みを避けるため)
     # (部分モデルの中のノードも)
     spec = load_spec(spec)
-    # 引数の組み合わせの誤り (学習済みの重みとクラスの数など) は, 重みを
+    # 引数の組み合わせのエラー (学習済みの重みとクラスの数など) は, 重みを
     # 読まない値に置き換える前の定義で確かめる
     combinations = [
         issue for issue in analyze(spec).issues
@@ -361,10 +361,10 @@ def infer(
         name for name, value in spec["inputs"].items()
         if not isinstance(value, dict) or value.get("shape") is None
     ]
-    # 組み立ての途中でも形を確かめられるように, 誤りのあるノードとその先
+    # 組み立ての途中でも形を確かめられるように, エラーのあるノードとその先
     # だけを除いて計算 (全体の ok は False のまま). 出力が無いことと出力の
-    # つなぎ先の誤り以外の, ノードに付かない誤り (入力の形の書き方など) が
-    # ある場合は計算しない. 部分モデルの中の誤りは, それを使うノードの誤り
+    # 入力元のエラー以外の, ノードに付かないエラー (入力の形の書き方など) が
+    # ある場合は計算しない. 部分モデルの中のエラーは, それを使うノードのエラー
     # (使えない部品) になるので止めない
     blocking = [
         issue for issue in analysis.issues
@@ -376,7 +376,7 @@ def infer(
     ]
     if blocking or no_shape:
         return result
-    # 誤りのあるノード (誤りの文をつなぐ) と, 誤りのある出力
+    # エラーのあるノード (エラーメッセージをつなぐ) と, エラーのある出力
     bad: dict[str, str] = {}
     bad_outputs: dict[str, str] = {}
     for issue in analysis.issues:
@@ -427,7 +427,7 @@ def infer(
         )))
 
     # cpu で組み立て, 入力の例をノードごとに計算
-    # 部品を作れないノード (引数の組み合わせの誤りなど) は, そのノードの
+    # 部品を作れないノード (引数の組み合わせのエラーなど) は, そのノードの
     # エラーにして除き, 組み立て直し
     with torch.device("cpu"), torch.random.fork_rng(devices=[]):
         torch.manual_seed(0)
@@ -435,7 +435,7 @@ def infer(
         model.eval()
         run_nodes(model, spec, result, bad_outputs)
 
-    # 誤りのあるノードとその先のノードの結果
+    # エラーのあるノードとその先のノードの結果
     for name, message in bad.items():
         if name in spec["nodes"]:
             result["nodes"][name] = {
@@ -454,7 +454,7 @@ def infer(
         ):
             result["outputs"].pop(str(name), None)
 
-    # ノードは定義に書いた順に並べ, 誤りがあれば全体は ok ではない
+    # ノードは定義に書いた順に並べ, エラーがあれば全体は ok ではない
     result["nodes"] = {
         str(name): result["nodes"][str(name)] for name in spec["nodes"]
         if str(name) in result["nodes"]
@@ -483,7 +483,7 @@ def build_usable(
     """
     計算できる部分のモデルを組み立てる関数
 
-    部品を作れないノードは, そのノードの誤りとして bad に加えて除き,
+    部品を作れないノードは, そのノードのエラーとして bad に加えて除き,
     組み立て直す
 
     Parameters
@@ -493,7 +493,7 @@ def build_usable(
     analysis: Analysis
         定義の解析の結果
     bad: dict[str, str]
-        誤りのあるノードの名前ごとの誤りの文, その場で書き加える
+        エラーのあるノードの名前ごとのエラーメッセージ, その場で書き加える
 
     Returns
     ----------
@@ -521,7 +521,7 @@ def usable_analysis(
     analysis: Analysis, bad: dict[str, str]
 ) -> tuple[Analysis, dict[str, str]]:
     """
-    誤りのあるノードとその先のノードを除いた, 計算できる部分の解析を作る
+    エラーのあるノードとその先のノードを除いた, 計算できる部分の解析を作る
     関数
 
     Parameters
@@ -529,7 +529,7 @@ def usable_analysis(
     analysis: Analysis
         定義の解析の結果
     bad: dict[str, str]
-        誤りのあるノードの名前ごとの誤りの文
+        エラーのあるノードの名前ごとのエラーメッセージ
 
     Returns
     ----------
@@ -538,13 +538,13 @@ def usable_analysis(
     skipped: dict[str, str]
         除いた先のノードの名前ごとの, 計算できない前のノードの名前
     """
-    # 計算の順に, つなぎ先に除いたノードがあれば除外
+    # 計算の順に, 入力元に除いたノードがあれば除外
     skipped: dict[str, str] = {}
     order = []
     for name in analysis.order:
         if name in bad or name not in analysis.units:
             continue
-        # つなぎ先と共有の元 (作られないと共有できない) の確認
+        # 入力元と共有の元 (作られないと共有できない) の確認
         causes = [
             target
             for targets in analysis.connections.get(name, {}).values()
@@ -579,7 +579,7 @@ def run_nodes(
     result: dict
         infer の結果, その場で書き込む
     bad_outputs: Optional[dict[str, str]] = None
-        確認で誤りのある出力の名前ごとの誤りの文 (計算せずにエラー)
+        確認でエラーのある出力の名前ごとのエラーメッセージ (計算せずにエラー)
 
     Returns
     ----------
@@ -615,7 +615,7 @@ def run_nodes(
                 failed[name] = entry["error"]
                 continue
 
-            # 計算して出力の口ごとの形を記録, 失敗したらエラーを記録
+            # 計算して出力ポートごとの形を記録, 失敗したらエラーを記録
             try:
                 values[name] = model.run_node(name, values)
                 for port, path in model.paths[name].items():

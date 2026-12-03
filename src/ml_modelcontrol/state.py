@@ -207,7 +207,7 @@ def remap_key(key: str, remap: list[dict]) -> str:
     return renamed
 
 
-# 入れ物の辞書の値の種類を誤りの文に出す上限
+# 入れ物の辞書の値の種類をエラーメッセージに出す上限
 SHOWN_KEYS = 10
 
 
@@ -253,7 +253,7 @@ def pick_state(loaded: Any, state_key: Any) -> dict:
             "state_dict を包む辞書なら, state_key に取り出すキーを書いてください"
         )
 
-    # 中に辞書があれば, 黙って除かずに誤り (入れ物のままのため)
+    # 中に辞書があれば, 黙って除かずにエラー (入れ物のままのため)
     nested = [
         str(key) for key, item in value.items() if isinstance(item, dict)
     ]
@@ -343,7 +343,7 @@ def check_size(path: Path, written: str, context: LoadContext) -> None:
     path: Path
         ファイルのパス
     written: str
-        誤りの文に出す名前 (定義に書いたパスか置き場のファイルの名前)
+        エラーメッセージに出す名前 (定義に書いたパスか保存場所のファイルの名前)
     context: LoadContext
         大きさの上限
 
@@ -356,7 +356,7 @@ def check_size(path: Path, written: str, context: LoadContext) -> None:
     ValueError
         ファイルが無い場合と, 上限を超える場合
     """
-    # 読む前に stat で大きさを確認 (誤りの文に手元の絶対のパスは出さない)
+    # 読む前に stat で大きさを確認 (エラーメッセージに手元の絶対のパスは出さない)
     if not path.is_file():
         raise ValueError(f"重みのファイル {written} がありません")
     size = path.stat().st_size
@@ -377,7 +377,7 @@ def torch_load(path: Path, written: str) -> Any:
     path: Path
         ファイルのパス
     written: str
-        誤りの文に出す名前
+        エラーメッセージに出す名前
 
     Returns
     ----------
@@ -390,7 +390,7 @@ def torch_load(path: Path, written: str) -> Any:
         テンソル以外の値 (任意のコードを動かせる値) を含む場合
     """
     # 大きなファイルはメモリに写さず (mmap. 古い形のファイルは写して) 読み,
-    # weights_only で読めないものは日本語の誤り (weights_only を外す案内は
+    # weights_only で読めないものは日本語のエラー (weights_only を外す案内は
     # しない)
     try:
         try:
@@ -423,7 +423,7 @@ def read_file(
     path: Path
         .safetensors か torch.save したファイル
     written: str
-        誤りの文に出す名前
+        エラーメッセージに出す名前
     state_key: Any
         入れ物の辞書から取り出すキー (safetensors では使えない)
     context: LoadContext
@@ -463,16 +463,16 @@ def read_file(
 
 def hub_download(hub_id: str, filename: str, revision: str) -> Path:
     """
-    Hugging Face の置き場からファイルを取ってくる関数
+    Hugging Face の保存場所からファイルを取ってくる関数
 
     Parameters
     ----------
     hub_id: str
-        置き場の名前
+        保存場所の名前
     filename: str
-        置き場の中のファイルの名前
+        保存場所の中のファイルの名前
     revision: str
-        版
+        バージョン
 
     Returns
     ----------
@@ -572,7 +572,7 @@ def read_source(
         )
         source = f"ファイル {written}"
 
-    # Hugging Face の置き場のファイル (ライセンスは配布元から)
+    # Hugging Face の保存場所のファイル (ライセンスは配布元から)
     elif "hub" in weights:
         revision = str(weights.get("revision") or "main")
         written = f"{weights['hub']} の {weights['file']}"
@@ -722,7 +722,7 @@ def load_node_weights(
         "license": license_info, "warnings": warnings_list
     }
 
-    # 1 つも読めない場合と, strict で読めないものがある場合は誤り
+    # 1 つも読めない場合と, strict で読めないものがある場合はエラー
     if not matched:
         raise ValueError(
             f"{source} から読める重みがありません (ファイルのキーの例: "

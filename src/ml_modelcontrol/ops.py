@@ -388,7 +388,7 @@ class Positions(nn.Module):
         Parameters
         ----------
         input: torch.Tensor
-            2 次元以上のテンソル (値は使わず, 形と置き場だけを使う)
+            2 次元以上のテンソル (値は使わず, 形と保存場所だけを使う)
 
         Returns
         ----------
@@ -427,7 +427,7 @@ class Equal(nn.Module):
         """
         値が決めた値に等しい所を True にする関数
 
-        詰め物の番号 (0) から, 注意で見ない位置の印 (nn.MultiheadAttention
+        詰め物の番号 (0) から, 注意で見ない位置の目印 (nn.MultiheadAttention
         の key_padding_mask) を作るのに使う
 
         Parameters
@@ -515,7 +515,7 @@ class Chunk(nn.Module):
         """
         決めた次元を chunks 個に等分し, index 番目を取り出す関数
 
-        出力の口は部品ごとに決まっているので, 分けた全てを返さず 1 つだけを
+        出力ポートは部品ごとに決まっているので, 分けた全てを返さず 1 つだけを
         返す. VAE の符号化器の出力から平均 (index 0) と対数分散 (index 1)
         を取り出すときなどに使う
 
