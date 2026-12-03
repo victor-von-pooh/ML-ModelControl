@@ -17,7 +17,7 @@ from ml_modelcontrol.registry import UnitSpec, get_unit
 # commercial は許諾の広い (商用で使えて再配布もできる. 表示の義務は残る)
 # もの, noncommercial は商用で使えないもの. 表に無いもの (other, llama
 # などの独自の条件, openrail などの利用の制限つき, GPL, cc-by-nd, cc-by-sa
-# などの条件の確かめが要るもの) は全て unknown で, 確かめを促す警告
+# などの条件の確認が要るもの) は全て unknown で, 確認を促す警告
 LICENSE_TABLE = {
     "apache-2.0": "commercial",
     "mit": "commercial",
@@ -43,14 +43,14 @@ LICENSE_TABLE = {
     "cc-by-nc-sa-4.0": "noncommercial"
 }
 
-# 表に無い識別子のうち, 頭で商用で使えないと分かるもの (版の違い)
+# 表に無い識別子のうち, 頭で商用で使えないと分かるもの (バージョンの違い)
 NONCOMMERCIAL_PREFIXES = ("cc-by-nc",)
 
 # 表に無い識別子のうち, 含む語で商用で使えないと分かるもの
 # (fair-noncommercial-research-license など)
 NONCOMMERCIAL_WORDS = ("noncommercial", "non-commercial")
 
-# 読む重みを名前と版 (と下の timm の pretrained_cfg の名前) 以外で変える
+# 読む重みを名前とバージョン (と下の timm の pretrained_cfg の名前) 以外で変える
 # 引数. 書いてあれば配布元の情報と読む重みが合うか分からないので unknown
 # (timm の重みの設定の上書きと手元のファイル, MONAI の重みの URL など)
 WEIGHT_OVERRIDE_PARAMS = (
@@ -58,7 +58,7 @@ WEIGHT_OVERRIDE_PARAMS = (
     "weights_url", "pretrained_path"
 )
 
-# 手元のパスと, 置き場の名前の形でない名前の説明 (サーバーにディレクトリが
+# 手元のパスと, 保存場所の名前の形でない名前の説明 (サーバーにディレクトリが
 # あるかを文で分からせないように 1 つにまとめる)
 LOCAL_SOURCE = (
     "読めなかった (手元のパスか, Hugging Face のリポジトリの名前の形でない. "
@@ -119,13 +119,13 @@ WEIGHT_FILES = (
     re.compile(r"pytorch_model-\d+-of-\d+\.bin")
 )
 
-# 覚えるファイルの大きさの拡張子 (置き場の全てのファイルは覚えない)
+# 覚えるファイルの大きさの拡張子 (保存場所の全てのファイルは覚えない)
 WEIGHT_SUFFIXES = (".safetensors", ".bin", ".pth", ".pt", ".ckpt", ".npz")
 
 # 分類の厳しさの順 (複数のライセンスを持つ重みは最も厳しいもの)
 STATUS_ORDER = ("commercial", "unknown", "noncommercial")
 
-# Hugging Face の置き場の名前の形 (組織の名前/モデルの名前. .. は除く)
+# Hugging Face の保存場所の名前の形 (組織の名前/モデルの名前. .. は除く)
 HUB_ID_PATTERN = re.compile(r"[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)?")
 
 # 分類ごとの画面の言葉
@@ -148,7 +148,7 @@ CACHE_LIMIT = 512
 # 上限で, 全体の上限ではない)
 FETCH_TIMEOUT = 10.0
 
-# 置き場の URL, 置き場の名前, 版, トークンの hash ごとの Hugging Face の
+# 保存場所の URL, 保存場所の名前, バージョン, トークンの hash ごとの Hugging Face の
 # 結果 (読んだ時刻, 結果)
 CACHE: dict[tuple[str, str, str, str], tuple[float, dict]] = {}
 CACHE_LOCK = threading.Lock()
@@ -185,7 +185,7 @@ GATED_PHRASE = "trying to access a gated repo"
 
 class GatedWeightsError(ValueError):
     def __init__(self, reason: str, hub_id: Optional[str]):
-        # 置き場の名前と配布元のページを添えた説明
+        # 保存場所の名前と配布元のページを添えた説明
         self.reason = reason
         self.hub_id = hub_id
         self.url = f"{hub_endpoint()}/{hub_id}" if hub_id else None
@@ -201,22 +201,22 @@ class GatedWeightsError(ValueError):
 
 def gated_error(error: BaseException) -> Optional[GatedWeightsError]:
     """
-    外部のライブラリの誤りが申請制の重みの読み込みの失敗なら, 理由と次に
-    することを添えた誤りに直す関数
+    外部のライブラリのエラーが申請制の重みの読み込みの失敗なら, 理由と次に
+    することを添えたエラーに直す関数
 
     Parameters
     ----------
     error: BaseException
-        重みの読み込みで起きた誤り (原因の誤りもたどる)
+        重みの読み込みで起きたエラー (原因のエラーもたどる)
 
     Returns
     ----------
     gated: Optional[GatedWeightsError]
-        申請制の重みの誤りなら理由 (no_token, invalid_token, not_granted)
-        と置き場の名前を持つ誤り, それ以外は None
+        申請制の重みのエラーなら理由 (no_token, invalid_token, not_granted)
+        と保存場所の名前を持つエラー, それ以外は None
     """
-    # 原因の誤りをたどり, huggingface_hub の GatedRepoError か,
-    # transformers の申請制の文を探す (置き場が無いか非公開の誤りの文にも
+    # 原因のエラーをたどり, huggingface_hub の GatedRepoError か,
+    # transformers の申請制の文を探す (保存場所が無いか非公開のエラーメッセージにも
     # gated repo の語はあるので, 語だけでは見分けない)
     found: Optional[BaseException] = None
     seen: set[int] = set()
@@ -249,7 +249,7 @@ def gated_error(error: BaseException) -> Optional[GatedWeightsError]:
     else:
         reason = "not_granted"
 
-    # 置き場の名前は誤りの repo_id (huggingface_hub が持つ場合) か, 誤りの
+    # 保存場所の名前はエラーの repo_id (huggingface_hub が持つ場合) か, エラーの
     # 文の URL から (API とファイルの URL のどちらも)
     hub_id = getattr(found, "repo_id", None)
     if not isinstance(hub_id, str):
@@ -315,12 +315,12 @@ def classify_licenses(license_ids: list[str]) -> str:
 
 def valid_hub_id(hub_id: str) -> bool:
     """
-    Hugging Face の置き場の名前として読める形かを返す関数
+    Hugging Face の保存場所の名前として読める形かを返す関数
 
     Parameters
     ----------
     hub_id: str
-        置き場の名前
+        保存場所の名前
 
     Returns
     ----------
@@ -359,7 +359,7 @@ def hub_token() -> Optional[str]:
 
 def hub_endpoint() -> str:
     """
-    Hugging Face の置き場の URL を返す関数
+    Hugging Face の保存場所の URL を返す関数
 
     Parameters
     ----------
@@ -405,9 +405,9 @@ def fetch_hub_metadata(hub_id: str, revision: str) -> dict:
     Parameters
     ----------
     hub_id: str
-        置き場の名前 (google-bert/bert-base-uncased など)
+        保存場所の名前 (google-bert/bert-base-uncased など)
     revision: str
-        版 (ブランチかコミット)
+        バージョン (ブランチかコミット)
 
     Returns
     ----------
@@ -415,7 +415,7 @@ def fetch_hub_metadata(hub_id: str, revision: str) -> dict:
         API の JSON (cardData, tags, sha, gated, author と, ファイルの
         大きさ付きの siblings などを持つ)
     """
-    # 名前と版を URL の形にし (ファイルの大きさも求める), トークンがあれば
+    # 名前とバージョンを URL の形にし (ファイルの大きさも求める), トークンがあれば
     # 添えて読み込み
     url = (
         f"{hub_endpoint()}/api/models/{urllib.parse.quote(hub_id)}"
@@ -496,7 +496,7 @@ def files_from_metadata(metadata: dict) -> dict[str, int]:
     Returns
     ----------
     files: dict[str, int]
-        重みの拡張子のファイルの, 置き場の中の名前ごとのバイト数 (大きさの
+        重みの拡張子のファイルの, 保存場所の中の名前ごとのバイト数 (大きさの
         無いものは除く)
     """
     # siblings の rfilename と size (LFS のファイルは lfs.size もある)
@@ -539,7 +539,7 @@ def weight_size(
     size: Optional[int]
         バイト数 (分けたファイルは合計), 分からなければ None
     """
-    # 名前を決めた場合はそのファイル, それ以外は置き場の一番上で読む順
+    # 名前を決めた場合はそのファイル, それ以外は保存場所の一番上で読む順
     if filename is not None:
         size = files.get(filename)
         return size
@@ -564,9 +564,9 @@ def read_hub(hub_id: str, revision: str, fetch: bool) -> dict:
     Parameters
     ----------
     hub_id: str
-        置き場の名前
+        保存場所の名前
     revision: str
-        版
+        バージョン
     fetch: bool
         覚えた結果が無い場合にネットワークを使うか
 
@@ -576,7 +576,7 @@ def read_hub(hub_id: str, revision: str, fetch: bool) -> dict:
         ok (読めたか), licenses, sha, gated, author, files (重みの
         ファイルの大きさ), error (読めなかった理由)
     """
-    # 期限の内の覚えた結果があれば使用 (置き場の URL かトークンを変えたら
+    # 期限の内の覚えた結果があれば使用 (保存場所の URL かトークンを変えたら
     # 読み直す. トークンそのものは覚えず hash だけ)
     token = hub_token()
     token_hash = (
@@ -683,9 +683,9 @@ def make_info(
     model: str
         書いたモデルの名前
     hub_id: Optional[str] = None
-        Hugging Face の置き場の名前
+        Hugging Face の保存場所の名前
     revision: Optional[str] = None
-        求めた版
+        求めたバージョン
 
     Returns
     ----------
@@ -709,7 +709,7 @@ def fill_from_hub(
     info: dict, fetch: bool, filename: Optional[str] = None
 ) -> bool:
     """
-    Hugging Face の情報でライセンス, 版, 申請制か, 作者, 重みの大きさを
+    Hugging Face の情報でライセンス, バージョン, 申請制か, 作者, 重みの大きさを
     埋める関数
 
     Parameters
@@ -727,7 +727,7 @@ def fill_from_hub(
     ok: bool
         読めた場合は True, 読めなかった場合は False (source に理由)
     """
-    # 置き場の名前の形でないものと, . か .. の版は読まない (API の別の道を
+    # 保存場所の名前の形でないものと, . か .. のバージョンは読まない (API の別の道を
     # 読まないため)
     revision = info["revision"] or "main"
     if not valid_hub_id(info["hub_id"]) or revision in (".", ".."):
@@ -735,7 +735,7 @@ def fill_from_hub(
         info["url"] = None
         return False
 
-    # 読めた場合はライセンスと版, 読めなかった場合は理由を記録
+    # 読めた場合はライセンスとバージョン, 読めなかった場合は理由を記録
     result = read_hub(info["hub_id"], revision, fetch)
     ok = bool(result["ok"])
     if ok:
@@ -819,7 +819,7 @@ def timm_info(
     if pretrained_cfg:
         model_name = f"{model_name.split('.', 1)[0]}.{pretrained_cfg}"
 
-    # 設定の Hugging Face の置き場 (@ の後ろは版) を先に読み, 読めなければ
+    # 設定の Hugging Face の保存場所 (@ の後ろはバージョン) を先に読み, 読めなければ
     # 設定の license を参考に表示 (配布元で確かめていないので分からないもの)
     config = timm_config(model_name)
     hub_id = getattr(config, "hf_hub_id", None) or None
@@ -872,7 +872,7 @@ def smp_info(params: dict, fetch: bool) -> dict:
         info["library"] = "smp"
         return info
 
-    # ライブラリが持つ置き場の名前と版から Hugging Face を読む
+    # ライブラリが持つ保存場所の名前とバージョンから Hugging Face を読む
     smp, _ = import_quietly("segmentation_models_pytorch.encoders")
     settings: Any = {}
     if smp is not None:
@@ -913,7 +913,7 @@ def huggingface_info(params: dict, fetch: bool) -> dict:
     info: dict
         ライセンスの情報
     """
-    # 手元のディレクトリは配布元が分からないので読まない (置き場の名前の
+    # 手元のディレクトリは配布元が分からないので読まない (保存場所の名前の
     # 形でない名前と同じ文)
     model_name = str(params.get("model_name") or "")
     revision = str(params.get("revision") or "main")
@@ -960,7 +960,7 @@ def library_info(spec: UnitSpec, params: dict) -> dict:
 
 def check_overrides(info: dict, params: dict) -> dict:
     """
-    読む重みを名前と版以外で変える引数がある場合に, 確かめていないものに
+    読む重みを名前とバージョン以外で変える引数がある場合に, 確かめていないものに
     する関数
 
     Parameters
@@ -1038,10 +1038,10 @@ def credit_text(info: dict) -> Optional[str]:
     Returns
     ----------
     credit: Optional[str]
-        作者, 置き場, 版, ページ, ライセンスを並べた表記の例. 置き場が
+        作者, 保存場所, バージョン, ページ, ライセンスを並べた表記の例. 保存場所が
         分からなければ None
     """
-    # 作者が読めなければ置き場の組織の名前 (表記の例なので確かめは利用者)
+    # 作者が読めなければ保存場所の組織の名前 (表記の例なので確認は利用者)
     hub_id = info["hub_id"]
     if not hub_id or not info["url"]:
         return None
@@ -1082,7 +1082,7 @@ def finish_info(info: dict) -> dict:
     info["redistributable"] = status == "commercial"
     info["alert"] = status != "commercial"
 
-    # 画面にそのまま出す説明 (ライセンス, 分類, 次の一手)
+    # 画面にそのまま出す説明 (ライセンス, 分類, 次にすること)
     license_text = info["license"] or "不明"
     message = f"ライセンス: {license_text} ({STATUS_TEXT[status]})"
     if info["gated"] and status == "noncommercial":
@@ -1171,17 +1171,17 @@ def hub_weights_info(
     filename: Optional[str] = None
 ) -> dict:
     """
-    Hugging Face の置き場から読む外部の重みのライセンスの情報を返す関数
+    Hugging Face の保存場所から読む外部の重みのライセンスの情報を返す関数
 
-    定義の weights の hub に書いた置き場について, pretrained_info と同じ
+    定義の weights の hub に書いた保存場所について, pretrained_info と同じ
     読み方と分け方で情報を作る
 
     Parameters
     ----------
     hub_id: str
-        Hugging Face の置き場の名前
+        Hugging Face の保存場所の名前
     revision: str = "main"
-        版
+        バージョン
     fetch: bool = True
         覚えた結果が無い場合にネットワークを使うか
     filename: Optional[str] = None

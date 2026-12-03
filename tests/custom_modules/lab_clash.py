@@ -3,7 +3,7 @@ from torch import nn
 
 
 class Other(nn.Module):
-    """lab_units と同じ名前の部品 (重なりの誤りを確かめるため)"""
+    """lab_units と同じ名前の部品 (重なりのエラーを確かめるため)"""
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """

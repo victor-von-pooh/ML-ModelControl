@@ -19,7 +19,7 @@ from ml_modelcontrol.state import remap_key
 
 def mlp_spec(**extra: Any) -> dict:
     """
-    2 層の全結合のモデルの定義 (版 2) を作る関数
+    2 層の全結合のモデルの定義 (バージョン 2) を作る関数
 
     Parameters
     ----------
@@ -57,7 +57,7 @@ def mlp_spec(**extra: Any) -> dict:
 
 def codes(spec: dict) -> list[str]:
     """
-    確認の誤りと注意の識別子を返す関数
+    確認のエラーと注意の識別子を返す関数
 
     Parameters
     ----------
@@ -248,7 +248,7 @@ def test_zero_init_keeps_base_output() -> None:
     assert torch.equal(out["y"], out["base"])
     assert torch.count_nonzero(model.nodes.branch_out.weight) == 0
 
-    # 名前を選んだ零初期化と, 無い名前の誤り
+    # 名前を選んだ零初期化と, 無い名前のエラー
     named = mlp_spec(fc2={"zero_init": ["bias"]})
     model = build_model(named, seed=0)
     assert torch.count_nonzero(model.nodes.fc2.bias) == 0
@@ -370,12 +370,12 @@ def test_partial_load_counts_and_prefix_remap(tmp_path: Path) -> None:
         state["model.blocks.0.weight"]
     )
 
-    # 既定 (strict) では形の違う重みと新しい重みで誤り
+    # 既定 (strict) では形の違う重みと新しい重みでエラー
     del weights["strict"]
     with pytest.raises(ValueError, match="strict: false"):
         build_model(encoder_spec(weights), base_dir=tmp_path)
 
-    # 1 つも読めない (付け替えの書き間違い) 場合の誤りと, 読まない設定
+    # 1 つも読めない (付け替えの書き間違い) 場合のエラーと, 読まない設定
     weights["remap"] = [{"from": "model.block.", "to": "nodes.block"}]
     with pytest.raises(ValueError, match="読める重みがありません"):
         build_model(encoder_spec(weights), base_dir=tmp_path)
@@ -446,7 +446,7 @@ def test_partial_load_regex_offset_and_state_key(tmp_path: Path) -> None:
     assert remap_key("x.1.w", rules) == "low.1.w"
     assert remap_key("q.x.3.w", rules) == "q.x.3.w"
 
-    # 入れ物のキーの誤りと, 付け替えた後の重なり
+    # 入れ物のキーのエラーと, 付け替えた後の重なり
     with pytest.raises(ValueError, match="state_key"):
         build_model(encoder_spec({**weights, "state_key": "missing"}),
                     base_dir=tmp_path)
@@ -461,7 +461,7 @@ def test_partial_load_regex_offset_and_state_key(tmp_path: Path) -> None:
 
 def test_weights_validation() -> None:
     """
-    外部の重みの書き方の誤りを, ファイルを読まずに見つけることを確かめる
+    外部の重みの書き方のエラーを, ファイルを読まずに見つけることを確かめる
     関数
 
     Parameters
@@ -472,7 +472,7 @@ def test_weights_validation() -> None:
     ----------
     None
     """
-    # 正しい書き方は誤りなし
+    # 正しい書き方はエラーなし
     assert "invalid_weights" not in codes(encoder_spec({"path": "a.pt"}))
 
     # 出どころが無い, 2 つある, hub に file が無い, 知らない項目
@@ -498,7 +498,7 @@ def test_hub_source_reads_license(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    Hugging Face の置き場から読む重みに, 配布元のライセンスを添えることを
+    Hugging Face の保存場所から読む重みに, 配布元のライセンスを添えることを
     確かめる関数 (ネットワークは使わない)
 
     Parameters
@@ -506,7 +506,7 @@ def test_hub_source_reads_license(
     tmp_path: Path
         pytest が用意する一時ディレクトリ
     monkeypatch: pytest.MonkeyPatch
-        差し替えの道具
+        差し替えのツール
 
     Returns
     ----------
@@ -554,11 +554,11 @@ class FakeDownload:
         Parameters
         ----------
         hub_id: str
-            置き場の名前
+            保存場所の名前
         filename: str
             ファイルの名前
         revision: str
-            版
+            バージョン
 
         Returns
         ----------
@@ -579,9 +579,9 @@ class FakeMetadata:
         Parameters
         ----------
         hub_id: str
-            置き場の名前
+            保存場所の名前
         revision: str
-            版
+            バージョン
 
         Returns
         ----------
@@ -706,7 +706,7 @@ def test_tied_parameters_gradient_from_both_uses() -> None:
     assert grads[0].abs().sum() > 0 and grads[1].abs().sum() > 0
     assert torch.allclose(model.nodes.embed.weight.grad, grads[0] + grads[1])
 
-    # 形の違う共有は組み立てと形の推定で誤り
+    # 形の違う共有は組み立てと形の推定でエラー
     with pytest.raises(ValueError, match="形"):
         build_model(tied_spec(out_features=12))
     result = infer(tied_spec(out_features=12))
@@ -805,7 +805,7 @@ def test_shared_tower_and_save_load(tmp_path: Path) -> None:
 
 def test_share_validation() -> None:
     """
-    共有の書き方の誤り (元が無い, 自分, 連鎖, 部品の違い, 状態の項目) を
+    共有の書き方のエラー (元が無い, 自分, 連鎖, 部品の違い, 状態の項目) を
     確かめる関数
 
     Parameters
@@ -816,7 +816,7 @@ def test_share_validation() -> None:
     ----------
     None
     """
-    # 元のノードが無い, 自分自身, 書き方の誤り
+    # 元のノードが無い, 自分自身, 書き方のエラー
     spec = two_tower_spec()
     spec["nodes"]["item_tower"]["share"] = "missing"
     assert "invalid_share" in codes(spec)
@@ -847,8 +847,8 @@ def test_share_validation() -> None:
 
 def test_versions() -> None:
     """
-    版 1 の定義がそのまま読め, 版 2 の項目が無ければ版 1 で書き, 版 1 に
-    版 2 の項目があるか新しい版なら止まることを確かめる関数
+    バージョン 1 の定義がそのまま読め, バージョン 2 の項目が無ければバージョン 1 で書き, バージョン 1 に
+    バージョン 2 の項目があるか新しいバージョンなら止まることを確かめる関数
 
     Parameters
     ----------
@@ -858,7 +858,7 @@ def test_versions() -> None:
     ----------
     None
     """
-    # 同梱の例 (版 1) の読み込みと組み立て, 版 1 のままの保存
+    # 同梱の例 (バージョン 1) の読み込みと組み立て, バージョン 1 のままの保存
     for example in list_examples():
         spec = load_example(example["name"])
         assert spec["format_version"] == 3
@@ -866,13 +866,13 @@ def test_versions() -> None:
     model = build_model(load_example("mlp"), seed=0)
     assert model.weights_report == []
 
-    # 版 2 の項目を使う場合の版 2 での保存 (部分モデルの中だけでも)
+    # バージョン 2 の項目を使う場合のバージョン 2 での保存 (部分モデルの中だけでも)
     spec = two_tower_spec()
     del spec["nodes"]["item_tower"]["share"]
     spec["subgraphs"]["tower"]["nodes"]["fc"]["train"] = False
     assert yaml.safe_load(dump_spec(spec))["format_version"] == 2
 
-    # 版 1 と書いた (か版を書かない) 定義に版 2 の項目があれば誤り
+    # バージョン 1 と書いた (かバージョンを書かない) 定義にバージョン 2 の項目があればエラー
     old = mlp_spec(fc1={"train": False})
     old["format_version"] = 1
     with pytest.raises(ValueError, match="nodes.fc1.train"):
@@ -882,7 +882,7 @@ def test_versions() -> None:
         load_spec(old)
     assert codes(old) == ["invalid_spec"]
 
-    # ライブラリより新しい版のはっきりした停止
+    # ライブラリより新しいバージョンのはっきりした停止
     newer = mlp_spec()
     newer["format_version"] = 4
     with pytest.raises(ValueError, match="format_version 4 の定義は"):
@@ -1004,7 +1004,7 @@ def test_share_source_skipped_in_infer() -> None:
     ----------
     None
     """
-    # 誤りのあるノードの先の a を, b が共有
+    # エラーのあるノードの先の a を, b が共有
     spec = mlp_spec()
     spec["nodes"]["fc1"]["params"]["out_features"] = -1
     spec["nodes"]["b"] = {
@@ -1017,7 +1017,7 @@ def test_share_source_skipped_in_infer() -> None:
     assert result["nodes"]["fc2"]["status"] == "skipped"
     assert result["nodes"]["b"]["status"] == "skipped"
 
-    # 引数を書かない (か違う) ノード全体の共有は誤り
+    # 引数を書かない (か違う) ノード全体の共有はエラー
     spec = mlp_spec()
     spec["nodes"]["b"] = {"unit": "nn.Linear", "inputs": "x",
                           "share": "fc1"}
@@ -1039,7 +1039,7 @@ def test_remap_and_param_validation() -> None:
     ----------
     None
     """
-    # 正しい書き方 (入れ物のキーのリストも) は誤りなし
+    # 正しい書き方 (入れ物のキーのリストも) はエラーなし
     good = {"path": "a.pt", "state_key": ["model.ema"], "remap": [
         {"pattern": r"^layer\.(\d+)\.", "to": r"nodes.block\1.",
          "offset": -6},
@@ -1088,7 +1088,7 @@ def test_weights_file_safety(
     tmp_path: Path
         pytest が用意する一時ディレクトリ
     monkeypatch: pytest.MonkeyPatch
-        環境変数の差し替えの道具
+        環境変数の差し替えのツール
 
     Returns
     ----------
@@ -1117,14 +1117,14 @@ def test_weights_file_safety(
                         base_dir=base)
     assert model.weights_report[0]["loaded"] == 1
 
-    # 大きさの上限を超えるファイルは読む前に誤り
+    # 大きさの上限を超えるファイルは読む前にエラー
     monkeypatch.setenv("ML_MODELCONTROL_WEIGHTS_MAX_BYTES", "10")
     with pytest.raises(ValueError, match="上限"):
         build_model(encoder_spec({"path": "link.pt", **loose}),
                     base_dir=base)
     monkeypatch.delenv("ML_MODELCONTROL_WEIGHTS_MAX_BYTES")
 
-    # テンソル以外を含むファイルは, weights_only を外す案内をせずに誤り
+    # テンソル以外を含むファイルは, weights_only を外す案内をせずにエラー
     torch.save({"nodes.block0.weight": Payload()}, base / "bad.pt")
     with pytest.raises(ValueError, match="テンソル以外") as caught:
         build_model(encoder_spec({"path": "bad.pt", **loose}), base_dir=base)

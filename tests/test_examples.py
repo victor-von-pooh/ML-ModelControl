@@ -18,7 +18,7 @@ from ml_modelcontrol.infer import example_input
 )
 def test_example(name: str) -> None:
     """
-    同梱した例のモデルの定義が, 確かめて誤りが無く, 形を推定できることを
+    同梱した例のモデルの定義が, 確かめてエラーが無く, 形を推定できることを
     確かめる関数
 
     Parameters
@@ -74,8 +74,8 @@ def test_example_names() -> None:
         load_example("../pyproject")
 
 
-# 受け持ちごとの雛形の例 (生成, 表現の学習, 推薦, 強化学習, 異常の検知,
-# 効果の見積もり, 値段を変える判断, 時間をまたぐ量の判断)
+# 役割ごとの雛形の例 (生成, 表現の学習, 推薦, 強化学習, 異常の検知,
+# 効果の見積もり, 価格の最適化, 需要の予測と発注)
 ROLE_TEMPLATES = [
     "vae", "gan_generator", "gan_discriminator", "diffusion_denoiser",
     "contrastive_encoder", "two_tower_retrieval", "policy_value",
@@ -211,7 +211,7 @@ def test_example_build_and_export(
 
 def test_role_templates() -> None:
     """
-    受け持ちごとの雛形の例が一覧にあり, 説明に学習の step で行うことを
+    役割ごとの雛形の例が一覧にあり, 説明に学習の step で行うことを
     書いていることを確かめる関数
 
     Parameters
@@ -734,7 +734,7 @@ def test_tabular_demand_example() -> None:
 
 def contract_rows() -> dict[str, tuple[list[str], list[str]]]:
     """
-    docs/DESIGN.md の「受け持ちごとの雛形の入力と出力の約束」の表を読む関数
+    docs/DESIGN.md の「役割ごとの雛形の入力と出力の約束」の表を読む関数
 
     Parameters
     ----------
@@ -745,7 +745,7 @@ def contract_rows() -> dict[str, tuple[list[str], list[str]]]:
     rows: dict[str, tuple[list[str], list[str]]]
         雛形の名前ごとの, 入力の名前と出力の名前 (書いた順)
     """
-    # 見出しの後の表の行 (雛形, 受け持ち, 入力, 出力, ...)
+    # 見出しの後の表の行 (雛形, 役割, 入力, 出力, ...)
     path = Path(__file__).resolve().parents[1] / "docs" / "DESIGN.md"
     text = path.read_text(encoding="utf-8")
     section = text.split("### 役割ごとの雛形の入力と出力の約束", 1)[1]
@@ -770,7 +770,7 @@ def contract_rows() -> dict[str, tuple[list[str], list[str]]]:
 
 def test_role_contract_table() -> None:
     """
-    DESIGN.md の約束の表が, 受け持ちごとの雛形と領域と点群の例の入力と
+    DESIGN.md の約束の表が, 役割ごとの雛形と領域と点群の例の入力と
     出力の名前と合うことを確かめる関数
 
     Parameters
@@ -781,7 +781,7 @@ def test_role_contract_table() -> None:
     ----------
     None
     """
-    # 表の雛形は受け持ちごとの雛形と, 領域と点群の例
+    # 表の雛形は役割ごとの雛形と, 領域と点群の例
     rows = contract_rows()
     assert set(rows) == {*ROLE_TEMPLATES, "unet_segmentation",
                          "point_cloud_predictor"}

@@ -238,7 +238,7 @@ def import_quietly(name: str) -> tuple[Any, str]:
     reason: str
         読み込めない場合の理由, 読み込めた場合は空
     """
-    # ライブラリが無い場合と, 読み込みで失敗した場合 (版の食い違いなど)
+    # ライブラリが無い場合と, 読み込みで失敗した場合 (バージョンの食い違いなど)
     package = name.split(".")[0]
     if not has_module(package):
         extra = EXTRAS.get(package, package)
@@ -370,7 +370,7 @@ def register_class(
     describe_params(spec, cls)
 
     # Kornia の数の組の引数は, 型ヒントと違い数 1 つも受け取るものが多いので,
-    # 数も受け付ける (正しい値を確認で誤りにしないため)
+    # 数も受け付ける (正しい値を確認でエラーにしないため)
     if source == "kornia":
         for param in spec.params:
             if param.types == ["list"]:
@@ -639,11 +639,11 @@ def make_torchvision_checker(
     Returns
     ----------
     checker: Callable[[dict], list[tuple[str, str]]]
-        引数の値から, 誤りの場所と説明の組のリストを返す関数
+        引数の値から, エラーの場所と説明の組のリストを返す関数
     """
     def checker(params: dict) -> list[tuple[str, str]]:
         """
-        学習済みの重みのクラスの数と num_classes が違う場合を誤りにする関数
+        学習済みの重みのクラスの数と num_classes が違う場合をエラーにする関数
 
         Parameters
         ----------
@@ -653,7 +653,7 @@ def make_torchvision_checker(
         Returns
         ----------
         found: list[tuple[str, str]]
-            誤りの場所と説明の組 (誤りが無ければ空)
+            エラーの場所と説明の組 (エラーが無ければ空)
         """
         # 重みの情報 (ネットワークを使わずに読める) のクラスの数と比較
         name = params.get("name")

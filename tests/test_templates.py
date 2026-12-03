@@ -11,7 +11,7 @@ from ml_modelcontrol.templates import read_place
 
 
 # 雛形ごとの, 書き換えた引数がそのまま出る出力の幅 (出力, 軸, 引数). 入力の
-# 側の書き忘れは形の推定で, 出力の側の書き忘れはこの確かめで見つける
+# 側の書き忘れは形の推定で, 出力の側の書き忘れはこの確認で見つける
 OUTPUT_WIDTHS = {
     "vae": [("recon", 1, "features"), ("mu", 1, "latent")],
     "gan_generator": [("fake", 1, "features")],
@@ -127,7 +127,7 @@ def test_adapt_errors() -> None:
     ----------
     None
     """
-    # 書き換えられない雛形は KeyError, 引数と値の誤りは ValueError
+    # 書き換えられない雛形は KeyError, 引数と値のエラーは ValueError
     with pytest.raises(KeyError, match="書き換えられる雛形ではありません"):
         adapt_example("cnn_classifier", {"features": 3})
     with pytest.raises(ValueError, match="書き換えられない引数"):

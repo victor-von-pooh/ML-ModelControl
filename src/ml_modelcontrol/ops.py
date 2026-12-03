@@ -388,7 +388,7 @@ class Positions(nn.Module):
         Parameters
         ----------
         input: torch.Tensor
-            2 次元以上のテンソル (値は使わず, 形と置き場だけを使う)
+            2 次元以上のテンソル (値は使わず, 形と保存場所だけを使う)
 
         Returns
         ----------
@@ -427,7 +427,7 @@ class Equal(nn.Module):
         """
         値が決めた値に等しい所を True にする関数
 
-        詰め物の番号 (0) から, 注意で見ない位置の印 (nn.MultiheadAttention
+        詰め物の番号 (0) から, 注意で見ない位置の目印 (nn.MultiheadAttention
         の key_padding_mask) を作るのに使う
 
         Parameters

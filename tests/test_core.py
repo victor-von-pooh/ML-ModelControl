@@ -74,7 +74,7 @@ def codes(spec: dict) -> set[str]:
     Returns
     ----------
     found: set[str]
-        誤りと注意の code
+        エラーと注意の code
     """
     found = {issue["code"] for issue in validate(spec)}
 
@@ -139,12 +139,12 @@ def test_spec_round_trip(tmp_path: Path) -> None:
     text = dump_spec(spec)
     assert text.index("format_version") < text.index("nodes")
 
-    # ライブラリより新しい版は読み込み不可
+    # ライブラリより新しいバージョンは読み込み不可
     spec["format_version"] = 99
     with pytest.raises(ValueError, match="format_version 99"):
         load_spec(spec)
 
-    # 版を書かない定義は版 1 として読み, 今の版 (3) に直す
+    # バージョンを書かない定義はバージョン 1 として読み, 今のバージョン (3) に直す
     unversioned = make_spec()
     del unversioned["format_version"]
     assert load_spec(unversioned)["format_version"] == 3
@@ -152,7 +152,7 @@ def test_spec_round_trip(tmp_path: Path) -> None:
 
 def test_validate_reports_all_issues() -> None:
     """
-    確認が, 最初の誤りで止めずにノードごとの誤りと注意を返すことを確かめる
+    確認が, 最初のエラーで止めずにノードごとのエラーと注意を返すことを確かめる
     関数
 
     Parameters
@@ -163,10 +163,10 @@ def test_validate_reports_all_issues() -> None:
     ----------
     None
     """
-    # 正しい定義は誤りも注意も無い
+    # 正しい定義はエラーも注意も無い
     assert validate(make_spec()) == []
 
-    # 様々な誤りを入れた定義
+    # 様々なエラーを入れた定義
     spec = make_spec()
     nodes = spec["nodes"]
     spec["extra"] = 1
@@ -188,7 +188,7 @@ def test_validate_reports_all_issues() -> None:
         "ambiguous_inputs", "unused_node"
     } <= found
 
-    # 誤りにノードの名前と場所
+    # エラーにノードの名前と場所
     issues = validate(spec)
     value = next(issue for issue in issues if issue["node"] == "drop")
     assert value["location"] == "params.p"
@@ -197,7 +197,7 @@ def test_validate_reports_all_issues() -> None:
 
 def test_validate_cycle_and_names() -> None:
     """
-    循環, 入力と同じ名前, 口の誤りを確かめる関数
+    循環, 入力と同じ名前, 口のエラーを確かめる関数
 
     Parameters
     ----------
@@ -254,7 +254,7 @@ def test_build_model_matches_manual() -> None:
     assert torch.allclose(out["h_n"], h_n)
     assert torch.allclose(model(x=x)["logits"], out["logits"])
 
-    # 誤りのある定義は組み立てずにエラー
+    # エラーのある定義は組み立てずにエラー
     spec = make_spec()
     spec["nodes"]["fc1"]["unit"] = "nn.Nope"
     with pytest.raises(SpecError, match="nn.Nope"):
@@ -585,7 +585,7 @@ outputs:
     x = torch.randn(2, 3)
     assert torch.allclose(build_model(spec)(x, x * 0 + 2), x * 4)
 
-    # 必須の引数の null, 新しい版, 組み込みの部品の上書き
+    # 必須の引数の null, 新しいバージョン, 組み込みの部品の上書き
     spec = make_spec()
     spec["nodes"]["fc1"]["params"]["in_features"] = None
     assert "missing_param" in codes(spec)
@@ -615,7 +615,7 @@ def test_input_checks() -> None:
     ----------
     None
     """
-    # 型と値の作り方にリストを書いても, 例外ではなく誤り
+    # 型と値の作り方にリストを書いても, 例外ではなくエラー
     spec = make_spec()
     spec["inputs"]["x"]["dtype"] = ["float32"]
     spec["inputs"]["x"]["fill"] = {"a": 1}
@@ -643,7 +643,7 @@ def test_param_choices() -> None:
     ----------
     None
     """
-    # 選択肢の付いた引数と, 選択肢に無い値の誤り
+    # 選択肢の付いた引数と, 選択肢に無い値のエラー
     layer = get_unit("nn.TransformerEncoderLayer")
     activation = next(
         param for param in layer.params if param.name == "activation"
@@ -718,7 +718,7 @@ def test_infer_without_outputs() -> None:
     ----------
     None
     """
-    # 出力が無いことは誤りのまま, ノードの形とパラメータ数は求める
+    # 出力が無いことはエラーのまま, ノードの形とパラメータ数は求める
     spec = make_spec("""
 inputs:
   x: {shape: [2, 8]}
@@ -732,7 +732,7 @@ outputs: {}
     assert result["nodes"]["fc"]["outputs"]["out"]["shape"] == [2, 3]
     assert result["params"] == 27
 
-    # 引数の誤りのあるノードは, 確認の誤りの文を持つエラー
+    # 引数のエラーのあるノードは, 確認のエラーメッセージを持つエラー
     spec["nodes"]["fc"]["params"]["out_features"] = 0
     node = infer(spec)["nodes"]["fc"]
     assert node["status"] == "error"
@@ -795,7 +795,7 @@ outputs:
 
 def test_partial_infer() -> None:
     """
-    誤りのあるノードとその先だけを除き, 残りのノードの形を推定することを
+    エラーのあるノードとその先だけを除き, 残りのノードの形を推定することを
     確かめる関数
 
     Parameters
@@ -841,7 +841,7 @@ outputs:
     assert result["outputs"]["bad"]["kind"] == "error"
     assert result["outputs"]["y"]["shape"] == [2, 6]
 
-    # 確認は通るが作れない部品だけの誤りでも ok ではなく, 作れる部分の
+    # 確認は通るが作れない部品だけのエラーでも ok ではなく, 作れる部分の
     # パラメータ数で上限を確かめる
     spec = make_spec("""
 inputs:
@@ -891,7 +891,7 @@ def test_export_name_warning() -> None:
 
 def test_validate_messages() -> None:
     """
-    書き間違いの候補, 循環の先の注意, 誤りの先の注意の抑え方, 省略形を
+    書き間違いの候補, 循環の先の注意, エラーの先の注意の抑え方, 省略形を
     確かめる関数
 
     Parameters
@@ -924,7 +924,7 @@ outputs:
     assert "out_features" in issues[("unknown_param", "fc2")]["message"]
     assert "fc2" in issues[("unknown_ref", "add")]["message"]
 
-    # 循環に入るノードだけが誤りで, 循環の先は注意
+    # 循環に入るノードだけがエラーで, 循環の先は注意
     assert ("cycle", "a") in issues and ("cycle", "b") in issues
     assert ("after_cycle", "c") in issues
     assert ("cycle", "c") not in issues
@@ -940,7 +940,7 @@ outputs:
 """)
     assert [issue["code"] for issue in validate(spec)] == ["single_input"]
 
-    # nodes がリストの場合は種類の誤り
+    # nodes がリストの場合は種類のエラー
     spec = make_spec()
     spec["nodes"] = [1, 2]
     assert "invalid_nodes" in codes(spec)
@@ -948,7 +948,7 @@ outputs:
 
 def test_runtime_checks(tmp_path: Path) -> None:
     """
-    実行時の誤りのノードの名前, 自作の部品の無いキー, register_unit の値,
+    実行時のエラーのノードの名前, 自作の部品の無いキー, register_unit の値,
     読めないファイルの扱いを確かめる関数
 
     Parameters
@@ -960,14 +960,14 @@ def test_runtime_checks(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 組み立てたモデルの部品の中の誤りへの, ノードの名前の付加
+    # 組み立てたモデルの部品の中のエラーへの, ノードの名前の付加
     model = build_model(make_spec(), seed=0)
     with pytest.raises(RuntimeError) as caught:
         model(torch.randn(3, 5, 7))
     notes = getattr(caught.value, "__notes__", [])
     assert sys.version_info < (3, 11) or any("ノード" in note for note in notes)
 
-    # 自作の部品の辞書に無いキーは, None ではなく誤り
+    # 自作の部品の辞書に無いキーは, None ではなくエラー
     register_unit(
         Stats, name="custom.StatsMissing",
         outputs={"zzz": ["nokey"], "mean": ["mean"]}, overwrite=True
@@ -1057,7 +1057,7 @@ def test_any_param_types() -> None:
     norm = {param.name: param for param in get_unit("nn.BatchNorm2d").params}
     assert norm["momentum"].types == ["float", "null"]
 
-    # 種類に合わない値は計算する前に誤り, 合う値は通る
+    # 種類に合わない値は計算する前にエラー, 合う値は通る
     spec = make_spec("""
 inputs:
   x: {shape: [1, 3, 8, 8]}
@@ -1157,7 +1157,7 @@ def test_docstring_params():
 def test_unused_input_message_and_combination():
     """
     出力に届かない入力の注意の文と, tv.Model の重みとクラスの数の組み合わせ
-    の誤りを確かめる関数
+    のエラーを確かめる関数
 
     Parameters
     ----------
@@ -1181,7 +1181,7 @@ def test_unused_input_message_and_combination():
         "inputs.z": "入力 z は使われていません"
     }
 
-    # 学習済みの重みのクラスの数と違う num_classes は誤り
+    # 学習済みの重みのクラスの数と違う num_classes はエラー
     if not get_unit("tv.Model").available:
         return
     spec = {
@@ -1242,7 +1242,7 @@ def test_single_input_and_doc_summary():
 
 def test_error_shows_incoming_values():
     """
-    計算に失敗したノードの誤りの文に, 入った値の形と型を添えることを確かめる
+    計算に失敗したノードのエラーメッセージに, 入った値の形と型を添えることを確かめる
     関数
 
     Parameters
@@ -1267,7 +1267,7 @@ def test_error_shows_incoming_values():
 
 def test_error_shape_hints():
     """
-    形と型の食い違いの誤りに, 日本語の直し方を添えることを確かめる関数
+    形と型の食い違いのエラーに, 日本語の直し方を添えることを確かめる関数
 
     Parameters
     ----------
@@ -1305,7 +1305,7 @@ def test_error_shape_hints():
 
 def test_token_ops() -> None:
     """
-    位置の番号, 等しい所の印, 決めた次元の取り出しの演算を確かめる関数
+    位置の番号, 等しい所の目印, 決めた次元の取り出しの演算を確かめる関数
 
     Parameters
     ----------
@@ -1324,7 +1324,7 @@ def test_token_ops() -> None:
     assert positions.dtype == torch.int64
     assert ops.Positions(start=1)(torch.zeros(1, 2, 4))[0].tolist() == [1, 2]
 
-    # 詰め物 (0) の印と, 先頭の取り出し
+    # 詰め物 (0) の目印と, 先頭の取り出し
     assert ops.Equal(0)(ids).tolist() == [
         [False, False, True], [False, True, True]
     ]

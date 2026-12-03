@@ -83,7 +83,7 @@ class UnitSpec:
     # 引数の値から nn.Module を作る関数 (一覧の表示には含めない)
     builder: Optional[Callable[..., nn.Module]] = None
 
-    # 引数の組み合わせの誤り (場所と説明の組) を返す関数 (部品ごとの確認.
+    # 引数の組み合わせのエラー (場所と説明の組) を返す関数 (部品ごとの確認.
     # 一覧の表示には含めない)
     checker: Optional[Callable[[dict], list[tuple[str, str]]]] = None
 
@@ -111,7 +111,7 @@ UNREGISTERED_HINT = (
 
 def unregistered_message(name: str, hint: str = "") -> str:
     """
-    登録されていない部品の誤りの文を作る関数
+    登録されていない部品のエラーメッセージを作る関数
 
     Parameters
     ----------

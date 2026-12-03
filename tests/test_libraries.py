@@ -339,7 +339,7 @@ outputs:
 def test_param_types_of_libraries() -> None:
     """
     数の選択肢 (Literal[8, 16]) と Kornia の数の組の引数が, 正しい値を確認で
-    誤りにしないことを確かめる関数
+    エラーにしないことを確かめる関数
 
     Parameters
     ----------

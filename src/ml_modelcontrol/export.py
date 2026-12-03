@@ -125,9 +125,9 @@ def export_python(
     Raises
     ----------
     SpecError
-        定義に誤りがある場合
+        定義にエラーがある場合
     """
-    # 定義を確かめ, 誤りがあれば書き出さない
+    # 定義を確かめ, エラーがあれば書き出さない
     spec = load_spec(spec)
     analysis = analyze(spec)
     if not analysis.ok:
@@ -446,7 +446,7 @@ def class_code(
 
 def state_code(spec: dict, analysis: Any) -> list[str]:
     """
-    パラメータの状態 (版 2 の項目) を設定する __init__ の行を作る関数
+    パラメータの状態 (バージョン 2 の項目) を設定する __init__ の行を作る関数
 
     外部の重みはコードに書かず, コメントと注意にする
 
@@ -703,7 +703,7 @@ def part_code(
     var: str
         作った部品の変数の名前 (_part0 のような, 他の名前と重ならない名前)
     """
-    # 中の部品を先に作り, この部品を作る行を足す (深さは確かめで上限の内)
+    # 中の部品を先に作り, この部品を作る行を足す (深さは確認で上限の内)
     if depth > MAX_UNIT_DEPTH:
         raise ValueError(
             f"引数の部品の入れ子が深すぎます ({MAX_UNIT_DEPTH} 段まで)"

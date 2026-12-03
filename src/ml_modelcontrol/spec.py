@@ -7,7 +7,7 @@ from typing import Any, Optional, Union
 
 import yaml
 
-# このライブラリが読める定義の版
+# このライブラリが読める定義のバージョン
 FORMAT_VERSION = 3
 
 # 定義の一番上, 入力, ノードで書ける項目
@@ -16,7 +16,7 @@ GRAPH_KEYS = {
     "subgraphs", "ui"
 }
 INPUT_KEYS = {"shape", "dtype", "fill", "description", "ui"}
-# 版 2 で足したノードの項目 (パラメータの状態)
+# バージョン 2 で足したノードの項目 (パラメータの状態)
 STATE_KEYS = ("train", "eval_mode", "zero_init", "weights", "share")
 NODE_KEYS = {
     "unit", "params", "forward_params", "inputs", "description", "ui",
@@ -44,7 +44,7 @@ SpecLoader.add_implicit_resolver(
 )
 
 
-# 入れ子が深すぎて読めない定義の誤りの文
+# 入れ子が深すぎて読めない定義のエラーメッセージ
 DEEP_MESSAGE = (
     "定義の入れ子が深すぎます (引数の部品は 10 段まで)"
 )
@@ -62,10 +62,10 @@ def load_spec(source: Union[str, Path, dict]) -> dict:
     Returns
     ----------
     spec: dict
-        モデルの定義 (版を今の版に直したもの)
+        モデルの定義 (バージョンを今のバージョンに直したもの)
     """
     # 辞書はそのまま, ファイルは拡張子で JSON と YAML を読み分け
-    # (入れ子が深すぎて写せない辞書と読めないファイルは誤り)
+    # (入れ子が深すぎて写せない辞書と読めないファイルはエラー)
     if isinstance(source, dict):
         try:
             spec = copy.deepcopy(source)
@@ -100,7 +100,7 @@ def load_spec(source: Union[str, Path, dict]) -> dict:
 
 def migrate(spec: dict) -> dict:
     """
-    古い版の定義を今の版に直す関数
+    古いバージョンの定義を今のバージョンに直す関数
 
     Parameters
     ----------
@@ -110,14 +110,14 @@ def migrate(spec: dict) -> dict:
     Returns
     ----------
     spec: dict
-        今の版の定義
+        今のバージョンの定義
 
     Raises
     ----------
     ValueError
-        ライブラリより新しい版の場合
+        ライブラリより新しいバージョンの場合
     """
-    # 版の無い定義は版 1 として扱い (版を書く前の形), 新しい版はエラー
+    # バージョンの無い定義はバージョン 1 として扱い (バージョンを書く前の形), 新しいバージョンはエラー
     version = spec.get("format_version", 1)
     if not isinstance(version, int) or isinstance(version, bool):
         raise ValueError(f"format_version は整数にしてください: {version!r}")
@@ -130,8 +130,8 @@ def migrate(spec: dict) -> dict:
             "してください"
         )
 
-    # 版 1 の定義に版 2 の項目, 版 2 までの定義に版 3 の項目 (部品の引数)
-    # があれば誤り (版を書かない定義も版 1)
+    # バージョン 1 の定義にバージョン 2 の項目, バージョン 2 までの定義にバージョン 3 の項目 (部品の引数)
+    # があればエラー (バージョンを書かない定義もバージョン 1)
     for needed, places in ((2, state_places(spec)), (3, unit_places(spec))):
         if version < needed and places:
             raise ValueError(
@@ -147,7 +147,7 @@ def migrate(spec: dict) -> dict:
 
 def state_places(spec: dict) -> list[str]:
     """
-    定義の中の版 2 の項目 (パラメータの状態) の場所を返す関数
+    定義の中のバージョン 2 の項目 (パラメータの状態) の場所を返す関数
 
     Parameters
     ----------
@@ -159,7 +159,7 @@ def state_places(spec: dict) -> list[str]:
     places: list[str]
         nodes.fc.train や subgraphs.block.nodes.fc.share のような場所
     """
-    # 本体と部分モデルのノードごとに, 版 2 の項目を集約
+    # 本体と部分モデルのノードごとに, バージョン 2 の項目を集約
     graphs = [("", spec)]
     subgraphs = spec.get("subgraphs")
     if isinstance(subgraphs, dict):
@@ -184,11 +184,11 @@ def state_places(spec: dict) -> list[str]:
 
 def unit_places(spec: dict) -> list[str]:
     """
-    定義の中の版 3 の項目 (引数に書いた部品) の場所を返す関数
+    定義の中のバージョン 3 の項目 (引数に書いた部品) の場所を返す関数
 
     ノードの params の値のうち unit を持つ辞書 ({unit: ..., params: ...})
-    を集める. 版 2 までの引数の値は JSON の値 (数, 文字, 真偽値, null と
-    そのリスト) だけで, 辞書は書けない (unit の無い辞書は確かめで誤り)
+    を集める. バージョン 2 までの引数の値は JSON の値 (数, 文字, 真偽値, null と
+    そのリスト) だけで, 辞書は書けない (unit の無い辞書は確認でエラー)
 
     Parameters
     ----------
@@ -227,7 +227,7 @@ def unit_places(spec: dict) -> list[str]:
 
 def lowest_version(spec: dict) -> int:
     """
-    定義を書ける最も低い版を返す関数
+    定義を書ける最も低いバージョンを返す関数
 
     Parameters
     ----------
@@ -237,7 +237,7 @@ def lowest_version(spec: dict) -> int:
     Returns
     ----------
     version: int
-        版 3 の項目 (引数に書いた部品) を使えば 3, 版 2 の項目 (パラメータ
+        バージョン 3 の項目 (引数に書いた部品) を使えば 3, バージョン 2 の項目 (パラメータ
         の状態) を使えば 2, どちらも使わなければ 1
     """
     if unit_places(spec):
@@ -254,8 +254,8 @@ def dump_spec(spec: dict, path: Optional[Union[str, Path]] = None) -> str:
     """
     モデルの定義を YAML か JSON の文字にし, パスがあれば保存する関数
 
-    一番上の項目は決まった順に並べ, ノードは書いた順のまま残す. 版は
-    書ける最も低い版にする (版 2 と版 3 の項目を使わなければ 1)
+    一番上の項目は決まった順に並べ, ノードは書いた順のまま残す. バージョンは
+    書ける最も低いバージョンにする (バージョン 2 とバージョン 3 の項目を使わなければ 1)
 
     Parameters
     ----------
@@ -269,7 +269,7 @@ def dump_spec(spec: dict, path: Optional[Union[str, Path]] = None) -> str:
     text: str
         保存した文字
     """
-    # 版は書ける最も低い版 (版 2 と版 3 の項目を使わなければ, 版 1 だけを
+    # バージョンは書ける最も低いバージョン (バージョン 2 とバージョン 3 の項目を使わなければ, バージョン 1 だけを
     # 読む古いライブラリでも読めるように 1)
     spec = dict(spec)
     spec["format_version"] = lowest_version(spec)
@@ -357,14 +357,14 @@ def embed_subgraph(
     Parameters
     ----------
     spec: Union[str, Path, dict]
-        写し先のモデルの定義, またはそのファイルのパス
+        コピー先のモデルの定義, またはそのファイルのパス
     name: str
         部分モデルの名前
     source: Union[str, Path, dict]
         写すモデルの定義, またはそのファイルのパス
     replace: bool = False
         同じ名前の部分モデルがある場合に置き換えるか (元の定義を直した後の
-        写し直し). 写す定義の中の部分モデルも, 同じ名前のものを置き換える
+        コピーし直し). 写す定義の中の部分モデルも, 同じ名前のものを置き換える
 
     Returns
     ----------
@@ -377,7 +377,7 @@ def embed_subgraph(
         名前が規則に合わない場合と, 中身の違う同じ名前の部分モデルが既に
         ある場合
     """
-    # 名前の確認と, 写し先と写す定義の読み込み
+    # 名前の確認と, コピー先と写す定義の読み込み
     if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", name) or (
         keyword.iskeyword(name)
     ):
@@ -398,7 +398,7 @@ def embed_subgraph(
     subgraphs = dict(subgraphs)
 
     # 写す定義の部分モデル (同じ名前で中身が同じものは 1 つにまとめる) と,
-    # 版と部分モデルを除いた本体
+    # バージョンと部分モデルを除いた本体
     copied.pop("format_version", None)
     if name in nested:
         raise ValueError(
@@ -428,7 +428,7 @@ def absolute_weights(spec: dict, base_dir: Path) -> None:
     定義の外部の重みの相対のパスを, 元のディレクトリからの絶対のパスに
     直す関数
 
-    別のディレクトリの定義を写すと, 相対のパスの元 (写し先の定義の
+    別のディレクトリの定義を写すと, 相対のパスの元 (コピー先の定義の
     ディレクトリ) が変わるため
 
     Parameters

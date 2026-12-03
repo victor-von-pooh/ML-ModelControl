@@ -5,7 +5,7 @@ from lab_units import ScaleBlock
 
 def register_units(register: Callable) -> None:
     """
-    1 つ登録してから誤りを出す関数 (誤りの包み方を確かめるため)
+    1 つ登録してからエラーを出す関数 (エラーの包み方を確かめるため)
 
     Parameters
     ----------

@@ -14,7 +14,7 @@ from ml_modelcontrol import (
 )
 from ml_modelcontrol import pretrained
 
-# テストで返す Hugging Face のモデルの情報 (置き場の名前ごと)
+# テストで返す Hugging Face のモデルの情報 (保存場所の名前ごと)
 HUB = {
     "org/apache": {
         "sha": "a" * 40, "gated": False, "author": "Org",
@@ -71,19 +71,19 @@ HUB = {
 
 class FakeHub:
     def __init__(self):
-        # 呼ばれた置き場の名前と版を保存
+        # 呼ばれた保存場所の名前とバージョンを保存
         self.calls: list[tuple[str, str]] = []
 
     def __call__(self, hub_id: str, revision: str) -> dict:
         """
-        置き場の名前に決めた情報を返し, 無い名前は読めない誤りにする関数
+        保存場所の名前に決めた情報を返し, 無い名前は読めないエラーにする関数
 
         Parameters
         ----------
         hub_id: str
-            置き場の名前
+            保存場所の名前
         revision: str
-            版
+            バージョン
 
         Returns
         ----------
@@ -102,14 +102,14 @@ class RecordingOpen:
     def __init__(
         self, requests: list, body: bytes = b"{}", error: int = -1
     ):
-        # 記録先, 返す中身, 誤り (HTTP の番号, 0 はネットワーク) を保存
+        # 記録先, 返す中身, エラー (HTTP の番号, 0 はネットワーク) を保存
         self.requests = requests
         self.body = body
         self.error = error
 
     def __call__(self, request: Any, timeout: float = 0.0) -> Any:
         """
-        要求を記録し, 決めた中身か誤りを返す関数
+        要求を記録し, 決めた中身かエラーを返す関数
 
         Parameters
         ----------
@@ -165,7 +165,7 @@ def fake_hub(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeHub]:
     Parameters
     ----------
     monkeypatch: pytest.MonkeyPatch
-        差し替えの道具
+        差し替えのツール
 
     Returns
     ----------
@@ -241,7 +241,7 @@ def test_classify_license() -> None:
 
 def test_huggingface_commercial(fake_hub: FakeHub) -> None:
     """
-    商用で使えるライセンスは警告せず, 版と再配布を返すことを確かめる関数
+    商用で使えるライセンスは警告せず, バージョンと再配布を返すことを確かめる関数
 
     Parameters
     ----------
@@ -325,7 +325,7 @@ def test_license_from_tags_and_lists() -> None:
 
 def test_invalid_inputs(fake_hub: FakeHub) -> None:
     """
-    置き場の名前の形でない名前は読まず, 辞書でない引数は誤りにすることを
+    保存場所の名前の形でない名前は読まず, 辞書でない引数はエラーにすることを
     確かめる関数
 
     Parameters
@@ -360,7 +360,7 @@ def test_unreadable_and_cache(
     fake_hub: FakeHub
         差し替えた Hugging Face を読む関数
     monkeypatch: pytest.MonkeyPatch
-        差し替えの道具
+        差し替えのツール
 
     Returns
     ----------
@@ -398,7 +398,7 @@ def test_unreadable_and_cache(
     hf_info("org/list")
     assert [key[1:3] for key in pretrained.CACHE] == [("org/list", "main")]
 
-    # 置き場の URL を変えたら読み直す
+    # 保存場所の URL を変えたら読み直す
     monkeypatch.setattr(pretrained, "CACHE_LIMIT", 512)
     monkeypatch.setenv("HF_ENDPOINT", "https://mirror.example")
     hf_info("org/list")
@@ -415,7 +415,7 @@ def test_offline(fake_hub: FakeHub, monkeypatch: pytest.MonkeyPatch) -> None:
     fake_hub: FakeHub
         差し替えた Hugging Face を読む関数
     monkeypatch: pytest.MonkeyPatch
-        差し替えの道具
+        差し替えのツール
 
     Returns
     ----------
@@ -489,12 +489,12 @@ def test_weights_params_in_listing() -> None:
 
 def test_fetch_hub_metadata(monkeypatch: pytest.MonkeyPatch) -> None:
     """
-    Hugging Face の API を読む関数の URL, トークン, 誤りを確かめる関数
+    Hugging Face の API を読む関数の URL, トークン, エラーを確かめる関数
 
     Parameters
     ----------
     monkeypatch: pytest.MonkeyPatch
-        差し替えの道具
+        差し替えのツール
 
     Returns
     ----------
@@ -518,7 +518,7 @@ def test_fetch_hub_metadata(monkeypatch: pytest.MonkeyPatch) -> None:
         "Bearer secret-token"
     )
 
-    # 無いモデルとネットワークの誤りは読めない理由
+    # 無いモデルとネットワークのエラーは読めない理由
     monkeypatch.setattr(
         urllib.request, "urlopen", RecordingOpen(requests, error=404)
     )
@@ -538,7 +538,7 @@ def test_token_not_in_info(monkeypatch: pytest.MonkeyPatch) -> None:
     Parameters
     ----------
     monkeypatch: pytest.MonkeyPatch
-        差し替えの道具
+        差し替えのツール
 
     Returns
     ----------
@@ -574,7 +574,7 @@ def test_torchvision_unknown(fake_hub: FakeHub) -> None:
 
 def test_timm(fake_hub: FakeHub, monkeypatch: pytest.MonkeyPatch) -> None:
     """
-    timm の重みを設定の置き場から読み, 読めなければ設定のライセンスを
+    timm の重みを設定の保存場所から読み, 読めなければ設定のライセンスを
     使うことを確かめる関数
 
     Parameters
@@ -582,7 +582,7 @@ def test_timm(fake_hub: FakeHub, monkeypatch: pytest.MonkeyPatch) -> None:
     fake_hub: FakeHub
         差し替えた Hugging Face を読む関数
     monkeypatch: pytest.MonkeyPatch
-        差し替えの道具
+        差し替えのツール
 
     Returns
     ----------
@@ -591,7 +591,7 @@ def test_timm(fake_hub: FakeHub, monkeypatch: pytest.MonkeyPatch) -> None:
     pytest.importorskip("timm")
     assert pretrained_info("timm.Model", {"model_name": "resnet18"}) is None
 
-    # 設定の置き場が読めない場合は設定のライセンスを見せるが, 配布元で
+    # 設定の保存場所が読めない場合は設定のライセンスを見せるが, 配布元で
     # 確かめていないので分からないもの
     info = pretrained_info(
         "timm.Model", {"model_name": "resnet18", "pretrained": True}
@@ -604,7 +604,7 @@ def test_timm(fake_hub: FakeHub, monkeypatch: pytest.MonkeyPatch) -> None:
     assert info["license"] and info["status"] == "unknown"
     assert info["alert"] is True and info["pinned_revision"] is None
 
-    # 置き場が読めた場合は Hugging Face のライセンスと版
+    # 保存場所が読めた場合は Hugging Face のライセンスとバージョン
     clear_pretrained_cache()
     monkeypatch.setitem(HUB, hub_id, HUB["org/noncommercial"])
     info = pretrained_info(
@@ -622,8 +622,8 @@ def test_timm(fake_hub: FakeHub, monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_smp(fake_hub: FakeHub) -> None:
     """
-    segmentation_models_pytorch の符号化器の重みを, ライブラリの置き場と
-    版から読むことを確かめる関数
+    segmentation_models_pytorch の符号化器の重みを, ライブラリの保存場所と
+    バージョンから読むことを確かめる関数
 
     Parameters
     ----------
@@ -649,7 +649,7 @@ def test_smp(fake_hub: FakeHub) -> None:
 
 def test_timm_pretrained_cfg(fake_hub: FakeHub) -> None:
     """
-    timm の pretrained_cfg の名前で重みを選び, 辞書と上書きの引数は確かめ
+    timm の pretrained_cfg の名前で重みを選び, 辞書と上書きの引数は確認
     られないものにすることを確かめる関数
 
     Parameters
@@ -718,7 +718,7 @@ def test_override_params() -> None:
     assert unchanged["confirmed"] is True
 
 
-# huggingface_hub の申請制の誤りの代わり (同じ名前のクラスで見分ける)
+# huggingface_hub の申請制のエラーの代わり (同じ名前のクラスで見分ける)
 class GatedRepoError(OSError):
     def __init__(self, message: str, status: int):
         # 親クラスのコンストラクタを呼び出す
@@ -728,7 +728,7 @@ class GatedRepoError(OSError):
         self.response = type("Response", (), {"status_code": status})()
 
 
-# 申請制の置き場のファイルの URL を含む誤りの文
+# 申請制の保存場所のファイルの URL を含むエラーメッセージ
 GATED_TEXT = (
     "Cannot access gated repo for url "
     "https://huggingface.co/org/gated/resolve/main/config.json."
@@ -748,13 +748,13 @@ def test_gated_error_reason(
     words: list[str]
 ) -> None:
     """
-    申請制の重みの誤りを, トークンの有無と応答の番号で理由に分け, 置き場の
+    申請制の重みのエラーを, トークンの有無と応答の番号で理由に分け, 保存場所の
     名前と次にすることを添えることを確かめる関数
 
     Parameters
     ----------
     monkeypatch: pytest.MonkeyPatch
-        差し替えの道具
+        差し替えのツール
     token: Any
         HF_TOKEN の値 (None は無し)
     status: int
@@ -762,7 +762,7 @@ def test_gated_error_reason(
     reason: str
         期待する理由
     words: list[str]
-        誤りの文に含む語
+        エラーメッセージに含む語
 
     Returns
     ----------
@@ -787,19 +787,19 @@ def test_gated_error_reason(
 
 def test_gated_error_follows_cause(monkeypatch: pytest.MonkeyPatch) -> None:
     """
-    transformers のように包み直した誤りでも, 原因をたどって申請制の誤りと
-    分かり, 関係の無い誤りは None になることを確かめる関数
+    transformers のように包み直したエラーでも, 原因をたどって申請制のエラーと
+    分かり, 関係の無いエラーは None になることを確かめる関数
 
     Parameters
     ----------
     monkeypatch: pytest.MonkeyPatch
-        差し替えの道具
+        差し替えのツール
 
     Returns
     ----------
     None
     """
-    # 環境のトークンを消し, 原因の誤りに GatedRepoError を持つ OSError
+    # 環境のトークンを消し, 原因のエラーに GatedRepoError を持つ OSError
     monkeypatch.delenv("HF_TOKEN", raising=False)
     monkeypatch.delenv("HUGGING_FACE_HUB_TOKEN", raising=False)
     try:
@@ -812,14 +812,14 @@ def test_gated_error_follows_cause(monkeypatch: pytest.MonkeyPatch) -> None:
     gated = pretrained.gated_error(wrapped)
     assert gated is not None and gated.reason == "no_token"
 
-    # 文だけで申請制と分かる誤り (置き場の URL が無ければ名前は None)
+    # 文だけで申請制と分かるエラー (保存場所の URL が無ければ名前は None)
     gated = pretrained.gated_error(
         OSError("You are trying to access a gated repo.")
     )
     assert gated is not None and gated.hub_id is None
     assert "リポジトリ" not in str(gated)
 
-    # 関係の無い誤り (置き場が無いか非公開の文も) と, 置き場でない URL
+    # 関係の無いエラー (保存場所が無いか非公開の文も) と, 保存場所でない URL
     assert pretrained.gated_error(ValueError("形が違う")) is None
     assert pretrained.gated_error(OSError(
         "Repository Not Found. If you are trying to access a private or "
@@ -836,7 +836,7 @@ def test_build_model_gated_message(
 ) -> None:
     """
     組み立てで申請制の重みを読めなかった場合に, 部品を作る場合も外部の
-    重みを取ってくる場合も, 案内を添えた日本語の誤りになることを確かめる
+    重みを取ってくる場合も, 案内を添えた日本語のエラーになることを確かめる
     関数 (ネットワークは使わない)
 
     Parameters
@@ -844,7 +844,7 @@ def test_build_model_gated_message(
     tmp_path: Path
         pytest が用意する一時ディレクトリ
     monkeypatch: pytest.MonkeyPatch
-        差し替えの道具
+        差し替えのツール
 
     Returns
     ----------
@@ -855,7 +855,7 @@ def test_build_model_gated_message(
 
     def refuse(*args: Any, **kwargs: Any) -> Any:
         """
-        申請制の誤りを出す関数
+        申請制のエラーを出す関数
 
         Parameters
         ----------
@@ -965,7 +965,7 @@ def test_attribution_unknown() -> None:
     assert text.startswith("apache-2.0: ")
     assert " / cc-by-nc-4.0: " in text
 
-    # 読めなかったもの (置き場はあるので表記の例は残る)
+    # 読めなかったもの (保存場所はあるので表記の例は残る)
     info = hf_info("org/missing")
     assert info["attribution"] == unknown
     assert info["size_bytes"] is None
@@ -974,7 +974,7 @@ def test_attribution_unknown() -> None:
         "ライセンス 不明"
     )
 
-    # 置き場の分からない重み
+    # 保存場所の分からない重み
     info = pretrained_info("tv.Model", {"name": "resnet18", "weights": "x"})
     assert info is not None
     assert info["credit"] is None and info["size_bytes"] is None

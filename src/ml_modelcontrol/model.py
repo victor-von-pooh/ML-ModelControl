@@ -16,7 +16,7 @@ from ml_modelcontrol.validate import MAX_UNIT_DEPTH, Analysis, analyze
 
 class SpecError(ValueError):
     def __init__(self, issues: list[dict]):
-        # 誤りの一覧の説明の文への変換
+        # エラーの一覧の説明の文への変換
         errors = [issue for issue in issues if issue["severity"] == "error"]
         lines = [
             f"{issue['node'] or '定義'}: {issue['message']}" for issue in errors
@@ -27,7 +27,7 @@ class SpecError(ValueError):
             "モデルの定義にエラーがあります:\n" + "\n".join(lines)
         )
 
-        # 誤りと注意の一覧を保存
+        # エラーと注意の一覧を保存
         self.issues = issues
 
 
@@ -46,7 +46,7 @@ class NodeBuildError(ValueError):
             f"ノード {node} の部品を作れません: {detail}"
         )
 
-        # 作れなかったノードの名前, 元のエラー, 申請制の重みの誤りを保存
+        # 作れなかったノードの名前, 元のエラー, 申請制の重みのエラーを保存
         self.node = node
         self.error = error
         self.gated = gated
@@ -70,7 +70,7 @@ def to_arg(value: Any, depth: int = 0) -> Any:
         リストはタプルに (kernel_size などの組), 部品の引数 (unit と
         params の辞書) は作った部品に, それ以外はそのまま
     """
-    # 確かめ済みの定義で辞書の値は, 部品の引数だけ
+    # 確認済みの定義で辞書の値は, 部品の引数だけ
     if depth > MAX_UNIT_DEPTH:
         raise ValueError(
             f"引数の部品の入れ子が深すぎます ({MAX_UNIT_DEPTH} 段まで)"
@@ -141,7 +141,7 @@ class GraphModel(nn.Module):
         self.nodes = nn.ModuleDict()
         for name in analysis.order:
             node = spec["nodes"][name]
-            # 引数の部品も同じノードの誤りにする
+            # 引数の部品も同じノードのエラーにする
             try:
                 params = {
                     key: to_arg(value)
@@ -166,7 +166,7 @@ class GraphModel(nn.Module):
             name for name in self.order
             if analysis.units[name].source == "transformers"
         }
-        # 誤りの文に添える部品の名前
+        # エラーメッセージに添える部品の名前
         self.unit_names = {
             name: analysis.units[name].name for name in self.order
         }
@@ -186,7 +186,7 @@ class GraphModel(nn.Module):
             for name in self.order
         }
 
-        # パラメータの状態 (版 2. 外部の重み, 零初期化, 凍結, 共有, 評価の
+        # パラメータの状態 (バージョン 2. 外部の重み, 零初期化, 凍結, 共有, 評価の
         # 形) の適用
         self.eval_nodes: list[str] = []
         self.weights_report: list[dict] = []
@@ -194,7 +194,7 @@ class GraphModel(nn.Module):
 
     def apply_state(self, nodes: dict) -> None:
         """
-        ノードのパラメータの状態 (版 2 の項目) を適用する関数
+        ノードのパラメータの状態 (バージョン 2 の項目) を適用する関数
 
         外部の重み, 零初期化, 凍結, 共有, 評価の形の順に行う
 
@@ -276,7 +276,7 @@ class GraphModel(nn.Module):
         Raises
         ----------
         ValueError
-            元のノードを作れなかった場合 (形の推定で誤りのあるノード) と,
+            元のノードを作れなかった場合 (形の推定でエラーのあるノード) と,
             パラメータが無いか形が違う場合
         """
         # ノード全体は部品の入れ替え, パラメータごとは属性の入れ替え
@@ -435,7 +435,7 @@ class GraphModel(nn.Module):
                 args.append(items[0] if items else None)
             elif items:
                 kwargs[port.name] = items[0]
-        # 部品の中の誤りへの, 起きたノードの名前の付加
+        # 部品の中のエラーへの, 起きたノードの名前の付加
         try:
             output = self.nodes[name](*args, **kwargs)
         except Exception as error:
@@ -686,12 +686,12 @@ def build_model(
     Raises
     ----------
     SpecError
-        定義に誤りがある場合
+        定義にエラーがある場合
     NodeBuildError
         部品を作れない場合, 外部の重みを読めない場合, パラメータの名前が
         無い場合, 共有の形が違う場合
     """
-    # 定義を読み込んで確かめ, 誤りがあれば組み立てずにエラー
+    # 定義を読み込んで確かめ, エラーがあれば組み立てずにエラー
     source = spec
     spec = load_spec(spec)
     analysis = analyze(spec)

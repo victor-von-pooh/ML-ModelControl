@@ -54,7 +54,7 @@ FILLS = {"zeros", "ones", "arange"}
 
 @dataclass
 class Issue:
-    # 誤りか注意か, 決まった英字の識別子, 説明, ノードの名前 (定義全体と
+    # エラーか注意か, 決まった英字の識別子, 説明, ノードの名前 (定義全体と
     # 部分モデルの中なら None), 場所 (params.out_features など)
     severity: str
     code: str
@@ -62,14 +62,14 @@ class Issue:
     node: Optional[str] = None
     location: Optional[str] = None
 
-    # 部分モデルの中の誤りの場合の部分モデルの名前 (node は None で,
+    # 部分モデルの中のエラーの場合の部分モデルの名前 (node は None で,
     # location は subgraphs.<名前>.nodes.<ノード>.<場所> のような全体の場所)
     subgraph: Optional[str] = None
 
 
 @dataclass
 class Analysis:
-    # 誤りと注意, 計算の順, ノードごとの口のつなぎ先 (名前と口の名前の組)
+    # エラーと注意, 計算の順, ノードごとの口のつなぎ先 (名前と口の名前の組)
     issues: list[Issue] = field(default_factory=list)
     order: list[str] = field(default_factory=list)
     connections: dict[str, dict[str, list[tuple[str, Optional[str]]]]] = (
@@ -77,7 +77,7 @@ class Analysis:
     )
     units: dict[str, UnitSpec] = field(default_factory=dict)
 
-    # 誤りの無い部分モデルの, 名前ごとの定義と解析 (入れ子のものも含む)
+    # エラーの無い部分モデルの, 名前ごとの定義と解析 (入れ子のものも含む)
     subgraphs: dict[str, tuple[dict, "Analysis"]] = field(
         default_factory=dict
     )
@@ -88,7 +88,7 @@ class Analysis:
     @property
     def ok(self) -> bool:
         """
-        誤りが無いかを返す関数
+        エラーが無いかを返す関数
 
         Parameters
         ----------
@@ -97,7 +97,7 @@ class Analysis:
         Returns
         ----------
         ok: bool
-            誤り (severity が error のもの) が無ければ True
+            エラー (severity が error のもの) が無ければ True
         """
         ok = not any(issue.severity == "error" for issue in self.issues)
 
@@ -106,9 +106,9 @@ class Analysis:
 
 def validate(spec: Union[str, Path, dict]) -> list[dict]:
     """
-    モデルの定義を確かめ, 全ての誤りと注意を返す関数
+    モデルの定義を確かめ, 全てのエラーと注意を返す関数
 
-    ネットワークは使わない. 最初の誤りで止めず, ノードごとの結果を返す
+    ネットワークは使わない. 最初のエラーで止めず, ノードごとの結果を返す
 
     Parameters
     ----------
@@ -121,7 +121,7 @@ def validate(spec: Union[str, Path, dict]) -> list[dict]:
         severity, code, message, node, location, subgraph を持つ辞書の
         リスト
     """
-    # 読み込めない定義 (形の誤り, 新しい版) は 1 件の誤り
+    # 読み込めない定義 (形のエラー, 新しいバージョン) は 1 件のエラー
     try:
         loaded = load_spec(spec)
     except (ValueError, OSError) as error:
@@ -150,9 +150,9 @@ def analyze(spec: dict) -> Analysis:
     Returns
     ----------
     analysis: Analysis
-        誤りと注意, 計算の順, つなぎ先
+        エラーと注意, 計算の順, つなぎ先
     """
-    # 部分モデルを先に全て確かめ (使われないものも), 本体を確認
+    # 部分モデルを先に全て確認 (使われないものも), 本体を確認
     issues: list[Issue] = []
     subgraphs = Subgraphs(spec.get("subgraphs"), issues)
     token = LOCAL_UNITS.set(subgraphs)
@@ -176,7 +176,7 @@ def analyze_graph(spec: dict, issues: list[Issue], top: bool) -> Analysis:
     spec: dict
         モデルの定義
     issues: list[Issue]
-        誤りと注意を加えるリスト (本体の解析の issues になる)
+        エラーと注意を加えるリスト (本体の解析の issues になる)
     top: bool
         本体か (部分モデルは format_version と subgraphs を書けず, 入力の
         shape が無くても注意しない)
@@ -184,7 +184,7 @@ def analyze_graph(spec: dict, issues: list[Issue], top: bool) -> Analysis:
     Returns
     ----------
     analysis: Analysis
-        誤りと注意, 計算の順, つなぎ先
+        エラーと注意, 計算の順, つなぎ先
     """
     # 一番上の項目, 入力, ノード, 出力の順に確認
     analysis = Analysis(issues=issues)
@@ -217,7 +217,7 @@ def analyze_graph(spec: dict, issues: list[Issue], top: bool) -> Analysis:
         check_node(str(name), node, input_names, nodes, analysis)
     check_outputs(spec.get("outputs"), input_names, nodes, analysis)
 
-    # 計算の順 (循環があればそのノードは誤り) と, 使われないものの確認
+    # 計算の順 (循環があればそのノードはエラー) と, 使われないものの確認
     analysis.order = topological_order(nodes, analysis)
     check_unused(spec, input_names, nodes, analysis)
 
@@ -236,13 +236,13 @@ def check_name(
     name: Any
         名前
     kind: str
-        誤りの説明に使う種類 (入力, ノード, 出力)
+        エラーの説明に使う種類 (入力, ノード, 出力)
     issues: list[Issue]
-        誤りを加えるリスト
+        エラーを加えるリスト
     node: bool
         ノードの名前か (組み立てたモデルの部品の入れ物の属性と同じ名前を禁止)
     location: Optional[str] = None
-        誤りの場所 (inputs.x など)
+        エラーの場所 (inputs.x など)
 
     Returns
     ----------
@@ -290,7 +290,7 @@ def check_inputs(
     inputs: Any
         定義の inputs
     issues: list[Issue]
-        誤りと注意を加えるリスト
+        エラーと注意を加えるリスト
     need_shape: bool = True
         shape が無い場合に注意するか (部分モデルでは形は前のノードから
         決まるので注意しない)
@@ -395,7 +395,7 @@ def is_json_value(value: Any, depth: int = 0) -> bool:
     return plain
 
 
-# 値の種類の名前 (誤りの文に使う)
+# 値の種類の名前 (エラーメッセージに使う)
 TYPE_NAMES = {
     "int": "整数", "float": "数", "bool": "真偽値", "str": "文字列",
     "list": "リスト", "null": "null"
@@ -501,7 +501,7 @@ def check_params(
     specs: list[ParamSpec]
         部品の引数の定義
     issues: list[Issue]
-        誤りを加えるリスト
+        エラーを加えるリスト
     depth: int = 0
         引数に書いた部品の入れ子の深さ (ノードの引数は 0)
     seen: tuple = ()
@@ -603,7 +603,7 @@ def check_unit_value(
     location: str
         書いた場所 (params.encoder_layer など)
     issues: list[Issue]
-        誤りを加えるリスト
+        エラーを加えるリスト
     depth: int = 1
         入れ子の深さ (ノードの引数に書いた部品は 1)
     seen: tuple = ()
@@ -617,7 +617,7 @@ def check_unit_value(
     if value is None:
         return
 
-    # 他の確かめより前に, 深すぎる入れ子と循環 (YAML の &a と *a) を誤りに
+    # 他の確かめより前に, 深すぎる入れ子と循環 (YAML の &a と *a) をエラーに
     # (中をたどると限りなく続くため)
     if depth > MAX_UNIT_DEPTH or id(value) in seen:
         reason = (
@@ -700,7 +700,7 @@ def inner_units(
     Parameters
     ----------
     params: Any
-        ノードの params (確かめ済みのもの)
+        ノードの params (確認済みのもの)
     depth: int = 0
         入れ子の深さ (ノードの引数は 0)
 
@@ -710,7 +710,7 @@ def inner_units(
         引数の場所 (encoder_layer, encoder_layer.norm など) と部品の組.
         中の部品を先に並べる
     """
-    # 確かめ済みの引数で辞書の値は, 部品の引数だけ (深さは確かめで上限
+    # 確認済みの引数で辞書の値は, 部品の引数だけ (深さは確認で上限
     # の内だが, 確かめていない定義で限りなくたどらないように止める)
     units: list[tuple[str, UnitSpec]] = []
     if depth >= MAX_UNIT_DEPTH:
@@ -750,7 +750,7 @@ def check_node(
     nodes: dict
         全てのノードの定義
     analysis: Analysis
-        誤りとつなぎ先を加える解析の結果
+        エラーとつなぎ先を加える解析の結果
 
     Returns
     ----------
@@ -861,7 +861,7 @@ def check_state(
     name: str, node: dict, unit: UnitSpec, nodes: dict, issues: list[Issue]
 ) -> None:
     """
-    ノードのパラメータの状態 (版 2 の項目) を確かめる関数
+    ノードのパラメータの状態 (バージョン 2 の項目) を確かめる関数
 
     Parameters
     ----------
@@ -874,7 +874,7 @@ def check_state(
     nodes: dict
         同じ定義の全てのノードの定義 (共有の元を引くため)
     issues: list[Issue]
-        誤りと注意を加えるリスト
+        エラーと注意を加えるリスト
 
     Returns
     ----------
@@ -921,7 +921,7 @@ def share_sources(share: Any) -> list[str]:
     Returns
     ----------
     sources: list[str]
-        元のノードの名前 (共有しない場合と書き方の誤りは空)
+        元のノードの名前 (共有しない場合と書き方のエラーは空)
     """
     # 名前はそのまま, 辞書は値の最初の . の前
     if isinstance(share, str):
@@ -939,9 +939,9 @@ def share_sources(share: Any) -> list[str]:
 
 def override_errors(params: Any) -> list[tuple[str, str]]:
     """
-    学習済みの重みを名前と版以外の所から読む引数の誤りを返す関数
+    学習済みの重みを名前とバージョン以外の所から読む引数のエラーを返す関数
 
-    それらの引数はライブラリの読み込み (weights_only の確かめの外になり
+    それらの引数はライブラリの読み込み (weights_only の確認の外になり
     得るもの) を通るので, 定義では外部の重み (weights.path) で読む
 
     Parameters
@@ -952,9 +952,9 @@ def override_errors(params: Any) -> list[tuple[str, str]]:
     Returns
     ----------
     errors: list[tuple[str, str]]
-        引数の名前と誤りの文の組
+        引数の名前とエラーメッセージの組
     """
-    # 空でない上書きの引数ごとの誤り
+    # 空でない上書きの引数ごとのエラー
     if not isinstance(params, dict):
         errors: list[tuple[str, str]] = []
         return errors
@@ -980,7 +980,7 @@ def check_zero_init(name: str, node: dict, issues: list[Issue]) -> None:
     node: dict
         ノードの定義
     issues: list[Issue]
-        誤りを加えるリスト
+        エラーを加えるリスト
 
     Returns
     ----------
@@ -1015,7 +1015,7 @@ def check_weights(name: str, weights: Any, issues: list[Issue]) -> None:
     weights: Any
         外部の重みの定義
     issues: list[Issue]
-        誤りを加えるリスト
+        エラーを加えるリスト
 
     Returns
     ----------
@@ -1086,7 +1086,7 @@ def check_weights(name: str, weights: Any, issues: list[Issue]) -> None:
         (f"weights.params.{key}", message)
         for key, message in override_errors(weights.get("params"))
     ]
-    # 外部の重みの部品の引数には, 部品 (版 3 の部品の引数) を書けない
+    # 外部の重みの部品の引数には, 部品 (バージョン 3 の部品の引数) を書けない
     if isinstance(weights.get("params"), dict):
         errors += [
             (f"weights.params.{key}", f"weights の params の {key} に部品は"
@@ -1107,7 +1107,7 @@ def check_weights(name: str, weights: Any, issues: list[Issue]) -> None:
 
 def remap_errors(remap: Any) -> list[tuple[str, str]]:
     """
-    キーの付け替え (remap) の書き方の誤りを返す関数
+    キーの付け替え (remap) の書き方のエラーを返す関数
 
     Parameters
     ----------
@@ -1117,7 +1117,7 @@ def remap_errors(remap: Any) -> list[tuple[str, str]]:
     Returns
     ----------
     errors: list[tuple[str, str]]
-        場所と誤りの文の組
+        場所とエラーメッセージの組
     """
     # リストで, 要素は前置きの置き換えか正規表現の置き換え
     if not isinstance(remap, list):
@@ -1163,7 +1163,7 @@ def pattern_errors(
     location: str, item: dict, compiled: re.Pattern
 ) -> list[tuple[str, str]]:
     """
-    正規表現の付け替えの置き換えの参照と offset の誤りを返す関数
+    正規表現の付け替えの置き換えの参照と offset のエラーを返す関数
 
     Parameters
     ----------
@@ -1177,7 +1177,7 @@ def pattern_errors(
     Returns
     ----------
     errors: list[tuple[str, str]]
-        場所と誤りの文の組
+        場所とエラーメッセージの組
     """
     # 置き換えの参照 (\1 と \g<名前か番号>) が正規表現のグループにあること
     errors = []
@@ -1231,7 +1231,7 @@ def check_share(
     nodes: dict
         同じ定義の全てのノードの定義
     issues: list[Issue]
-        誤りを加えるリスト
+        エラーを加えるリスト
 
     Returns
     ----------
@@ -1314,7 +1314,7 @@ def check_share(
                     node=name, location="train"
                 ))
 
-    # パラメータごとの共有の名前を零初期化に書くのは誤り
+    # パラメータごとの共有の名前を零初期化に書くのはエラー
     zero = node.get("zero_init")
     if isinstance(share, dict) and isinstance(zero, list):
         errors += [
@@ -1332,10 +1332,10 @@ def check_combination(
     name: str, unit: UnitSpec, params: Any, issues: list[Issue]
 ) -> None:
     """
-    部品ごとの引数の組み合わせの誤りを確かめる関数
+    部品ごとの引数の組み合わせのエラーを確かめる関数
 
     学習済みの重みとクラスの数のように, 形の推定 (重みを読まない) では
-    分からず, 組み立てで失敗する組み合わせを前もって誤りにする
+    分からず, 組み立てで失敗する組み合わせを前もってエラーにする
 
     Parameters
     ----------
@@ -1346,13 +1346,13 @@ def check_combination(
     params: Any
         定義の params
     issues: list[Issue]
-        誤りを加えるリスト
+        エラーを加えるリスト
 
     Returns
     ----------
     None
     """
-    # 確かめる関数が無い部品と, 引数が辞書でない場合 (別の誤り) は対象外
+    # 確かめる関数が無い部品と, 引数が辞書でない場合 (別のエラー) は対象外
     if unit.checker is None or not isinstance(params, dict):
         return
     try:
@@ -1386,7 +1386,7 @@ def check_connections(
     nodes: dict
         全てのノードの定義
     issues: list[Issue]
-        誤りを加えるリスト
+        エラーを加えるリスト
 
     Returns
     ----------
@@ -1457,7 +1457,7 @@ def check_connections(
         if len(parsed) == len(refs):
             connections[port_name] = parsed
 
-    # 必須の口につなぎ先が無い場合は誤り
+    # 必須の口につなぎ先が無い場合はエラー
     for port in unit.inputs:
         if not port.optional and port.name not in inputs:
             issues.append(Issue(
@@ -1485,16 +1485,16 @@ def check_ref(
     nodes: dict
         全てのノードの定義
     issues: list[Issue]
-        誤りを加えるリスト
+        エラーを加えるリスト
     node: Optional[str]
-        誤りを付けるノードの名前 (出力の場合は None)
+        エラーを付けるノードの名前 (出力の場合は None)
     location: str
-        誤りの場所
+        エラーの場所
 
     Returns
     ----------
     target: Optional[tuple[str, Optional[str]]]
-        名前と出力の口の名前の組, 誤りの場合は None
+        名前と出力の口の名前の組, エラーの場合は None
     """
     # 文字であることと, 名前が入力かノードにあることの確認
     if not isinstance(ref, str):
@@ -1568,7 +1568,7 @@ def check_outputs(
     nodes: dict
         全てのノードの定義
     analysis: Analysis
-        誤りとつなぎ先を加える解析の結果
+        エラーとつなぎ先を加える解析の結果
 
     Returns
     ----------
@@ -1622,7 +1622,7 @@ def dependencies(analysis: Analysis, name: str) -> list[str]:
 
 def topological_order(nodes: dict, analysis: Analysis) -> list[str]:
     """
-    ノードの計算の順を求め, 循環を誤りにする関数
+    ノードの計算の順を求め, 循環をエラーにする関数
 
     同じ順位のノードは定義に書いた順に並べる
 
@@ -1631,7 +1631,7 @@ def topological_order(nodes: dict, analysis: Analysis) -> list[str]:
     nodes: dict
         全てのノードの定義
     analysis: Analysis
-        解析の結果, 循環の誤りを加える
+        解析の結果, 循環のエラーを加える
 
     Returns
     ----------
@@ -1654,7 +1654,7 @@ def topological_order(nodes: dict, analysis: Analysis) -> list[str]:
                 changed = True
                 break
 
-    # 残ったノードのうち, 自分に戻ってくるものは循環 (誤り), それ以外は
+    # 残ったノードのうち, 自分に戻ってくるものは循環 (エラー), それ以外は
     # 循環の先 (計算できないので注意)
     left = [name for name in names if name not in done]
     for name in left:
@@ -1712,7 +1712,7 @@ def in_cycle(analysis: Analysis, name: str, left: set[str]) -> bool:
 
 def suggest(name: str, candidates: list[str]) -> str:
     """
-    書き間違いの近い候補を, 誤りの文に付ける文字にする関数
+    書き間違いの近い候補を, エラーメッセージに付ける文字にする関数
 
     Parameters
     ----------
@@ -1764,7 +1764,7 @@ def check_unused(
     outputs = spec.get("outputs")
     if not isinstance(outputs, dict):
         outputs = {}
-    # 誤りのあるノード (つなぎ先を読めないことがある) からもたどり, その
+    # エラーのあるノード (つなぎ先を読めないことがある) からもたどり, その
     # 前のノードに出力に届かない注意を重ねない
     stack = [
         parse_ref(ref)[0] for ref in outputs.values() if isinstance(ref, str)
@@ -1941,7 +1941,7 @@ def class_name_of(name: str) -> str:
 # 定義の部分モデルを, 必要になったときに確かめて部品にするもの
 class Subgraphs:
     def __init__(self, subgraphs: Any, issues: list[Issue]):
-        # 部分モデルの定義と, 本体の誤りと注意を加えるリストを保存
+        # 部分モデルの定義と, 本体のエラーと注意を加えるリストを保存
         self.issues = issues
         self.specs: dict[str, Any] = {}
         if subgraphs is not None and not isinstance(subgraphs, dict):
@@ -1961,7 +1961,7 @@ class Subgraphs:
 
     def check_all(self) -> None:
         """
-        全ての部分モデルを確かめる関数 (使われないものの誤りも返すため)
+        全ての部分モデルを確かめる関数 (使われないもののエラーも返すため)
 
         Parameters
         ----------
@@ -1990,14 +1990,14 @@ class Subgraphs:
         Returns
         ----------
         unit: UnitSpec
-            部品 (誤りのある部分モデルは使えない部品)
+            部品 (エラーのある部分モデルは使えない部品)
 
         Raises
         ----------
         KeyError
             定義に無い部分モデルの場合
         """
-        # 確かめ済みのものと, 確かめている途中のもの (循環) の扱い
+        # 確認済みのものと, 確かめている途中のもの (循環) の扱い
         if name in self.units:
             return self.units[name]
         if name not in self.specs:
@@ -2012,7 +2012,7 @@ class Subgraphs:
             )
             return unit
 
-        # 部分モデルの定義を確かめ, 誤りと注意を場所を付けて本体に追加
+        # 部分モデルの定義を確かめ, エラーと注意を場所を付けて本体に追加
         spec = self.specs[name]
         location = f"subgraphs.{name}"
         inner: list[Issue] = []
@@ -2211,7 +2211,7 @@ def describe_spec_units(spec: Union[str, Path, dict]) -> list[dict]:
     Returns
     ----------
     units: list[dict]
-        定義に書いた順の部分モデルの部品ごとの辞書 (誤りのあるものは
+        定義に書いた順の部分モデルの部品ごとの辞書 (エラーのあるものは
         使えない部品)
     """
     # 部分モデルを確かめて部品にし, 作る関数を除いて辞書に変換

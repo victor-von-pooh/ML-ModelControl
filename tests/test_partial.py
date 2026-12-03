@@ -5,11 +5,11 @@ from torch import nn
 from ml_modelcontrol import build_model, load_example
 
 
-# 呼ばれると誤りを出す部品 (計算しないノードの確認)
+# 呼ばれるとエラーを出す部品 (計算しないノードの確認)
 class Forbidden(nn.Module):
     def forward(self, *args: object, **kwargs: object) -> None:
         """
-        呼ばれた場合に誤りを出す関数
+        呼ばれた場合にエラーを出す関数
 
         Parameters
         ----------
@@ -63,12 +63,12 @@ def test_vae_decoder_skips_encoder() -> None:
     ----------
     None
     """
-    # 符号化器のノードを, 呼ばれると誤りを出す部品に差し替え
+    # 符号化器のノードを, 呼ばれるとエラーを出す部品に差し替え
     model = build_model(load_example("vae"), seed=0)
     for name in ["enc1", "enc_act", "enc2", "mu", "logvar", "z"]:
         model.nodes[name] = Forbidden()
 
-    # 潜在変数から再構成までは計算でき, 全体の順伝播は誤り
+    # 潜在変数から再構成までは計算でき, 全体の順伝播はエラー
     with torch.no_grad():
         part = model.compute({"z": torch.randn(5, 8)}, ["recon"])
         with pytest.raises(RuntimeError, match="呼ばれない"):
@@ -130,7 +130,7 @@ def test_compute_all_outputs() -> None:
 
 def test_compute_missing_input() -> None:
     """
-    要る入力を渡さない場合と, 名前の誤りの場合に, 日本語の分かる誤りを
+    要る入力を渡さない場合と, 名前のエラーの場合に, 日本語の分かるエラーを
     出すことを確かめる関数
 
     Parameters
@@ -202,7 +202,7 @@ def test_compute_port_and_subgraph() -> None:
 def test_compute_mixed_values() -> None:
     """
     要らない値を無視することと, 一部の出力だけに入力が要る場合に, その
-    出力だけを誤りに挙げることを確かめる関数
+    出力だけをエラーに挙げることを確かめる関数
 
     Parameters
     ----------
@@ -235,7 +235,7 @@ def test_compute_mixed_values() -> None:
 
 def test_compute_input_output() -> None:
     """
-    入力をそのまま出す出力も, 入力を渡せば求まり, 渡さなければ誤りに
+    入力をそのまま出す出力も, 入力を渡せば求まり, 渡さなければエラーに
     なることを確かめる関数
 
     Parameters

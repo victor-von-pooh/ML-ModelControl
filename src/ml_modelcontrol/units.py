@@ -411,7 +411,7 @@ def check_chunk(params: dict) -> list[tuple[str, str]]:
     Returns
     ----------
     found: list[tuple[str, str]]
-        誤りの場所と説明の組
+        エラーの場所と説明の組
     """
     # 整数で書かれた場合だけ, 番号の範囲を確認
     found = []
@@ -434,7 +434,7 @@ def check_chunk(params: dict) -> list[tuple[str, str]]:
 # 演算の引数の組み合わせを確かめる関数
 OP_CHECKERS = {"Chunk": check_chunk}
 
-# 組み込みの部品を読み込んだかどうかの印
+# 組み込みの部品を読み込んだかどうかの目印
 LOADED = {"done": False}
 
 
@@ -670,7 +670,7 @@ def registered_names() -> list[str]:
     return names
 
 
-# 組み込みの部品の名前の頭 (自作の部品には使えない. 版が上がって同じ名前の
+# 組み込みの部品の名前の頭 (自作の部品には使えない. バージョンが上がって同じ名前の
 # 部品が増えた場合に重ならないため)
 BUILTIN_PREFIXES = {
     "nn", "op", "pyg", "hf", "tv", "timm", "audio", "einops", "kornia",
