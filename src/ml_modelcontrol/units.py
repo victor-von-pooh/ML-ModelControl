@@ -710,11 +710,11 @@ def output_ports(
         for port in outputs:
             if not isinstance(port, str) or not port.isidentifier():
                 raise ValueError(
-                    f"出力の口の名前 {port!r} は識別子 (英字か _ で始まる "
+                    f"出力ポートの名前 {port!r} は識別子 (英字か _ で始まる "
                     "英数字と _) にしてください"
                 )
         if len(set(outputs)) != len(outputs):
-            raise ValueError(f"出力の口の名前が重なっています: {outputs}")
+            raise ValueError(f"出力ポートの名前が重なっています: {outputs}")
         ports = [
             PortSpec(port, path=[index]) for index, port in enumerate(outputs)
         ]
@@ -723,7 +723,7 @@ def output_ports(
         for port, path in outputs.items():
             if not isinstance(port, str) or not port.isidentifier():
                 raise ValueError(
-                    f"出力の口の名前 {port!r} は識別子 (英字か _ で始まる "
+                    f"出力ポートの名前 {port!r} は識別子 (英字か _ で始まる "
                     "英数字と _) にしてください"
                 )
             steps = path if isinstance(path, (list, tuple)) else [path]
@@ -732,12 +732,12 @@ def output_ports(
                 for step in steps
             ):
                 raise ValueError(
-                    f"出力の口 {port} の取り出し方は, 番号か名前の並びにして"
+                    f"出力ポート {port} の取り出し方は, 番号か名前の並びにして"
                     f"ください (今は {path!r})"
                 )
             ports.append(PortSpec(port, path=list(steps)))
     if not ports:
-        raise ValueError("outputs に 1 つ以上の口を書いてください")
+        raise ValueError("outputs に 1 つ以上のポートを書いてください")
 
     return ports
 

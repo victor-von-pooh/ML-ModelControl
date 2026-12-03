@@ -184,7 +184,7 @@ def test_compute_port_and_subgraph() -> None:
     # 名前だけのキーは最初の口 (output) で, 分類に使う h_n の代わりにならない
     with pytest.raises(ValueError, match="入力 ids が渡されていません"):
         model.compute({"lstm": output[0]}, "logits")
-    with pytest.raises(ValueError, match="出力の口 hn はありません"):
+    with pytest.raises(ValueError, match="出力ポート hn はありません"):
         model.compute({"lstm:hn": output[1][0]}, "logits")
 
     # 部分モデルを使うノード (block2) の出力から後ろだけの計算

@@ -24,7 +24,7 @@ class SpecError(ValueError):
 
         # 親クラスのコンストラクタを呼び出す
         super(SpecError, self).__init__(
-            "モデルの定義に誤りがあります:\n" + "\n".join(lines)
+            "モデルの定義にエラーがあります:\n" + "\n".join(lines)
         )
 
         # 誤りと注意の一覧を保存
@@ -393,7 +393,7 @@ class GraphModel(nn.Module):
                 )
             except (KeyError, IndexError, AttributeError) as error:
                 raise ValueError(
-                    f"ノード {name} ({self.unit_names.get(name, '?')}) の口 "
+                    f"ノード {name} ({self.unit_names.get(name, '?')}) のポート "
                     f"{port_name} を取り出せません: {error}"
                 ) from error
 
@@ -442,7 +442,7 @@ class GraphModel(nn.Module):
             if hasattr(error, "add_note"):
                 error.add_note(
                     f"ノード {name} ({self.unit_names.get(name, '?')}) で起きた"
-                    "誤り"
+                    "エラー"
                 )
             raise
 
@@ -511,8 +511,8 @@ class GraphModel(nn.Module):
         port_name = port if port is not None else ports[0]
         if port_name not in ports:
             raise ValueError(
-                f"ノード {name} に出力の口 {port_name} はありません "
-                f"(口は {', '.join(ports)})"
+                f"ノード {name} に出力ポート {port_name} はありません "
+                f"(ポートは {', '.join(ports)})"
             )
         key = f"{name}:{port_name}"
 
@@ -573,7 +573,7 @@ class GraphModel(nn.Module):
             ]
             raise ValueError(
                 "\n".join(lines) + "\n(途中のノードの値を渡す場合は, その"
-                "ノードの名前か「ノード:口」をキーにし, 不要な出力は "
+                "ノードの名前か「ノード:ポート」をキーにし, 不要な出力は "
                 "outputs から除いてください)"
             )
 

@@ -64,30 +64,30 @@ from ml_modelcontrol import (
     load_spec, validate
 )
 
-issues = validate("model.yaml")          # 誤りと注意 (ノードごと)
+issues = validate("model.yaml")          # エラーと注意 (ノードごと)
 result = infer("model.yaml")             # ノードごとの出力の形とパラメータ数
 model = build_model("model.yaml", seed=0)  # nn.Module (GraphModel)
 logits = model(torch.zeros(4, 16))       # 入力は定義の順に位置で渡すか, 名前のキーワードで渡す
-units = describe_units()                 # 部品の一覧 (引数と口の説明付き. JSON にできる辞書)
+units = describe_units()                 # 部品の一覧 (引数とポートの説明付き. JSON にできる辞書)
 unit = get_unit("nn.Linear")             # 1 つの部品 (UnitSpec. 引数は unit.params)
-spec = load_spec("model.yaml")           # 定義の辞書 (形式の版を今の版に変換したもの)
+spec = load_spec("model.yaml")           # 定義の辞書 (形式のバージョンを今のバージョンに変換したもの)
 text = dump_spec(spec)                   # キーの順を固定した YAML の文字列 (パスを渡すと保存)
 code = export_python("model.yaml")       # 同じ計算をする Python のコード (下を参照)
 ```
 
-学習したモデルの一部だけを計算する場合は, `model.compute(値の辞書, 出力の名前)` を使う. 値は入力のほか, 途中のノードの出力の口にも渡せる (指定の仕方は, 定義のつなぎ先と同じく `ノード` か `ノード:口`). 求める出力に必要なノードだけを計算し, 結果を出力の名前の辞書で返す. 重みはそのモデルのものを使う. 例えば, 学習した VAE の例 (`vae`) で, 潜在変数から復号器だけを計算する場合は `model.compute({"z": z}, "recon")["recon"]` と書く. 2 タワーモデルの例 (`two_tower_retrieval`) で, アイテムの埋め込みだけを前もって計算する場合は `model.compute({"item": item}, "item_embedding")` と書く. 必要な入力が渡されていない場合は `ValueError` になり, どの出力にどの入力が必要かをエラーの文に添える. 書き出したコードには `compute` が無い (書き出すのは全体の `forward` だけ).
+学習したモデルの一部だけを計算する場合は, `model.compute(値の辞書, 出力の名前)` を使う. 値は入力のほか, 途中のノードの出力ポートにも渡せる (指定の仕方は, 定義の入力元と同じく `ノード` か `ノード:ポート`). 求める出力に必要なノードだけを計算し, 結果を出力の名前の辞書で返す. 重みはそのモデルのものを使う. 例えば, 学習した VAE の例 (`vae`) で, 潜在変数から復号器だけを計算する場合は `model.compute({"z": z}, "recon")["recon"]` と書く. 2 タワーモデルの例 (`two_tower_retrieval`) で, アイテムの埋め込みだけを前もって計算する場合は `model.compute({"item": item}, "item_embedding")` と書く. 必要な入力が渡されていない場合は `ValueError` になり, どの出力にどの入力が必要かをエラーの文に添える. 書き出したコードには `compute` が無い (書き出すのは全体の `forward` だけ).
 
-`validate`, `infer`, `build_model`, `export_python` は, ファイルのパスの代わりに定義の辞書 (`load_spec` で読んだものや, 手で作ったもの) も受け付ける. `load_spec` は読み込みと版の変換だけをし, 誤りは確認しない (確認は `validate` が行う).
+`validate`, `infer`, `build_model`, `export_python` は, ファイルのパスの代わりに定義の辞書 (`load_spec` で読んだものや, 手で作ったもの) も受け付ける. `load_spec` は読み込みとバージョンの変換だけをし, エラーは確認しない (確認は `validate` が行う).
 
 公開している名前は `GraphModel`, `SpecError`, `TEMPLATE_ARGS`, `adapt_example`, `build_model`, `classify_license`, `clear_pretrained_cache`, `describe_spec_units`, `describe_units`, `dump_spec`, `embed_subgraph`, `example_args`, `export_python`, `get_unit`, `infer`, `list_examples`, `load_example`, `load_spec`, `pretrained_info`, `register_unit`, `register_units_from`, `validate`, `__version__`.
 
 学習済みの重みを読むノードのライセンスは, `pretrained_info("hf.AutoModel", {"model_name": "google-bert/bert-base-uncased"})` で取得する. 情報は配布元から読む (Hugging Face のモデルカード. timm と segmentation_models_pytorch の重みでは, ライブラリが参照する Hugging Face のリポジトリ). 返す値は次の通り: `status` (`commercial`, `noncommercial`, `unknown`), 警告するか (`alert`), 画面に出す説明 (`message`), 情報の出どころ (`source`), 推論パッケージにコピーしてよいか (`redistributable`), 読んだリビジョン (`pinned_revision`), 表示の義務 (`attribution`), クレジット表記の例 (`credit`), 重みの大きさ (`size_bytes`). 重みを読まないノードでは `None` を返す. torchvision の重みには機械で読めるライセンスの情報が無いので, `unknown` になる. 取得にはネットワークを使い, 結果はプロセスの中にキャッシュする. 非公開のモデルと利用申請が必要なモデルは, 環境変数 `HF_TOKEN` のトークンで読む. `HF_HUB_OFFLINE=1` のときはネットワークを使わない. 詳しくは docs/DESIGN.md の「学習済みの重みのライセンス」.
 
-`validate` が返す 1 件は, `{severity, code, message, node, location, subgraph}` の辞書. `severity` は `error` か `warning`. `code` は `missing_param` のような決まった英字の識別子. `location` は `params.out_features` のような誤りの場所. 部分モデルの中の誤りでは `node` が `None` になり, `subgraph` に部分モデルの名前が入る.
+`validate` が返す 1 件は, `{severity, code, message, node, location, subgraph}` の辞書. `severity` は `error` か `warning`. `code` は `missing_param` のような決まった英字の識別子. `location` は `params.out_features` のようなエラーの場所. 部分モデルの中のエラーでは `node` が `None` になり, `subgraph` に部分モデルの名前が入る.
 
-`build_model` と `export_python` は, 誤りのある定義に対して `SpecError` を投げる (`error.issues` に, `validate` と同じ形で誤りの一覧が入る). 定義のファイルを読めない場合は, 次の例外を投げる: YAML の誤りやライブラリより新しい版 (`format_version`) などでは `ValueError`, ファイルが無い場合は `FileNotFoundError`. `infer` と `load_spec` も同じ例外を投げる. `validate` は例外を投げず, どちらも `invalid_spec` の誤りとして返す. 組み立てたモデルの計算の途中で部品がエラーを出した場合は, どのノードで起きたかをエラーに添える (Python 3.11 以上).
+`build_model` と `export_python` は, エラーのある定義に対して `SpecError` を投げる (`error.issues` に, `validate` と同じ形でエラーの一覧が入る). 定義のファイルを読めない場合は, 次の例外を投げる: YAML のエラーやライブラリより新しいバージョン (`format_version`) などでは `ValueError`, ファイルが無い場合は `FileNotFoundError`. `infer` と `load_spec` も同じ例外を投げる. `validate` は例外を投げず, どちらも `invalid_spec` のエラーとして返す. 組み立てたモデルの計算の途中で部品がエラーを出した場合は, どのノードで起きたかをエラーに添える (Python 3.11 以上).
 
-`infer` は, 定義に誤りがあっても計算する. 誤りのあるノード (つなぎ先の無い口, 引数の誤り, 部品を作れないものなど) と, その先のノードだけを除く. 組み立ての途中でも形を確認できるようにするため. このとき `ok` は `false` になる. 除いたノードの `status` は `error` (誤りの文付き) か `skipped` で, `params` は計算できた部分の合計になる. `build_model` と `export_python` は, 誤りのある定義からは作らない. 引数の組み合わせによっては, 形の推定では分からず, 組み立てで失敗するものがある (学習済みの重みとクラスの数など). これは `validate` が `invalid_combination` の誤りとして返す.
+`infer` は, 定義にエラーがあっても計算する. エラーのあるノード (入力元の無いポート, 引数のエラー, 部品を作れないものなど) と, その先のノードだけを除く. 組み立ての途中でも形を確認できるようにするため. このとき `ok` は `false` になる. 除いたノードの `status` は `error` (エラーの文付き) か `skipped` で, `params` は計算できた部分の合計になる. `build_model` と `export_python` は, エラーのある定義からは作らない. 引数の組み合わせによっては, 形の推定では分からず, 組み立てで失敗するものがある (学習済みの重みとクラスの数など). これは `validate` が `invalid_combination` のエラーとして返す.
 
 外部のライブラリの部品は, そのライブラリを入れると使える. 入っていない場合は, 部品の一覧に「使えない」と表示し, 理由と入れ方を添える.
 
@@ -117,7 +117,7 @@ code = export_python("model.yaml")       # 同じ計算をする Python のコ�
 
 `export_python("model.yaml")` で, 同じ計算をする `nn.Module` のクラスを Python のコードとして書き出せる (`state_dict` のキーは `build_model` と同じ). 書き出したコードは, このライブラリが無くても動く. 演算 (`op.Add` など) と Hugging Face の部品は, クラスの定義をコードにコピーするため. ただし外部のライブラリ (PyTorch Geometric, timm など) の部品を使う場合は, そのライブラリが必要. `export_python(..., standalone=False)` にすると, コピーせずに `from ml_modelcontrol import ops` などで読み込む. `path` を渡すとファイルに保存し, `class_name` で本体のクラス名 (既定は `Model`) を変えられる. 自作の部品は, 登録したクラスのモジュールから読み込む行を書く. そのため, 関数の中や, 実行したスクリプトの中で定義したクラスは書き出せない.
 
-保存したモデルの定義は, 別の定義の中で 1 つの部品 (部分モデル) として使える. `embed_subgraph(spec, "block", "block.yaml")` で定義の `subgraphs` にコピーし, ノードの `unit` に `sub.block` と書く. 部分モデルの入力は全て必須の入力の口になり (入力の順に位置で渡す), 出力は出力の口になる. 部分モデルは引数を持たない. 同じ部分モデルを何度使っても, 重みは別々になる. 元のファイルを参照せずにコピーするので, 1 つのファイルだけで組み立てられる. 元の定義を直した後でコピーし直す場合は, `replace=True` を付ける. 書き方は [docs/DESIGN.md](docs/DESIGN.md) の「部分モデル」.
+保存したモデルの定義は, 別の定義の中で 1 つの部品 (部分モデル) として使える. `embed_subgraph(spec, "block", "block.yaml")` で定義の `subgraphs` にコピーし, ノードの `unit` に `sub.block` と書く. 部分モデルの入力は全て必須の入力ポートになり (入力の順に位置で渡す), 出力は出力ポートになる. 部分モデルは引数が無い. 同じ部分モデルを何度使っても, 重みは別々になる. 元のファイルを参照せずにコピーするので, 1 つのファイルだけで組み立てられる. 元の定義を直した後でコピーし直す場合は, `replace=True` を付ける. 書き方は [docs/DESIGN.md](docs/DESIGN.md) の「部分モデル」.
 
 ```yaml
 # block.yaml (入力 1 つ, 出力 1 つの残差のブロック. 入力の shape は書かなくてよい)
@@ -143,9 +143,9 @@ units = describe_spec_units(spec)        # 部分モデルの部品の一覧 (de
 dump_spec(spec, "model_with_block.yaml")  # コピーした定義を別の名前で保存
 ```
 
-部分モデルの出力が 1 つなら, ノードの名前だけでつなぎ先に指定できる. 2 つ以上なら, 「ノードの名前:出力の名前」で選ぶ.
+部分モデルの出力が 1 つなら, ノードの名前だけで入力元に指定できる. 2 つ以上なら, 「ノードの名前:出力の名前」で選ぶ.
 
-学習済みのモデルを部品にして, 新しい層だけを学習する設定は, 定義の版 2 (`format_version: 2`) でノードに書く. 書ける項目は次の通り.
+学習済みのモデルを部品にして, 新しい層だけを学習する設定は, 定義のバージョン 2 (`format_version: 2`) でノードに書く. 書ける項目は次の通り.
 
 - `train: false`: 凍結する. 部分モデルのノードなら, 中の全てを凍結する
 - `eval_mode: true`: BatchNorm の統計と Dropout を, 評価モードのままにする. 凍結とは別に選ぶ
@@ -153,7 +153,7 @@ dump_spec(spec, "model_with_block.yaml")  # コピーした定義を別の名前
 - `weights`: 外部の重みの一部を読み込む. 読み込み元は `path`, `hub` と `file`, `unit` と `params` のどれか. `remap` で `{from: "model.blocks.", to: "nodes."}` のように接頭辞を付け替える. 番号をずらす場合だけ, `{pattern: ..., to: ..., offset: -6}` の正規表現を使う. `strict` は既定で真
 - `share`: 同じパラメータを使う. ノードの名前を書くとノード全体を, `{weight: embed.weight}` と書くとパラメータごとに共有する
 
-`build_model` は外部の重みを読み込み, 重みの数を `model.weights_report` に返す (読み込めた重み, 形の違う重み, 新しい重み, 使わない重み). Hugging Face と学習済みの部品から読んだ場合は, ライセンスも返す. 学習した重みを後から `load_state_dict` で読む場合は, `build_model(..., load_weights=False)` とする. 読み込める重みのファイルは, 定義のディレクトリ (か `base_dir`) と, 環境変数 `ML_MODELCONTROL_WEIGHTS_DIRS` のディレクトリの中にあるものだけ. 大きさの上限は既定で 4 GiB (`ML_MODELCONTROL_WEIGHTS_MAX_BYTES`). `torch.load` は `weights_only=True` で読む (PyTorch 2.6 以上). `dump_spec` は, 書ける最も低い版で保存する. 版 2 と版 3 の項目を使わない定義は版 1, 版 2 の項目だけを使う定義は版 2 になる. 書き方は [docs/DESIGN.md](docs/DESIGN.md) の「パラメータの状態」.
+`build_model` は外部の重みを読み込み, 重みの数を `model.weights_report` に返す (読み込めた重み, 形の違う重み, 新しい重み, 使わない重み). Hugging Face と学習済みの部品から読んだ場合は, ライセンスも返す. 学習した重みを後から `load_state_dict` で読む場合は, `build_model(..., load_weights=False)` とする. 読み込める重みのファイルは, 定義のディレクトリ (か `base_dir`) と, 環境変数 `ML_MODELCONTROL_WEIGHTS_DIRS` のディレクトリの中にあるものだけ. 大きさの上限は既定で 4 GiB (`ML_MODELCONTROL_WEIGHTS_MAX_BYTES`). `torch.load` は `weights_only=True` で読む (PyTorch 2.6 以上). `dump_spec` は, 書ける最も低いバージョンで保存する. バージョン 2 とバージョン 3 の項目を使わない定義はバージョン 1, バージョン 2 の項目だけを使う定義はバージョン 2 になる. 書き方は [docs/DESIGN.md](docs/DESIGN.md) の「パラメータの状態」.
 
 ```yaml
 format_version: 2
@@ -163,7 +163,7 @@ nodes:
   head: {unit: nn.Linear, params: {in_features: 16, out_features: 3}, inputs: backbone, zero_init: true}
 ```
 
-`nn.TransformerEncoder` のように, 別の部品を引数に取るクラスがある. その引数 (部品の一覧での種類は `unit`) には, 部品の名前と引数を書く (定義の版 3). この部品は `__init__` で作って渡すだけで, 入力の口にはならない. 書き方は [docs/DESIGN.md](docs/DESIGN.md) の「引数に書く部品」.
+`nn.TransformerEncoder` のように, 別の部品を引数に取るクラスがある. その引数 (部品の一覧での種類は `unit`) には, 部品の名前と引数を書く (定義のバージョン 3). この部品は `__init__` で作って渡すだけで, 入力ポートにはならない. 書き方は [docs/DESIGN.md](docs/DESIGN.md) の「引数に書く部品」.
 
 ```yaml
 format_version: 3
@@ -178,8 +178,8 @@ nodes:
 
 自作の部品は, `register_unit(MyBlock, name="my.Block")` で登録すると, 定義の `unit` に書ける. 登録のときの指定は次の通り.
 
-- `forward` が複数の値を返す場合は, `outputs=["a", "b"]` で口の名前を付ける
-- 属性や辞書のキーで値を返す場合は, `outputs={"logits": ["logits"], "last": ["hidden_states", -1]}` のように口ごとの取り出し方を書く
+- `forward` が複数の値を返す場合は, `outputs=["a", "b"]` でポートの名前を付ける
+- 属性や辞書のキーで値を返す場合は, `outputs={"logits": ["logits"], "last": ["hidden_states", -1]}` のようにポートごとの取り出し方を書く
 - 引数の説明と範囲は, `notes={"hidden": {"description": "中間の大きさ", "minimum": 1}}` のように付けられる
 - 名前の先頭には, 組み込みの部品の接頭辞 (`nn.`, `op.`, `sub.` など) を使えない
 
@@ -188,7 +188,7 @@ nodes:
 - `UNITS = [MyBlock, {"cls": MyPair, "name": "my.Pair", "outputs": ["a", "b"]}]` (クラスか, `register_unit` の引数の辞書の並び)
 - `def register_units(register): register(MyBlock, name="my.Block")` の関数
 
-部品の一覧 (`describe_units`) の `module` には, 宣言したモジュールの名前が入る. 起動の設定に書いたモジュールは, 読み込んだときに任意のコードとして動く. そのため, 信頼できるものだけを書く. モデルの定義に登録されていない名前が書かれていても, そこから何かを読み込むことはしない. その定義は, 確認で「この部品 (...) は登録されていません. 自作の部品なら登録してください」の誤りになる. 詳しくは docs/DESIGN.md の「自作の部品のモジュール」.
+部品の一覧 (`describe_units`) の `module` には, 宣言したモジュールの名前が入る. 起動の設定に書いたモジュールは, 読み込んだときに任意のコードとして動く. そのため, 信頼できるものだけを書く. モデルの定義に登録されていない名前が書かれていても, そこから何かを読み込むことはしない. その定義は, 確認で「この部品 (...) は登録されていません. 自作の部品なら登録してください」のエラーになる. 詳しくは docs/DESIGN.md の「自作の部品のモジュール」.
 
 ### ML-Found で学習する
 
@@ -250,12 +250,12 @@ nodes:
     # config (default に experiment と「項目=値」を重ねたもの) と差分
     cfg, diff = load_project_config(str(PROJECT_DIR))
 
-    # 定義から組み立て (引数の不足などの誤りは, 実験の出力先を作る前に
+    # 定義から組み立て (引数の不足などのエラーは, 実験の出力先を作る前に
     # SpecError で止まる)
     spec_path = PROJECT_DIR / cfg.model.spec
     model = build_model(spec_path, seed=cfg.experiment.seed)
 
-    # 形の誤り (in_features の食い違いなど) は組み立てでは分からないので,
+    # 形のエラー (in_features の食い違いなど) は組み立てでは分からないので,
     # 形の推定で学習を始める前に確認する
     shapes = infer(spec_path)
     if not shapes["ok"]:
@@ -302,7 +302,7 @@ GUI のアプリと合わせて使う方法は次の通り (どちらも任意).
 
 ## 文書
 
-- [docs/DESIGN.md](docs/DESIGN.md): 今の設計と決まり. 他のリポジトリとの約束 (モデルの定義の形と版) も書く
+- [docs/DESIGN.md](docs/DESIGN.md): 今の設計と決まり. 他のリポジトリとの約束 (モデルの定義の形とバージョン) も書く
 - [TODO.md](TODO.md): まだやっていないこと (優先度の順)
 - [CODING_STYLE.md](CODING_STYLE.md): コードの書き方
 - [CLAUDE.md](CLAUDE.md): このリポジトリで作業するときの方針

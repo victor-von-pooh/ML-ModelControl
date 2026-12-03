@@ -18,7 +18,7 @@ from ml_modelcontrol.registry import REGISTRY
 RESIDUAL = """
 format_version: 1
 name: residual
-description: 残差のつなぎ方と LSTM を持つモデル
+description: 残差のつなぎ方と LSTM があるモデル
 inputs:
   x: {shape: [3, 5, 6]}
 nodes:

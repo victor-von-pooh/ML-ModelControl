@@ -92,7 +92,7 @@ class FakeHub:
         """
         self.calls.append((hub_id, revision))
         if hub_id not in HUB:
-            raise pretrained.HubError("ネットワークの誤り")
+            raise pretrained.HubError("ネットワークのエラー")
         metadata = HUB[hub_id]
 
         return metadata
@@ -128,7 +128,7 @@ class RecordingOpen:
             raise urllib.error.URLError("つながらない")
         if self.error > 0:
             raise urllib.error.HTTPError(
-                request.full_url, self.error, "誤り", None, None
+                request.full_url, self.error, "エラー", None, None
             )
         response = io.BytesIO(self.body)
 
