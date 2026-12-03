@@ -279,7 +279,7 @@ def test_huggingface_alerts() -> None:
     ----------
     None
     """
-    # 非商用は商用で使えないと警告し, 写さない
+    # 非商用は商用で使えないと警告し, コピーしない
     info = hf_info("org/noncommercial")
     assert info["status"] == "noncommercial"
     assert info["alert"] is True

@@ -229,7 +229,7 @@ def test_embed_and_dump():
     assert "format_version" not in spec["subgraphs"]["block"]
     assert "block" not in main["subgraphs"]
 
-    # 写す定義の部分モデルも一緒に写し, 中身の違う同じ名前はエラー
+    # コピーする定義の部分モデルも一緒にコピーし, 中身の違う同じ名前はエラー
     outer = embed_subgraph(yaml.safe_load(BLOCK), "pair", {
         **spec["subgraphs"]["pair"]
     })
@@ -244,7 +244,7 @@ def test_embed_and_dump():
     with pytest.raises(ValueError, match="名前"):
         embed_subgraph(spec, "1x", changed)
 
-    # 置き換えると中身が変わり, 写す定義の中と同じ名前はエラー
+    # 置き換えると中身が変わり, コピーする定義の中と同じ名前はエラー
     replaced = embed_subgraph(spec, "block", changed, replace=True)
     assert replaced["subgraphs"]["block"]["nodes"]["fc"]["params"]["bias"] is (
         False
