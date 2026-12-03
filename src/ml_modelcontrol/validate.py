@@ -319,7 +319,7 @@ def check_inputs(
         if not isinstance(value, dict):
             issues.append(Issue(
                 "error", "invalid_input",
-                f"入力 {name} は shape などを持つ辞書にしてください",
+                f"入力 {name} は shape などがある辞書にしてください",
                 location=f"inputs.{name}"
             ))
             continue
@@ -851,7 +851,7 @@ def check_node(
         if count == 1:
             issues.append(Issue(
                 "warning", "single_input",
-                f"{unit.name} は複数の入力をまとめる演算ですが, つなぎ先が "
+                f"{unit.name} は複数の入力をまとめる演算ですが, 入力元が "
                 "1 つだけです (つなぎ忘れでなければ, このノードは不要です)",
                 node=name, location="inputs"
             ))
@@ -1025,7 +1025,7 @@ def check_weights(name: str, weights: Any, issues: list[Issue]) -> None:
     if not isinstance(weights, dict):
         issues.append(Issue(
             "error", "invalid_weights",
-            "weights は path, hub か unit のどれか 1 つを持つ辞書にして"
+            "weights は path, hub か unit のどれか 1 つがある辞書にして"
             "ください", node=name, location="weights"
         ))
         return
@@ -1407,8 +1407,8 @@ def check_connections(
         if len(required) != 1:
             issues.append(Issue(
                 "error", "ambiguous_inputs",
-                f"{unit.name} は必須の口が {len(required)} 個なので, inputs は"
-                "口の名前とつなぎ先の辞書にしてください", node=name,
+                f"{unit.name} は必須のポートが {len(required)} 個なので, inputs は"
+                "ポートの名前と入力元の辞書にしてください", node=name,
                 location="inputs"
             ))
             return {}
@@ -1416,8 +1416,8 @@ def check_connections(
     if not isinstance(inputs, dict):
         issues.append(Issue(
             "error", "invalid_inputs",
-            "inputs は口の名前とつなぎ先の辞書にしてください (必須の口が 1 つの"
-            "部品は, つなぎ先の文字 1 つでも書ける)", node=name,
+            "inputs はポートの名前と入力元の辞書にしてください (必須のポートが 1 つの"
+            "部品は, 入力元の文字 1 つでも書ける)", node=name,
             location="inputs"
         ))
         return {}
@@ -1430,22 +1430,22 @@ def check_connections(
         if port is None:
             issues.append(Issue(
                 "error", "unknown_port",
-                f"{unit.name} に入力の口 {port_name} はありません "
-                f"(口: {list(ports)})", node=name, location=location
+                f"{unit.name} に入力ポート {port_name} はありません "
+                f"(ポート: {list(ports)})", node=name, location=location
             ))
             continue
         refs = value if port.variadic else [value]
         if port.variadic and not isinstance(value, list):
             issues.append(Issue(
                 "error", "invalid_inputs",
-                f"口 {port_name} は複数のつなぎ先を受け取るので, リストで書いて"
+                f"ポート {port_name} は複数の入力元を受け取るので, リストで書いて"
                 "ください", node=name, location=location
             ))
             continue
         if port.variadic and not value:
             issues.append(Issue(
                 "error", "missing_input",
-                f"口 {port_name} に 1 つ以上のつなぎ先を書いてください",
+                f"ポート {port_name} に 1 つ以上の入力元を書いてください",
                 node=name, location=location
             ))
             continue
@@ -1462,7 +1462,7 @@ def check_connections(
         if not port.optional and port.name not in inputs:
             issues.append(Issue(
                 "error", "missing_input",
-                f"{unit.name} の口 {port.name} につなぎ先がありません",
+                f"{unit.name} のポート {port.name} に入力元がありません",
                 node=name, location=f"inputs.{port.name}"
             ))
 
@@ -1499,7 +1499,7 @@ def check_ref(
     # 文字であることと, 名前が入力かノードにあることの確認
     if not isinstance(ref, str):
         issues.append(Issue(
-            "error", "invalid_ref", f"つなぎ先 {ref!r} は文字列で書いてください",
+            "error", "invalid_ref", f"入力元 {ref!r} は文字列で書いてください",
             node=node, location=location
         ))
         return None
@@ -1508,7 +1508,7 @@ def check_ref(
         if port is not None:
             issues.append(Issue(
                 "error", "invalid_ref",
-                f"入力 {name} には口の名前を付けられません", node=node,
+                f"入力 {name} にはポートの名前を付けられません", node=node,
                 location=location
             ))
             return None
@@ -1517,7 +1517,7 @@ def check_ref(
     if name not in nodes:
         issues.append(Issue(
             "error", "unknown_ref",
-            f"つなぎ先 {name} は入力にもノードにもありません"
+            f"入力元 {name} は入力にもノードにもありません"
             f"{suggest(name, [*input_names, *map(str, nodes)])}", node=node,
             location=location
         ))
@@ -1536,16 +1536,16 @@ def check_ref(
         if port is None and len(outputs) > 1:
             issues.append(Issue(
                 "error", "ambiguous_ref",
-                f"{name} ({unit.name}) は出力が複数あるので, 「{name}:口の名前」"
-                f"で選んでください (口: {outputs})", node=node,
+                f"{name} ({unit.name}) は出力が複数あるので, 「{name}:ポートの名前」"
+                f"で選んでください (ポート: {outputs})", node=node,
                 location=location
             ))
             return None
         if port is not None and port not in outputs:
             issues.append(Issue(
                 "error", "unknown_port",
-                f"{name} ({unit.name}) に出力の口 {port} はありません "
-                f"(口: {outputs})", node=node, location=location
+                f"{name} ({unit.name}) に出力ポート {port} はありません "
+                f"(ポート: {outputs})", node=node, location=location
             ))
             return None
     target = (name, port)
@@ -2079,8 +2079,8 @@ class Subgraphs:
             inputs=input_ports, outputs=output_ports,
             available=not errors,
             reason=(
-                f"部分モデル {name} の中に誤りがあります. 先に部分モデルの"
-                "中の誤りを直してください" if errors else ""
+                f"部分モデル {name} の中にエラーがあります. 先に部分モデルの"
+                "中のエラーを直してください" if errors else ""
             ),
             code_name=class_name_of(name)
         )
