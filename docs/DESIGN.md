@@ -29,7 +29,7 @@ PyTorch (と互換のライブラリ) で作れるモデルの部品を登録簿
 
 | 用語 | 意味 |
 | --- | --- |
-| 部品 (unit) | 登録簿にある, モデルの 1 つの単位. 名前 (`nn.Linear`, `op.Add`, `pyg.GCNConv`, `hf.AutoModel` など), 引数, 入力と出力ポートがある |
+| 部品 (unit) | 登録簿にある, モデルの 1 つの単位. 名前 (`nn.Linear`, `op.Add`, `pyg.GCNConv`, `hf.AutoModel` など), 引数, 入力ポートと出力ポートがある |
 | ノード (node) | モデルの定義の中で使う部品の 1 つ. 名前 (id), 部品の名前, 引数の値, 入力元がある |
 | ポート (port) | 部品の入力と出力の名前. `nn.Linear` は入力 `input`, 出力 `out`. GCN の層は入力 `x`, `edge_index`, `edge_weight` (省略可) |
 | モデルの定義 (graph) | モデルの入力, ノード, 出力をまとめたもの. YAML か JSON で保存する |
@@ -221,7 +221,7 @@ nodes:
 
 ## 5. 登録簿
 
-登録簿は, 部品ごとに次の情報がある: 名前, 分類, 出どころ, 説明, 引数 (型, 既定値, 必須か, 説明, 範囲, 選択肢, 候補), 入力と出力ポート, 呼び出すときの設定の値 (`forward_params`), 一覧に無い引数も受け付けるか (`extra_params`), 使えるかどうか (使えない場合は理由), 学習済みの重みを読む引数 (`weights_params`). `describe_units()` は, これを JSON にできる辞書のリストにして, 名前の順に返す. 辞書のキーは `name`, `category`, `source`, `description`, `params`, `inputs`, `outputs`, `forward_params`, `extra_params`, `available`, `reason`, `weights_params`, `module`. `module` は, 起動の設定のモジュールから登録した自作の部品だけが持つモジュールの名前で, 他の部品では空の文字列.
+登録簿は, 部品ごとに次の情報がある: 名前, 分類, 出どころ, 説明, 引数 (型, 既定値, 必須か, 説明, 範囲, 選択肢, 候補), 入力ポートと出力ポート, 呼び出すときの設定の値 (`forward_params`), 一覧に無い引数も受け付けるか (`extra_params`), 使えるかどうか (使えない場合は理由), 学習済みの重みを読む引数 (`weights_params`). `describe_units()` は, これを JSON にできる辞書のリストにして, 名前の順に返す. 辞書のキーは `name`, `category`, `source`, `description`, `params`, `inputs`, `outputs`, `forward_params`, `extra_params`, `available`, `reason`, `weights_params`, `module`. `module` は, 起動の設定のモジュールから登録した自作の部品だけが持つモジュールの名前で, 他の部品では空の文字列.
 
 | 出どころ | 名前の形 | 中身 |
 | --- | --- | --- |
