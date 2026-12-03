@@ -191,7 +191,7 @@ def incoming_text(model: Any, name: str, values: dict[str, Any]) -> str:
     text: str
         「 (入った値: x [4, 16] float32, ...)」, 分からない場合は空
     """
-    # 口ごとのつなぎ先の値の形と型 (テンソルでない値は種類だけ)
+    # ポートごとの入力元の値の形と型 (テンソルでない値は種類だけ)
     parts = []
     for port, targets in model.connections.get(name, {}).items():
         for target in targets:
@@ -229,7 +229,7 @@ def shape_hint(
     """
     計算に失敗したノードの, よくある形と型の食い違いの直し方を返す関数
 
-    最初の口に入った値の次元と引数 (in_features, in_channels など) の
+    最初のポートに入った値の次元と引数 (in_features, in_channels など) の
     食い違いと, 番号を受け取る部品に小数が入った場合などを日本語で示す
 
     Parameters
@@ -248,7 +248,7 @@ def shape_hint(
     hint: str
         「 → 直し方」の文, 分からない場合は空
     """
-    # 最初の口に入ったテンソルの形と型
+    # 最初のポートに入ったテンソルの形と型
     targets = next(iter(model.connections.get(name, {}).values()), [])
     if not targets:
         return ""
@@ -363,7 +363,7 @@ def infer(
     ]
     # 組み立ての途中でも形を確かめられるように, エラーのあるノードとその先
     # だけを除いて計算 (全体の ok は False のまま). 出力が無いことと出力の
-    # つなぎ先のエラー以外の, ノードに付かないエラー (入力の形の書き方など) が
+    # 入力元のエラー以外の, ノードに付かないエラー (入力の形の書き方など) が
     # ある場合は計算しない. 部分モデルの中のエラーは, それを使うノードのエラー
     # (使えない部品) になるので止めない
     blocking = [
@@ -538,13 +538,13 @@ def usable_analysis(
     skipped: dict[str, str]
         除いた先のノードの名前ごとの, 計算できない前のノードの名前
     """
-    # 計算の順に, つなぎ先に除いたノードがあれば除外
+    # 計算の順に, 入力元に除いたノードがあれば除外
     skipped: dict[str, str] = {}
     order = []
     for name in analysis.order:
         if name in bad or name not in analysis.units:
             continue
-        # つなぎ先と共有の元 (作られないと共有できない) の確認
+        # 入力元と共有の元 (作られないと共有できない) の確認
         causes = [
             target
             for targets in analysis.connections.get(name, {}).values()
@@ -615,7 +615,7 @@ def run_nodes(
                 failed[name] = entry["error"]
                 continue
 
-            # 計算して出力の口ごとの形を記録, 失敗したらエラーを記録
+            # 計算して出力ポートごとの形を記録, 失敗したらエラーを記録
             try:
                 values[name] = model.run_node(name, values)
                 for port, path in model.paths[name].items():

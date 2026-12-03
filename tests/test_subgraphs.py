@@ -96,7 +96,7 @@ def test_build_and_infer():
         model.nodes["pair"].nodes["inner"].nodes["fc"].weight
     )
 
-    # 形の推定は部分モデルのノードの口ごとの形とパラメータ数
+    # 形の推定は部分モデルのノードのポートごとの形とパラメータ数
     inferred = infer(spec)
     assert inferred["ok"]
     assert inferred["nodes"]["pair"]["outputs"]["a"]["shape"] == [4, 8]
@@ -272,7 +272,7 @@ def test_embed_and_dump():
     }
     assert unused == {"subgraphs.spare", "subgraphs.pair"}
 
-    # GUI 向けの一覧は口を持ち, 出力が 2 つの部分モデルは口ごと
+    # GUI 向けの一覧はポートを持ち, 出力が 2 つの部分モデルはポートごと
     units = {unit["name"]: unit for unit in describe_spec_units(spec)}
     assert [port["name"] for port in units["sub.spare"]["inputs"]] == ["v"]
     assert [port["name"] for port in units["sub.spare"]["outputs"]] == [
@@ -331,7 +331,7 @@ subgraphs:
         assert f"class {class_name}(nn.Module):" in code
         exec(code, {})
 
-    # 部分モデルの入力の口は位置で渡すので, self という名前でも計算できる
+    # 部分モデルの入力ポートは位置で渡すので, self という名前でも計算できる
     spec = yaml.safe_load("""
 inputs:
   x: {shape: [2, 4]}

@@ -327,7 +327,7 @@ def register_class(
     """
     外部のライブラリのクラスを部品として登録する関数
 
-    引数と口は nn.Module のクラスのシグネチャから取り出す
+    引数とポートは nn.Module のクラスのシグネチャから取り出す
 
     Parameters
     ----------
@@ -351,7 +351,7 @@ def register_class(
     spec: UnitSpec
         登録した部品
     """
-    # シグネチャから引数と口を取り出し, 重みを読む引数を推定のために記録
+    # シグネチャから引数とポートを取り出し, 重みを読む引数を推定のために記録
     params, extra = params_from_init(cls)
     inputs, forward_params = ports_from_forward(cls)
     offline = {
@@ -391,7 +391,7 @@ def register_class(
         spec.available = False
         spec.reason = UNAVAILABLE_CLASSES[name]
 
-    # 他の口の後ろの *args は省略できる口 (追加の値)
+    # 他のポートの後ろの *args は省略できるポート (追加の値)
     if len(inputs) > 1:
         for port in inputs:
             if port.variadic:

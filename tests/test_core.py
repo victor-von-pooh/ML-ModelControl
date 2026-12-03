@@ -100,7 +100,7 @@ def test_registry_lists_units() -> None:
     assert {"nn.Linear", "nn.Conv2d", "nn.LSTM", "op.Add"} <= names
     assert not {"nn.Sequential", "nn.MSELoss", "nn.LazyLinear"} & names
 
-    # LSTM の出力の口と取り出し方, 注意機構の設定の値
+    # LSTM の出力ポートと取り出し方, 注意機構の設定の値
     lstm = get_unit("nn.LSTM")
     assert [(port.name, port.path) for port in lstm.outputs] == [
         ("output", [0]), ("h_n", [1, 0]), ("c_n", [1, 1])
@@ -197,7 +197,7 @@ def test_validate_reports_all_issues() -> None:
 
 def test_validate_cycle_and_names() -> None:
     """
-    循環, 入力と同じ名前, 口のエラーを確かめる関数
+    循環, 入力と同じ名前, ポートのエラーを確かめる関数
 
     Parameters
     ----------
@@ -212,7 +212,7 @@ def test_validate_cycle_and_names() -> None:
     spec["nodes"]["fc1"]["inputs"] = {"input": "act"}
     assert "cycle" in codes(spec)
 
-    # 入力と同じ名前のノード, 知らない口, 足りない口, 入力の型
+    # 入力と同じ名前のノード, 知らないポート, 足りないポート, 入力の型
     spec = make_spec()
     spec["nodes"]["x"] = {"unit": "nn.ReLU", "inputs": {"inputz": "fc1"}}
     spec["inputs"]["x"]["dtype"] = "float8"
@@ -263,7 +263,7 @@ def test_build_model_matches_manual() -> None:
 
 def test_forward_params_and_optional_ports() -> None:
     """
-    呼び出すときの設定の値と, 省略した口の後ろの口をキーワードで渡すことを
+    呼び出すときの設定の値と, 省略したポートの後ろのポートをキーワードで渡すことを
     確かめる関数
 
     Parameters
@@ -423,7 +423,7 @@ class Stats(nn.Module):
 
 def test_register_custom_output_paths() -> None:
     """
-    自作の部品の出力の口を, キーと属性の並びで取り出せることを確かめる関数
+    自作の部品の出力ポートを, キーと属性の並びで取り出せることを確かめる関数
 
     Parameters
     ----------
@@ -433,7 +433,7 @@ def test_register_custom_output_paths() -> None:
     ----------
     None
     """
-    # キーと, キーの後の属性で取り出す口
+    # キーと, キーの後の属性で取り出すポート
     register_unit(
         Stats, name="custom.Stats",
         outputs={"mean": ["mean"], "argmax": ["max", "indices"]},
@@ -464,7 +464,7 @@ outputs:
     assert torch.equal(actual["argmax"], expected["argmax"])
     assert torch.allclose(actual["mean"], expected["mean"])
 
-    # 取り出し方が番号と名前でない場合と, 口の名前が識別子でない場合の失敗
+    # 取り出し方が番号と名前でない場合と, ポートの名前が識別子でない場合の失敗
     with pytest.raises(ValueError, match="取り出し方"):
         register_unit(
             Stats, name="custom.Bad", outputs={"x": [1.5]}, overwrite=True
@@ -479,7 +479,7 @@ outputs:
 
 def test_register_custom_unit() -> None:
     """
-    自作の部品を登録して, 出力の口ごとにつなげることを確かめる関数
+    自作の部品を登録して, 出力ポートごとにつなげることを確かめる関数
 
     Parameters
     ----------
@@ -489,7 +489,7 @@ def test_register_custom_unit() -> None:
     ----------
     None
     """
-    # 2 つの出力の口を持つ部品として登録
+    # 2 つの出力ポートを持つ部品として登録
     unit = register_unit(
         SplitHalf, name="custom.SplitHalf", outputs=["first", "second"],
         notes={"dim": {"description": "分ける次元"}}
@@ -511,7 +511,7 @@ outputs:
         register_unit(int)
 
 
-# *args の後ろとキーワードだけの口を持つ自作の部品
+# *args の後ろとキーワードだけのポートを持つ自作の部品
 class ScaledSum(nn.Module):
     def __init__(self):
         # 親クラスのコンストラクタを呼び出す
@@ -545,7 +545,7 @@ class ScaledSum(nn.Module):
 
 def test_review_fixes(tmp_path: Path) -> None:
     """
-    引数の種類, 口の渡し方, 必須の null, YAML の数, 定義のファイルの確認,
+    引数の種類, ポートの渡し方, 必須の null, YAML の数, 定義のファイルの確認,
     組み込みの部品の上書き, 形の無い入力を確かめる関数
 
     Parameters
@@ -571,7 +571,7 @@ def test_review_fixes(tmp_path: Path) -> None:
     assert validate(path) == []
     assert infer(path)["outputs"]["y"]["shape"] == [2, 2, 5, 5]
 
-    # *args の後ろの口はキーワードで受け渡し
+    # *args の後ろのポートはキーワードで受け渡し
     register_unit(ScaledSum, name="custom.ScaledSum", overwrite=True)
     spec = make_spec("""
 inputs:
@@ -835,7 +835,7 @@ outputs:
     assert "z" not in result["outputs"]
     assert result["params"] == 54
 
-    # 文字でない出力の参照と口を書かない複数の出力は, 計算せずに出力のエラー
+    # 文字でない出力の参照とポートを書かない複数の出力は, 計算せずに出力のエラー
     spec["outputs"] = {"y": "act", "bad": 5}
     result = infer(spec)
     assert result["outputs"]["bad"]["kind"] == "error"
@@ -902,7 +902,7 @@ def test_validate_messages() -> None:
     ----------
     None
     """
-    # 部品, 引数, つなぎ先の書き間違いに近い候補
+    # 部品, 引数, 入力元の書き間違いに近い候補
     spec = make_spec("""
 inputs:
   x: {shape: [2, 8]}
@@ -929,7 +929,7 @@ outputs:
     assert ("after_cycle", "c") in issues
     assert ("cycle", "c") not in issues
 
-    # 可変の数の口だけの部品は, つなぎ先の文字 1 つでも書ける
+    # 可変の数のポートだけの部品は, 入力元の文字 1 つでも書ける
     spec = make_spec("""
 inputs:
   x: {shape: [2, 8]}
@@ -989,7 +989,7 @@ outputs:
     with pytest.raises(ValueError, match="組み込みの部品の接頭辞"):
         register_unit(Stats, name="nn.MyStats")
 
-    # register_unit の名前と口の確認, docstring の説明
+    # register_unit の名前とポートの確認, docstring の説明
     with pytest.raises(ValueError, match="名前"):
         register_unit(Stats, name="bad name!")
     with pytest.raises(ValueError, match="重なって"):
@@ -1204,7 +1204,7 @@ def test_unused_input_message_and_combination():
 
 def test_single_input_and_doc_summary():
     """
-    まとめる演算のつなぎ先が 1 つの注意と, docstring の最初の文の部品の説明
+    まとめる演算の入力元が 1 つの注意と, docstring の最初の文の部品の説明
     を確かめる関数
 
     Parameters

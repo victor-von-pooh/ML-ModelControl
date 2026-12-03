@@ -54,7 +54,7 @@ GEOMETRIC_NOTES = {
 }
 
 # Hugging Face のモデルの種類 (部品の名前, transformers のクラス, 入力
-# (text は文, image は画像), 説明, 出力の口, 分類のクラスの数を持つか)
+# (text は文, image は画像), 説明, 出力ポート, 分類のクラスの数を持つか)
 HUGGINGFACE_MODELS = [
     (
         "AutoModel", "AutoModel", "text",
@@ -114,7 +114,7 @@ HUGGINGFACE_MODELS = [
     )
 ]
 
-# 入力の種類ごとの口
+# 入力の種類ごとのポート
 HUGGINGFACE_INPUTS = {
     "text": [
         PortSpec("input_ids", "単語の番号 (バッチ, 系列) の int64"),
@@ -139,7 +139,7 @@ HUGGINGFACE_PARAMS = [
 ]
 
 
-# Hugging Face のモデルを, 定義の口で呼べるようにする入れ物
+# Hugging Face のモデルを, 定義のポートで呼べるようにする入れ物
 class HuggingFaceModel(nn.Module):
     def __init__(
         self, kind: str, model_name: str, pretrained: bool = True,
@@ -311,7 +311,7 @@ def load_huggingface_units() -> None:
     ----------
     None
     """
-    # 種類ごとに, 共通の引数と口で登録
+    # 種類ごとに, 共通の引数とポートで登録
     available = has_module("transformers")
     for name, kind, input_kind, description, outputs, labels in (
         HUGGINGFACE_MODELS

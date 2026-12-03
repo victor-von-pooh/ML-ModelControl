@@ -388,7 +388,7 @@ OP_PARAM_NOTES = {
     }
 }
 
-# 演算の入力の口の説明 (口が input だけのものは省略. 可変の口は xs)
+# 演算の入力ポートの説明 (ポートが input だけのものは省略. 可変のポートは xs)
 OP_PORT_NOTES = {
     "Add": {"xs": "足す値 (順は結果に関係しない)"},
     "Multiply": {"xs": "掛ける値 (順は結果に関係しない)"},
@@ -544,7 +544,7 @@ def register_torch_unit(cls: type) -> UnitSpec:
     spec: UnitSpec
         登録した部品
     """
-    # シグネチャから引数と入力の口を取り出し, 分類は定義したファイルの名前
+    # シグネチャから引数と入力ポートを取り出し, 分類は定義したファイルの名前
     params, extra = params_from_init(cls)
     inputs, forward_params = ports_from_forward(cls)
     category = cls.__module__.rsplit(".", 1)[-1]
@@ -626,7 +626,7 @@ def register_op(
     spec: UnitSpec
         登録した部品
     """
-    # 可変の数の入力は xs, それ以外は forward の引数の口 (多くは input)
+    # 可変の数の入力は xs, それ以外は forward の引数のポート (多くは input)
     params, _ = params_from_init(cls)
     if variadic:
         inputs = [PortSpec(
@@ -685,23 +685,23 @@ def output_ports(
     outputs: Optional[Union[list[str], dict[str, list]]]
 ) -> list[PortSpec]:
     """
-    自作の部品の出力の口の指定から, 出力の口を作る関数
+    自作の部品の出力ポートの指定から, 出力ポートを作る関数
 
     Parameters
     ----------
     outputs: Optional[Union[list[str], dict[str, list]]]
-        口の名前のリスト (戻り値のタプルの順), 口の名前ごとの取り出し方の
+        ポートの名前のリスト (戻り値のタプルの順), ポートの名前ごとの取り出し方の
         辞書, None なら out の 1 つ
 
     Returns
     ----------
     ports: list[PortSpec]
-        出力の口
+        出力ポート
 
     Raises
     ----------
     ValueError
-        口が無い場合と, 取り出し方が番号と名前の並びでない場合
+        ポートが無い場合と, 取り出し方が番号と名前の並びでない場合
     """
     # 指定が無い場合は戻り値そのもの, リストはタプルの要素の番号
     if outputs is None:
@@ -751,7 +751,7 @@ def register_unit(
     """
     自作の nn.Module のクラスを部品として登録する関数
 
-    引数は __init__ の, 入力の口は forward のシグネチャから取り出す.
+    引数は __init__ の, 入力ポートは forward のシグネチャから取り出す.
     モデルの定義からは登録できない (Python のコードから呼ぶ)
 
     Parameters
@@ -765,8 +765,8 @@ def register_unit(
     category: str = "custom"
         分類
     outputs: Optional[Union[list[str], dict[str, list]]] = None
-        出力の口. リストはタプルを返す場合の口の名前 (戻り値の順), 辞書は
-        口の名前ごとの取り出し方 (番号か, 属性かキーの名前の並び. 例:
+        出力ポート. リストはタプルを返す場合のポートの名前 (戻り値の順), 辞書は
+        ポートの名前ごとの取り出し方 (番号か, 属性かキーの名前の並び. 例:
         {"logits": ["logits"], "last": ["hidden_states", -1]}),
         None なら out の 1 つ
     notes: Optional[dict] = None
@@ -818,7 +818,7 @@ def register_unit(
             cls.__dict__.get("__doc__") or ""
         ).split("\n")[0]
 
-    # 引数, 入力の口, 出力の口を決めて登録
+    # 引数, 入力ポート, 出力ポートを決めて登録
     params, extra = params_from_init(cls)
     inputs, forward_params = ports_from_forward(cls)
     ports = output_ports(outputs)

@@ -13,8 +13,8 @@ from torch import nn
 # 引数として扱わない __init__ の引数 (置き場所と型は組み立てた後に決める)
 SKIPPED_PARAMS = {"self", "device", "dtype"}
 
-# 入力の口として扱う forward の引数の既定値 (None は省略できるテンソル)
-# 真偽値や数の既定値を持つ引数 (need_weights など) は, 口ではなく呼び出しの設定
+# 入力ポートとして扱う forward の引数の既定値 (None は省略できるテンソル)
+# 真偽値や数の既定値を持つ引数 (need_weights など) は, ポートではなく呼び出しの設定
 PORT_DEFAULTS = (None,)
 
 
@@ -43,16 +43,16 @@ class ParamSpec:
 
 @dataclass
 class PortSpec:
-    # 口の名前, 説明, 省略できるか, 可変の数のつなぎ先を受け取るか
+    # ポートの名前, 説明, 省略できるか, 可変の数の入力元を受け取るか
     name: str
     description: str = ""
     optional: bool = False
     variadic: bool = False
 
-    # 出力の口の取り出し方 (番号か属性の名前の並び, 空なら戻り値そのもの)
+    # 出力ポートの取り出し方 (番号か属性の名前の並び, 空なら戻り値そのもの)
     path: list = field(default_factory=list)
 
-    # 位置で渡す必要がある入力の口か (*args より前の口と, 位置だけの引数)
+    # 位置で渡す必要がある入力ポートか (*args より前のポートと, 位置だけの引数)
     positional: bool = False
 
 
@@ -64,7 +64,7 @@ class UnitSpec:
     source: str
     description: str = ""
 
-    # 引数と, 入力と出力の口, 呼び出すときの設定の値
+    # 引数と, 入力と出力ポート, 呼び出すときの設定の値
     params: list[ParamSpec] = field(default_factory=list)
     inputs: list[PortSpec] = field(default_factory=list)
     outputs: list[PortSpec] = field(default_factory=list)
@@ -1008,11 +1008,11 @@ def params_from_init(cls: type) -> tuple[list[ParamSpec], bool]:
 
 def ports_from_forward(cls: type) -> tuple[list[PortSpec], list[ParamSpec]]:
     """
-    クラスの forward のシグネチャから入力の口と設定の値を取り出す関数
+    クラスの forward のシグネチャから入力ポートと設定の値を取り出す関数
 
-    既定値の無い引数は必須の口, 既定値が None の引数は省略できる口,
-    *args は可変の数の口 (xs) にする. 真偽値や数の既定値を持つ引数と,
-    既定値が None でもテンソル以外の型ヒントを持つ引数は, 口ではなく
+    既定値の無い引数は必須のポート, 既定値が None の引数は省略できるポート,
+    *args は可変の数のポート (xs) にする. 真偽値や数の既定値を持つ引数と,
+    既定値が None でもテンソル以外の型ヒントを持つ引数は, ポートではなく
     呼び出すときの設定の値にする
 
     Parameters
@@ -1023,12 +1023,12 @@ def ports_from_forward(cls: type) -> tuple[list[PortSpec], list[ParamSpec]]:
     Returns
     ----------
     ports: list[PortSpec]
-        入力の口
+        入力ポート
     forward_params: list[ParamSpec]
         呼び出すときの設定の値
     """
     # シグネチャの引数を順に変換
-    # *args より前の口と位置だけの引数は位置で, それ以外はキーワードで受け渡し
+    # *args より前のポートと位置だけの引数は位置で, それ以外はキーワードで受け渡し
     ports = []
     forward_params = []
     parameters = inspect.signature(cls.forward).parameters

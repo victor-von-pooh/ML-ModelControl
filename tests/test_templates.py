@@ -136,7 +136,7 @@ def test_adapt_errors() -> None:
         with pytest.raises(ValueError, match="1 以上の整数"):
             adapt_example("vae", {"features": value})
 
-    # NumPy の整数は受け, 定義には Python の整数で書く
+    # NumPy の整数は受け付け, 定義には Python の整数で書く
     spec = adapt_example("vae", {"features": np.int64(12)})
     assert spec["inputs"]["x"]["shape"] == [8, 12]
     assert type(spec["inputs"]["x"]["shape"][1]) is int

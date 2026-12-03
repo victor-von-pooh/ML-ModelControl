@@ -133,7 +133,7 @@ def test_reparameterize() -> None:
 
 def test_generative_ops_registry() -> None:
     """
-    演算の部品の登録 (口, 引数の説明と範囲, 組み合わせの確認) を確かめる
+    演算の部品の登録 (ポート, 引数の説明と範囲, 組み合わせの確認) を確かめる
     関数
 
     Parameters
@@ -157,7 +157,7 @@ def test_generative_ops_registry() -> None:
         assert all(param.description for param in unit.params)
         assert listed[name]["description"] == unit.description
 
-    # 2 つの入力の口は名前と説明を持つ
+    # 2 つの入力ポートは名前と説明を持つ
     matmul = get_unit("op.MatMul").inputs
     assert [(port.name, port.description) for port in matmul] == [
         ("input", "左の行列"), ("other", "右の行列")
@@ -253,7 +253,7 @@ def test_chunk_index_check() -> None:
 
 def test_variadic_port_notes() -> None:
     """
-    可変の口の説明が, 順に意味がある演算と無い演算で違うことを確かめる関数
+    可変のポートの説明が, 順に意味がある演算と無い演算で違うことを確かめる関数
 
     Parameters
     ----------

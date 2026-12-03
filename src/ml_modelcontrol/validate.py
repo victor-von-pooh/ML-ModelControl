@@ -27,7 +27,7 @@ RESERVED_NAMES = set(dir(nn.ModuleDict()))
 # 書き出す Python のコードで使う名前 (ノードと入力に付けると書き出せない)
 EXPORT_NAMES = {"self", "torch", "nn", "ops", "result", "_pick"}
 
-# 複数の入力をまとめる演算 (つなぎ先が 1 つだけなら注意)
+# 複数の入力をまとめる演算 (入力元が 1 つだけなら注意)
 COMBINING_UNITS = {"op.Add", "op.Multiply", "op.Concat", "op.Stack"}
 
 # 統計を持つ正規化の部品の名前の頭 (凍結しても統計は動くので注意)
@@ -69,7 +69,7 @@ class Issue:
 
 @dataclass
 class Analysis:
-    # エラーと注意, 計算の順, ノードごとの口のつなぎ先 (名前と口の名前の組)
+    # エラーと注意, 計算の順, ノードごとのポートの入力元 (名前とポートの名前の組)
     issues: list[Issue] = field(default_factory=list)
     order: list[str] = field(default_factory=list)
     connections: dict[str, dict[str, list[tuple[str, Optional[str]]]]] = (
@@ -140,7 +140,7 @@ LOCAL_UNITS: contextvars.ContextVar[Optional["Subgraphs"]] = (
 
 def analyze(spec: dict) -> Analysis:
     """
-    モデルの定義を確かめ, 組み立てに使う計算の順とつなぎ先を求める関数
+    モデルの定義を確かめ, 組み立てに使う計算の順と入力元を求める関数
 
     Parameters
     ----------
@@ -150,7 +150,7 @@ def analyze(spec: dict) -> Analysis:
     Returns
     ----------
     analysis: Analysis
-        エラーと注意, 計算の順, つなぎ先
+        エラーと注意, 計算の順, 入力元
     """
     # 部分モデルを先に全て確認 (使われないものも), 本体を確認
     issues: list[Issue] = []
@@ -184,7 +184,7 @@ def analyze_graph(spec: dict, issues: list[Issue], top: bool) -> Analysis:
     Returns
     ----------
     analysis: Analysis
-        エラーと注意, 計算の順, つなぎ先
+        エラーと注意, 計算の順, 入力元
     """
     # 一番上の項目, 入力, ノード, 出力の順に確認
     analysis = Analysis(issues=issues)
@@ -737,7 +737,7 @@ def check_node(
     analysis: Analysis
 ) -> None:
     """
-    1 つのノードの名前, 部品, 引数, 入力のつなぎ先を確かめる関数
+    1 つのノードの名前, 部品, 引数, 入力元を確かめる関数
 
     Parameters
     ----------
@@ -750,7 +750,7 @@ def check_node(
     nodes: dict
         全てのノードの定義
     analysis: Analysis
-        エラーとつなぎ先を加える解析の結果
+        エラーと入力元を加える解析の結果
 
     Returns
     ----------
@@ -821,7 +821,7 @@ def check_node(
             location="params.model_name"
         ))
 
-    # 引数, 呼び出すときの設定の値, 入力のつなぎ先の確認
+    # 引数, 呼び出すときの設定の値, 入力元の確認
     check_params(
         name, unit, node.get("params"), "params", unit.params, issues
     )
@@ -1371,7 +1371,7 @@ def check_connections(
     nodes: dict, issues: list[Issue]
 ) -> dict[str, list[tuple[str, Optional[str]]]]:
     """
-    ノードの入力の口とつなぎ先を確かめる関数
+    ノードの入力ポートと入力元を確かめる関数
 
     Parameters
     ----------
@@ -1380,7 +1380,7 @@ def check_connections(
     unit: UnitSpec
         ノードの部品
     inputs: Any
-        定義の inputs (口の名前とつなぎ先の辞書, または省略形の文字)
+        定義の inputs (ポートの名前と入力元の辞書, または省略形の文字)
     input_names: list[str]
         モデルの入力の名前
     nodes: dict
@@ -1391,14 +1391,14 @@ def check_connections(
     Returns
     ----------
     connections: dict[str, list[tuple[str, Optional[str]]]]
-        口の名前ごとのつなぎ先 (名前と出力の口の名前の組のリスト)
+        ポートの名前ごとの入力元 (名前と出力ポートの名前の組のリスト)
     """
-    # 省略形は, 必須の口がちょうど 1 つの部品だけで, その口につなぐ
+    # 省略形は, 必須のポートがちょうど 1 つの部品だけで, そのポートにつなぐ
     ports = {port.name: port for port in unit.inputs}
     required = [
         port for port in unit.inputs if not port.optional and not port.variadic
     ]
-    # 必須の口が無く, 可変の数の口が 1 つの部品 (op.Add など) は, その口に
+    # 必須のポートが無く, 可変の数のポートが 1 つの部品 (op.Add など) は, そのポートに
     # 1 つだけつなぐ
     variadic = [port for port in unit.inputs if port.variadic]
     if isinstance(inputs, str) and not required and len(variadic) == 1:
@@ -1422,7 +1422,7 @@ def check_connections(
         ))
         return {}
 
-    # 口ごとに, 口があること, つなぎ先の形 (可変の口はリスト) と存在を確認
+    # ポートごとに, ポートがあること, 入力元の形 (可変のポートはリスト) と存在を確認
     connections: dict[str, list[tuple[str, Optional[str]]]] = {}
     for port_name, value in inputs.items():
         location = f"inputs.{port_name}"
@@ -1457,7 +1457,7 @@ def check_connections(
         if len(parsed) == len(refs):
             connections[port_name] = parsed
 
-    # 必須の口につなぎ先が無い場合はエラー
+    # 必須のポートに入力元が無い場合はエラー
     for port in unit.inputs:
         if not port.optional and port.name not in inputs:
             issues.append(Issue(
@@ -1474,12 +1474,12 @@ def check_ref(
     node: Optional[str], location: str
 ) -> Optional[tuple[str, Optional[str]]]:
     """
-    つなぎ先 (入力の名前, ノードの名前, ノードの名前:口の名前) を確かめる関数
+    入力元 (入力の名前, ノードの名前, ノードの名前:ポートの名前) を確かめる関数
 
     Parameters
     ----------
     ref: Any
-        つなぎ先の文字
+        入力元の文字
     input_names: list[str]
         モデルの入力の名前
     nodes: dict
@@ -1494,7 +1494,7 @@ def check_ref(
     Returns
     ----------
     target: Optional[tuple[str, Optional[str]]]
-        名前と出力の口の名前の組, エラーの場合は None
+        名前と出力ポートの名前の組, エラーの場合は None
     """
     # 文字であることと, 名前が入力かノードにあることの確認
     if not isinstance(ref, str):
@@ -1523,7 +1523,7 @@ def check_ref(
         ))
         return None
 
-    # ノードの出力の口の確認 (出力が複数の部品は口の名前が必須)
+    # ノードの出力ポートの確認 (出力が複数の部品はポートの名前が必須)
     target_node = nodes[name]
     try:
         unit = lookup_unit(str(target_node.get("unit"))) if isinstance(
@@ -1568,13 +1568,13 @@ def check_outputs(
     nodes: dict
         全てのノードの定義
     analysis: Analysis
-        エラーとつなぎ先を加える解析の結果
+        エラーと入力元を加える解析の結果
 
     Returns
     ----------
     None
     """
-    # 1 つ以上の出力の辞書で, 名前とつなぎ先を確認
+    # 1 つ以上の出力の辞書で, 名前と入力元を確認
     issues = analysis.issues
     if not isinstance(outputs, dict) or not outputs:
         issues.append(Issue(
@@ -1609,7 +1609,7 @@ def dependencies(analysis: Analysis, name: str) -> list[str]:
     Returns
     ----------
     names: list[str]
-        つなぎ先のノードの名前 (重なりなし, モデルの入力は除く)
+        入力元のノードの名前 (重なりなし, モデルの入力は除く)
     """
     names = []
     for targets in analysis.connections.get(name, {}).values():
@@ -1680,7 +1680,7 @@ def in_cycle(analysis: Analysis, name: str, left: set[str]) -> bool:
     Parameters
     ----------
     analysis: Analysis
-        解析の結果 (つなぎ先)
+        解析の結果 (入力元)
     name: str
         ノードの名前
     left: set[str]
@@ -1764,7 +1764,7 @@ def check_unused(
     outputs = spec.get("outputs")
     if not isinstance(outputs, dict):
         outputs = {}
-    # エラーのあるノード (つなぎ先を読めないことがある) からもたどり, その
+    # エラーのあるノード (入力元を読めないことがある) からもたどり, その
     # 前のノードに出力に届かない注意を重ねない
     stack = [
         parse_ref(ref)[0] for ref in outputs.values() if isinstance(ref, str)
@@ -1782,7 +1782,7 @@ def check_unused(
             for targets in analysis.connections[name].values():
                 stack.extend(target for target, _ in targets)
         elif isinstance(nodes.get(name), dict):
-            # 部品を確かめられなかったノードは, 書いたつなぎ先の文字からの
+            # 部品を確かめられなかったノードは, 書いた入力元の文字からの
             # 追跡
             stack.extend(raw_refs(node_inputs(nodes[name])))
 
@@ -1814,7 +1814,7 @@ def check_unused(
 
 def raw_refs(inputs: Any) -> list[str]:
     """
-    ノードの inputs に書いたつなぎ先の名前を, 口を確かめずに集める関数
+    ノードの inputs に書いた入力元の名前を, ポートを確かめずに集める関数
 
     Parameters
     ----------
@@ -2048,11 +2048,11 @@ class Subgraphs:
                 subgraph=name
             ))
 
-        # 入力は全て必須の口, 出力は出力の口 (2 つ以上なら辞書のキー)
+        # 入力は全て必須のポート, 出力は出力ポート (2 つ以上なら辞書のキー)
         errors = [issue for issue in inner if issue.severity == "error"]
         inputs = spec.get("inputs") if isinstance(spec, dict) else None
         outputs = spec.get("outputs") if isinstance(spec, dict) else None
-        # 入力の口は定義の入力の順に位置で渡す (self などの名前でも渡せる)
+        # 入力ポートは定義の入力の順に位置で渡す (self などの名前でも渡せる)
         input_ports = [
             PortSpec(name=str(key), positional=True, description=str(
                 (value or {}).get("description", "")
@@ -2201,7 +2201,7 @@ def describe_spec_units(spec: Union[str, Path, dict]) -> list[dict]:
     """
     定義の部分モデルの部品の一覧を, describe_units と同じ形で返す関数
 
-    GUI の部品の一覧と, ノードの口の表示に使う
+    GUI の部品の一覧と, ノードのポートの表示に使う
 
     Parameters
     ----------

@@ -38,7 +38,7 @@ def var_name(name: str) -> str:
 
 def path_code(base: str, path: list, keyed: bool) -> str:
     """
-    出力の口の取り出し方を, 値を取り出す式にする関数
+    出力ポートの取り出し方を, 値を取り出す式にする関数
 
     Parameters
     ----------
@@ -817,21 +817,21 @@ def forward_code(spec: dict, analysis: Any) -> list[str]:
 
 def ref_code(analysis: Any, ref: str) -> str:
     """
-    つなぎ先を, 変数と添字の式にする関数
+    入力元を, 変数と添字の式にする関数
 
     Parameters
     ----------
     analysis: Any
         定義の解析の結果
     ref: str
-        「名前」か「名前:口の名前」
+        「名前」か「名前:ポートの名前」
 
     Returns
     ----------
     code: str
         lstm[1][0] のような式
     """
-    # 入力はそのまま, ノードは出力の口の取り出し方の添字を付加
+    # 入力はそのまま, ノードは出力ポートの取り出し方の添字を付加
     name, port = parse_ref(ref)
     code = var_name(name)
     if name in analysis.units:
@@ -868,7 +868,7 @@ def call_args(spec: dict, analysis: Any, name: str) -> list[str]:
     args: list[str]
         x, edge_index=edge_index のような引数の式の並び
     """
-    # 位置で渡す口, 可変の数の口, キーワードの口と設定の値の順
+    # 位置で渡すポート, 可変の数のポート, キーワードのポートと設定の値の順
     connections = analysis.connections[name]
     args = []
     kwargs = []

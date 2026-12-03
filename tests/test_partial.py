@@ -161,7 +161,7 @@ def test_compute_missing_input() -> None:
 
 def test_compute_port_and_subgraph() -> None:
     """
-    出力の口が 2 つ以上のノードには「ノード:口」で, 部分モデルのノードには
+    出力ポートが 2 つ以上のノードには「ノード:ポート」で, 部分モデルのノードには
     名前で値を渡せることを確かめる関数
 
     Parameters
@@ -172,7 +172,7 @@ def test_compute_port_and_subgraph() -> None:
     ----------
     None
     """
-    # LSTM の最後の隠れ状態 (口 h_n) から分類の頭だけの計算
+    # LSTM の最後の隠れ状態 (ポート h_n) から分類の頭だけの計算
     model = build_model(load_example("lstm_classifier"), seed=0)
     ids = torch.randint(0, 100, (4, 12))
     with torch.no_grad():
@@ -181,7 +181,7 @@ def test_compute_port_and_subgraph() -> None:
         part = model.compute({"lstm:h_n": output[1][0]}, "logits")
     assert torch.allclose(part["logits"], full)
 
-    # 名前だけのキーは最初の口 (output) で, 分類に使う h_n の代わりにならない
+    # 名前だけのキーは最初のポート (output) で, 分類に使う h_n の代わりにならない
     with pytest.raises(ValueError, match="入力 ids が渡されていません"):
         model.compute({"lstm": output[0]}, "logits")
     with pytest.raises(ValueError, match="出力ポート hn はありません"):

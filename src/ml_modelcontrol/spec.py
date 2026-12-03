@@ -460,19 +460,19 @@ def absolute_weights(spec: dict, base_dir: Path) -> None:
 
 def parse_ref(ref: str) -> tuple[str, Optional[str]]:
     """
-    つなぎ先の文字を, 名前と口の名前に分ける関数
+    入力元の文字を, 名前とポートの名前に分ける関数
 
     Parameters
     ----------
     ref: str
-        「名前」か「名前:口の名前」
+        「名前」か「名前:ポートの名前」
 
     Returns
     ----------
     name: str
         入力かノードの名前
     port: Optional[str]
-        出力の口の名前, 書いていない場合は None
+        出力ポートの名前, 書いていない場合は None
     """
     # : で 1 回だけ分割
     name, _, port = ref.partition(":")
@@ -493,7 +493,7 @@ def node_inputs(node: dict) -> Any:
     Returns
     ----------
     inputs: Any
-        口の名前とつなぎ先の辞書, 省略形の場合は文字
+        ポートの名前と入力元の辞書, 省略形の場合は文字
     """
     inputs = node.get("inputs", {})
     if inputs is None:
