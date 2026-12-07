@@ -325,11 +325,12 @@ nodes:
 - 画像の領域分割と点群の例 (`unet_segmentation`, `point_cloud_predictor`) は, 問題の設定が書き出す学習のスクリプト (ML-Quest の雛形) の仮のモデルと, 同じ入力と出力がある. 学習のスクリプトの `model.spec` に置けば, そのまま差し替えられる. 領域分割は, (バッチ, チャンネル, 高さ, 幅) の 0 から 1 の画像から, (バッチ, クラス数, 高さ, 幅) の画素ごとのスコアを出す (損失は画素ごとの交差エントロピー). 点群は, (バッチ, 入力の点の数, 3) の座標から, (バッチ, 出す点の数, 3) の座標を出す (損失は Chamfer 距離)
     - `unet_segmentation` は 2 段の U-Net (縮小側は畳み込みと最大値プーリング, 拡大側は転置畳み込みと, 同じ大きさの縮小側の特徴との連結). 高さと幅は 4 の倍数にする (2 回半分にしてから戻すため). 入力のチャンネル数 (`enc1a` の `in_channels`) とクラス数 (`head` の `out_channels`. 背景を含む) は, データに合わせて書き換える
     - `point_cloud_predictor` は, PointNet の形のエンコーダー (点ごとの全結合と, 点の順序に依らない最大値の集約) と, 全結合のデコーダーで, 決まった数の点を出す. 多視点の撮影 (画像, 姿勢, 深度) は, 学習のスクリプトが深度から点に戻して渡す (ML-Quest の雛形の `backproject`) ので, 画像そのものは読まない. 観測した点から形を補う, 比較の基準となるモデルで, 撮影した画像から形を推定するモデルではない. 出す点の数を変える場合は, `decode2` の `out_features` (点の数 × 3) と `cloud` の `shape` をそろえて書き換える
+- 点群の分類の例 (`point_cloud_classifier`) は, 一から学習する列の予測で, タスクが分類, データセットの入力が点群のときの雛形. (バッチ, 点の数, 3) の座標を点ごとの全結合 (3 → 64 → 128 → 256) で読み, 点の次元の最大値でまとめてから, 全結合の 2 層でクラスごとのスコア (softmax を付けない値) を出力 `logits` に (バッチ, クラス数) で出す. 最大値でまとめるので, 点の並びを入れ替えても結果は変わらない. 学習のスクリプト (ML-Quest の, 列の予測の雛形) は, 画像の分類と同じく出力 1 つを読み, 交差エントロピーで学習する. 点の数 (`points` の `shape` の 2 番目) とクラス数 (`head2` の `out_features`) は, データに合わせて書き換える. `point_cloud_predictor` は点群を出す形なので, 分類には使わない
 - 出力ポートは部品ごとに決まっていて, 引数では増やせない. そのため, 分割 (`op.Chunk`) は, 名前を付けた複数のポートがある部品ではなく, 等分したうちの 1 つを取り出す部品にする
 
 ### 役割ごとの雛形の入力と出力の約束
 
-役割ごとの雛形と, 領域分割と点群の例は, 学習のスクリプト (ML-Quest の雛形) と ML-CreateArchitecture が名前で指す. ML-Quest の雛形は, 出力の名前で値を読む (異常の検知の `recon`, 効果の `treated` と `control`, 値段の `units`, 需要の `quantiles`, クラスタリングの `embedding` と `similarity`, ランキングの役割の `score`, `user_embedding`, `item_embedding`. 他の雛形の出力も, 学習のスクリプトがその名前で読むための約束). そこで, 雛形の名前, 入力の名前, 出力の名前と形を, 次の表で約束にする. 名前を変える, 出力を足すか消す, 形の決まりを変える場合は, 定義のバージョンとは別に, この表と `tests/test_examples.py` の `ROLE_SHAPES` を直し, 使う側 (ML-Quest, ML-CreateArchitecture) に知らせる. 黙って変えると, 後続の段階で学習を始めてから食い違いが分かるため. 形の B はバッチ, F は前処理の後の 1 行の特徴の数で, データから決まる. 表のテストでは, 次の 2 つを確認する: 表の雛形が, 役割ごとの雛形と, 領域分割と点群の例のちょうど全てであること. 入力と出力の名前が, 例の定義と形の推定の結果 (役割ごとの雛形では `ROLE_SHAPES` とも) に一致すること.
+役割ごとの雛形と, 領域分割と点群の 2 つの例は, 学習のスクリプト (ML-Quest の雛形) と ML-CreateArchitecture が名前で指す. ML-Quest の雛形は, 出力の名前で値を読む (異常の検知の `recon`, 効果の `treated` と `control`, 値段の `units`, 需要の `quantiles`, クラスタリングの `embedding` と `similarity`, ランキングの役割の `score`, `user_embedding`, `item_embedding`. 他の雛形の出力も, 学習のスクリプトがその名前で読むための約束). そこで, 雛形の名前, 入力の名前, 出力の名前と形を, 次の表で約束にする. 名前を変える, 出力を足すか消す, 形の決まりを変える場合は, 定義のバージョンとは別に, この表と `tests/test_examples.py` の `ROLE_SHAPES` を直し, 使う側 (ML-Quest, ML-CreateArchitecture) に知らせる. 黙って変えると, 後続の段階で学習を始めてから食い違いが分かるため. 形の B はバッチ, F は前処理の後の 1 行の特徴の数で, データから決まる. 表のテストでは, 次の 2 つを確認する: 表の雛形が, 役割ごとの雛形と, 領域分割と点群の 2 つの例のちょうど全てであること. 入力と出力の名前が, 例の定義と形の推定の結果 (役割ごとの雛形では `ROLE_SHAPES` とも) に一致すること.
 
 | 雛形 | 役割 | 入力 | 出力 | 学習のスクリプトが読む出力 | データに合わせて書き換える引数 |
 | --- | --- | --- | --- | --- | --- |
@@ -347,6 +348,7 @@ nodes:
 | `tabular_demand` | 予測する (需要の予測と発注) | `x` (B, F) | `quantiles` (B, Q) | `quantiles` (水準の小さい順) | F: `x` の `shape`, `demand1` の `in_features`. 水準の数 Q: `demand2` の `out_features` |
 | `unet_segmentation` | 予測する (画像の領域分割) | `image` (B, C, H, W) | `logits` (B, K, H, W) | `logits` | チャンネル数 C: `image` の `shape`, `enc1a` の `in_channels`. クラス数 K (背景を含む): `head` の `out_channels`. H と W は 4 の倍数 |
 | `point_cloud_predictor` | 予測する (点群) | `observed` (B, N, 3) | `cloud` (B, M, 3) | `cloud` | 入力の点の数 N: `observed` の `shape`. 出す点の数 M: `decode2` の `out_features` (M × 3), `cloud` の `shape` |
+| `point_cloud_classifier` | 予測する (点群の分類) | `points` (B, N, 3) | `logits` (B, K) | `logits` | 点の数 N: `points` の `shape`. クラス数 K: `head2` の `out_features` |
 
 ### データに合わせた雛形の書き換え (`adapt_example`)
 
@@ -363,3 +365,4 @@ nodes:
 | `tabular_demand` | `features` (F), `levels` (Q) |
 | `unet_segmentation` | `channels` (C), `classes` (K) |
 | `point_cloud_predictor` | `points_in` (N), `points_out` (M. `decode2` の `out_features` には 3M を書く) |
+| `point_cloud_classifier` | `points` (N), `classes` (K) |

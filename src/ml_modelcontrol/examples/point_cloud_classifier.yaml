@@ -1,0 +1,62 @@
+format_version: 1
+name: point_cloud_classifier
+description: >-
+  点群の分類: (バッチ, 点の数, 3) の座標から, (バッチ, クラス数)
+  のクラスごとのスコア (softmax を付けない値) を出す.
+  PointNet 型のエンコーダー (点ごとの全結合と,
+  点の並びに依らない最大値のまとめ) と全結合の 2 層の分類器.
+  点の数は points の shape で, クラス数は head2 の out_features
+  で合わせる. 学習の step では画像の分類と同じく交差エントロピーを計算する
+inputs:
+  points: {shape: [4, 1024, 3], ui: {x: 0, y: 100}}
+nodes:
+  # 点ごとの特徴 (3 → 64 → 128 → 256. 全結合は最後の次元にかかる)
+  encode1:
+    unit: nn.Linear
+    params: {in_features: 3, out_features: 64}
+    inputs: points
+    ui: {x: 220, y: 100}
+  encode1_act:
+    unit: nn.ReLU
+    inputs: encode1
+    ui: {x: 470, y: 100}
+  encode2:
+    unit: nn.Linear
+    params: {in_features: 64, out_features: 128}
+    inputs: encode1_act
+    ui: {x: 720, y: 100}
+  encode2_act:
+    unit: nn.ReLU
+    inputs: encode2
+    ui: {x: 970, y: 100}
+  encode3:
+    unit: nn.Linear
+    params: {in_features: 128, out_features: 256}
+    inputs: encode2_act
+    ui: {x: 1220, y: 100}
+  # 点の次元の最大値 (点の並びと数に依らない形の特徴)
+  pool:
+    unit: op.Max
+    params: {dim: 1}
+    inputs: encode3
+    ui: {x: 1470, y: 100}
+  # 形の特徴からクラスごとのスコア (256 → 128 → クラス数)
+  head1:
+    unit: nn.Linear
+    params: {in_features: 256, out_features: 128}
+    inputs: pool
+    ui: {x: 1720, y: 100}
+  head1_act:
+    unit: nn.ReLU
+    inputs: head1
+    ui: {x: 1970, y: 100}
+  head2:
+    unit: nn.Linear
+    params: {in_features: 128, out_features: 10}
+    inputs: head1_act
+    ui: {x: 2220, y: 100}
+outputs:
+  logits: head2
+ui:
+  outputs:
+    logits: {x: 2470, y: 120}
