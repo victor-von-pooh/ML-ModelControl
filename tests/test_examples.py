@@ -68,7 +68,8 @@ def test_example_names() -> None:
     names = {example["name"] for example in list_examples()}
     assert {
         "mlp", "cnn_classifier", "gcn_graph_classifier",
-        "unet_segmentation", "point_cloud_predictor"
+        "unet_segmentation", "point_cloud_predictor",
+        "point_cloud_classifier"
     } <= names
     with pytest.raises(KeyError):
         load_example("../pyproject")
@@ -457,6 +458,50 @@ def test_point_cloud_example() -> None:
     assert model.nodes["encode1"].weight.grad is not None
 
 
+def test_point_cloud_classifier_example() -> None:
+    """
+    点群の分類の例が, (バッチ, 点の数, 3) から (バッチ, クラス数) の
+    スコアを出し, 点の数と並びに依らず, 交差エントロピーで学習できることを
+    確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    from ml_modelcontrol import build_model
+
+    # 例の形と, 例と違う点の数
+    spec = load_example("point_cloud_classifier")
+    result = infer(spec)
+    assert result["outputs"]["logits"]["shape"] == [4, 10]
+    model = build_model(spec, seed=0).eval()
+    points = torch.randn(2, 500, 3)
+    with torch.no_grad():
+        logits = model(points)
+        shuffled = model(points[:, torch.randperm(500)])
+    assert logits.shape == (2, 10)
+    assert torch.allclose(logits, shuffled, atol=1e-6)
+
+    # 学習のスクリプトと同じ交差エントロピーで, 小さな点群を覚えられる
+    torch.manual_seed(0)
+    model.train()
+    clouds = torch.randn(8, 64, 3)
+    clouds[4:] *= 3.0
+    labels = torch.tensor([0, 0, 0, 0, 1, 1, 1, 1])
+    optimizer = torch.optim.Adam(model.parameters(), lr=0.01)
+    ce = nn.CrossEntropyLoss()
+    for _ in range(30):
+        optimizer.zero_grad()
+        loss = ce(model(clouds), labels)
+        loss.backward()
+        optimizer.step()
+    assert (model(clouds).argmax(dim=1) == labels).all()
+
+
 def test_tabular_autoencoder_example() -> None:
     """
     表の行の自己符号化器の例が, 入力と同じ幅の再構成を出し, 再構成の
@@ -784,7 +829,7 @@ def test_role_contract_table() -> None:
     # 表の雛形は役割ごとの雛形と, 領域と点群の例
     rows = contract_rows()
     assert set(rows) == {*ROLE_TEMPLATES, "unet_segmentation",
-                         "point_cloud_predictor"}
+                         "point_cloud_predictor", "point_cloud_classifier"}
     assert set(rows) == set(TEMPLATE_ARGS)
     for name, (inputs, outputs) in rows.items():
         spec = load_example(name)

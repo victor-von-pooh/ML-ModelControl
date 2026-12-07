@@ -75,6 +75,10 @@ TEMPLATE_ARGS: dict[str, dict[str, list[tuple[str, str, Any, int]]]] = {
         "points_out": [("param", "decode2", "out_features", 3),
                        ("shape", "cloud", 0, 1)],
     },
+    "point_cloud_classifier": {
+        "points": [("input", "points", 1, 1)],
+        "classes": [("param", "head2", "out_features", 1)],
+    },
 }
 
 

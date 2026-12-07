@@ -111,9 +111,9 @@ code = export_python("model.yaml")       # 同じ計算をする Python のコ�
 - CNN, LSTM, Transformer のエンコーダー, GCN
 - BERT の分類 (Hugging Face の BERT と, 部品から組んだ小さな BERT)
 - 役割ごとの雛形: VAE, GAN の生成器と識別器, 拡散モデルのノイズの予測, 対照学習のエンコーダー, 推薦の 2 タワーモデル, 強化学習の方策と価値, 表データのオートエンコーダー (`tabular_autoencoder`), 表データの効果を見積もる T-learner (`tabular_uplift`), 処置を入力に入れて効果を見積もる S-learner (`tabular_uplift_s`), 値段を入力に入れて売れ行きを予測するもの (`tabular_price`), 将来の需要の分位点を予測するもの (`tabular_demand`)
-- 画像の領域分割 (U-Net), 点群の予測 (観測した点から決まった数の点を出す)
+- 画像の領域分割 (U-Net), 点群の予測 (観測した点から決まった数の点を出す), 点群の分類 (PointNet の形で点群を読み, クラスごとのスコアを出す)
 
-役割ごとの雛形には, 学習の step で行うことを説明に書いてある. 自分のモデルを書き始めるときの元にできる. 役割ごとの雛形と, 領域分割と点群の例は, データの大きさに合わせて書き換えられる. `adapt_example("tabular_autoencoder", {"features": 12})` のように値を名前で渡すと (入力の幅, クラス数, 点の数など), 関わるノードの引数と入力の形をそろえて書き換えた定義を返す. 書き換えられる名前と今の値は, `example_args(名前)` で分かる.
+役割ごとの雛形には, 学習の step で行うことを説明に書いてある. 自分のモデルを書き始めるときの元にできる. 役割ごとの雛形と, 領域分割と点群の 2 つの例は, データの大きさに合わせて書き換えられる. `adapt_example("tabular_autoencoder", {"features": 12})` のように値を名前で渡すと (入力の幅, クラス数, 点の数など), 関わるノードの引数と入力の形をそろえて書き換えた定義を返す. 書き換えられる名前と今の値は, `example_args(名前)` で分かる.
 
 `export_python("model.yaml")` で, 同じ計算をする `nn.Module` のクラスを Python のコードとして書き出せる (`state_dict` のキーは `build_model` と同じ). 書き出したコードは, このライブラリが無くても動く. 演算 (`op.Add` など) と Hugging Face の部品は, クラスの定義をコードにコピーするため. ただし外部のライブラリ (PyTorch Geometric, timm など) の部品を使う場合は, そのライブラリが必要. `export_python(..., standalone=False)` にすると, コピーせずに `from ml_modelcontrol import ops` などで読み込む. `path` を渡すとファイルに保存し, `class_name` で本体のクラス名 (既定は `Model`) を変えられる. 自作の部品は, 登録したクラスのモジュールから読み込む行を書く. そのため, 関数の中や, 実行したスクリプトの中で定義したクラスは書き出せない.
 
