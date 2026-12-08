@@ -11,6 +11,7 @@ from ml_modelcontrol.registry import (
     REGISTRY, ParamSpec, PortSpec, UnitSpec, apply_notes, describe_params,
     needs_module, params_from_init, ports_from_forward, register
 )
+from ml_modelcontrol.sentence import end_sentence
 
 # 学習済みの重みを読む引数と, 形の推定で置き換える「読まない」値
 OFFLINE_VALUES = {
@@ -108,18 +109,18 @@ CLASS_SOURCES = [
 
 # シグネチャからは分からない, 定義から作れないクラスと理由
 UNAVAILABLE_CLASSES = {
-    "kornia.RandomDissolving": "diffusers のモデルが必要なので, 今は使えません",
+    "kornia.RandomDissolving": "diffusers のモデルが必要なので、今は使えません。",
     "kornia.StableDiffusionDissolving": (
-        "diffusers のモデルが必要なので, 今は使えません"
+        "diffusers のモデルが必要なので、今は使えません。"
     ),
     "monai.BertMixedLayer": (
-        "引数に設定のオブジェクトが必要なので, 今は定義から作れません"
+        "引数に設定のオブジェクトが必要なので、今は定義から作れません。"
     ),
     "monai.Transchex": (
-        "作成時に必ず BERT の重みをダウンロードするので, 今は定義から作れません"
+        "作成時に必ず BERT の重みをダウンロードするので、今は定義から作れません。"
     ),
     "monai.MultiModal": (
-        "作成時に必ず BERT の重みをダウンロードするので, 今は定義から作れません"
+        "作成時に必ず BERT の重みをダウンロードするので、今は定義から作れません。"
     )
 }
 
@@ -139,7 +140,7 @@ EXTRAS = {
 CLASS_NOTES: dict[str, dict] = {
     "tv.DeformConv2d": {
         "description": (
-            "変形畳み込み層. offset に (バッチ, 2 * カーネルの要素数, 高さ, "
+            "変形畳み込み層。offset に (バッチ, 2 * カーネルの要素数, 高さ, "
             "幅) のオフセットをつなぐ"
         )
     },
@@ -151,15 +152,15 @@ CLASS_NOTES: dict[str, dict] = {
         "description": "学習のときに確率 p で入力を 0 にする (残差の枝に使う)"
     },
     "tv.Conv2dNormActivation": {
-        "description": "畳み込み, 正規化, 活性化関数をまとめた層"
+        "description": "畳み込み、正規化、活性化関数をまとめた層"
     },
     "timm.DropPath": {
         "description": "学習のときに確率 drop_prob でサンプルごとに枝を落とす"
     },
-    "timm.Mlp": {"description": "全結合, 活性化関数, 全結合の層 (Transformer "
+    "timm.Mlp": {"description": "全結合、活性化関数、全結合の層 (Transformer "
                               "の MLP)"},
     "timm.Attention": {
-        "description": "Vision Transformer の自己注意. 入力は (バッチ, "
+        "description": "Vision Transformer の自己注意。入力は (バッチ, "
                        "系列, dim)"
     },
     "timm.PatchEmbed": {
@@ -167,15 +168,15 @@ CLASS_NOTES: dict[str, dict] = {
     },
     "audio.Spectrogram": {"description": "波形からスペクトログラムを求める"},
     "audio.MelSpectrogram": {
-        "description": "波形からメルスペクトログラムを求める. 入力は (..., "
+        "description": "波形からメルスペクトログラムを求める。入力は (..., "
                        "時間) の波形"
     },
     "audio.MFCC": {"description": "波形からメル周波数ケプストラム係数を求める"},
     "audio.AmplitudeToDB": {"description": "振幅か強さをデシベルにする"},
     "einops.Rearrange": {
         "description": (
-            "式で次元を並べ替える (例: 'b c h w -> b (h w) c'). 式の中の "
-            "大きさは, 一覧に無い引数 (h=2 など) で渡す"
+            "式で次元を並べ替える (例: 'b c h w -> b (h w) c')。式の中の "
+            "大きさは、一覧に無い引数 (h=2 など) で渡す"
         )
     },
     "einops.Reduce": {
@@ -196,7 +197,7 @@ CLASS_NOTES: dict[str, dict] = {
     "monai.UNet": {"description": "医用画像の領域分割の U-Net"},
     "smp.Unet": {
         "description": (
-            "エンコーダー (encoder_name) を選べる U-Net. 学習済みのエンコーダーは "
+            "エンコーダー (encoder_name) を選べる U-Net。学習済みのエンコーダーは "
             "encoder_weights (imagenet など) で読む"
         )
     }
@@ -244,7 +245,7 @@ def import_quietly(name: str) -> tuple[Any, str]:
         extra = EXTRAS.get(package, package)
         return None, (
             f"{package} がインストールされていません (pip install -e "
-            f"\".[{extra}]\")"
+            f"\".[{extra}]\")。"
         )
     try:
         with warnings.catch_warnings():
@@ -252,7 +253,8 @@ def import_quietly(name: str) -> tuple[Any, str]:
             module = importlib.import_module(name)
     except Exception as error:
         return None, (
-            f"{name} を読み込めません: {type(error).__name__}: {error}"
+            f"{name} を読み込めません: "
+            + end_sentence(f"{type(error).__name__}: {error}")
         )
 
     return module, ""
@@ -382,11 +384,11 @@ def register_class(
     if needs_module(cls):
         spec.available = False
         spec.reason = (
-            "引数に関数かテンソルが必要なので, 今は定義から作れません"
+            "引数に関数かテンソルが必要なので、今は定義から作れません。"
         )
     if any(port.name.endswith("_dict") for port in inputs):
         spec.available = False
-        spec.reason = "辞書の入力は, 今は定義からつなげません"
+        spec.reason = "辞書の入力は、今は定義からつなげません。"
     if name in UNAVAILABLE_CLASSES:
         spec.available = False
         spec.reason = UNAVAILABLE_CLASSES[name]
@@ -589,7 +591,7 @@ def load_torchvision_models() -> None:
     spec = UnitSpec(
         name="tv.Model", category="tv_models", source="torchvision",
         description=(
-            "torchvision のモデルを名前 (resnet18, vit_b_16 など) で作る. "
+            "torchvision のモデルを名前 (resnet18, vit_b_16 など) で作る。"
             "入力は (バッチ, 3, 高さ, 幅) の画像"
         ),
         params=[
@@ -602,7 +604,7 @@ def load_torchvision_models() -> None:
             ParamSpec(
                 "weights", "str", None,
                 description=(
-                    "学習済みの重み (DEFAULT か IMAGENET1K_V1 など). 空なら"
+                    "学習済みの重み (DEFAULT か IMAGENET1K_V1 など)。空なら"
                     "読まない"
                 )
             ),
@@ -672,10 +674,10 @@ def make_torchvision_checker(
         if expected and classes != expected:
             found.append((
                 "params.num_classes",
-                f"学習済みの重み {weights} は {expected} クラスなので, "
-                f"num_classes を {classes} にできません. 重みを使う場合は "
-                "num_classes を空にして後ろに新しい全結合層を置くか, weights を"
-                "空にしてください"
+                f"学習済みの重み {weights} は {expected} クラスなので、"
+                f"num_classes を {classes} にできません。重みを使う場合は "
+                "num_classes を空にして後ろに新しい全結合層を置くか、weights を"
+                "空にしてください。"
             ))
 
         return found
@@ -701,7 +703,7 @@ def load_timm_models() -> None:
         name="timm.Model", category="timm_models", source="timm",
         description=(
             "timm のモデルを名前 (resnet50, vit_base_patch16_224 など) で"
-            "作る. features_only を true にすると途中の特徴量のリストを返す"
+            "作る。features_only を true にすると途中の特徴量のリストを返す"
         ),
         params=[
             ParamSpec(
@@ -716,7 +718,7 @@ def load_timm_models() -> None:
             ParamSpec(
                 "num_classes", "int", None, minimum=0,
                 description=(
-                    "分類のクラスの数 (0 なら分類の層を外す. 空ならモデルの"
+                    "分類のクラスの数 (0 なら分類の層を外す。空ならモデルの"
                     "既定)"
                 )
             ),
@@ -734,8 +736,8 @@ def load_timm_models() -> None:
             ParamSpec(
                 "out_indices", "any", None,
                 description=(
-                    "features_only の場合に返す段の番号のリスト (例: [1, 2, 3]."
-                    " 空なら全て)"
+                    "features_only の場合に返す段の番号のリスト (例: [1, 2, 3]。"
+                    "空なら全て)"
                 )
             ),
             ParamSpec(

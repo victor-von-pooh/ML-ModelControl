@@ -74,7 +74,7 @@ def make_context(
     dirs += [Path(item).expanduser() for item in (extra_dirs or [])]
     text = os.environ.get(MAX_BYTES_ENV, "")
     if text and not text.isdigit():
-        raise ValueError(f"{MAX_BYTES_ENV} はバイト数の整数にしてください")
+        raise ValueError(f"{MAX_BYTES_ENV} はバイト数の整数にしてください。")
     max_bytes = int(text) if text else DEFAULT_MAX_BYTES
     context = LoadContext(base_dir, fetch, dirs, max_bytes)
 
@@ -244,13 +244,13 @@ def pick_state(loaded: Any, state_key: Any) -> dict:
             keys = list(value)[:SHOWN_KEYS] if isinstance(value, dict) else []
             raise ValueError(
                 f"読んだ中身に state_key の {part} がありません "
-                f"(あるキー: {', '.join(map(str, keys))})"
+                f"(あるキー: {'、'.join(map(str, keys))})。"
             )
         value = value[part]
     if not isinstance(value, dict):
         raise ValueError(
-            "読んだ中身が state_dict (キーとテンソルの辞書) ではありません. "
-            "state_dict を包む辞書なら, state_key に取り出すキーを書いてください"
+            "読んだ中身が state_dict (キーとテンソルの辞書) ではありません。"
+            "state_dict を包む辞書なら、state_key に取り出すキーを書いてください。"
         )
 
     # 中に辞書があれば, 黙って除かずにエラー (入れ物のままのため)
@@ -259,9 +259,9 @@ def pick_state(loaded: Any, state_key: Any) -> dict:
     ]
     if nested:
         raise ValueError(
-            f"読んだ中身に辞書 ({', '.join(nested[:SHOWN_KEYS])}) があります."
-            " state_dict を包む辞書なら, state_key に取り出すキーを書いて"
-                "ください"
+            f"読んだ中身に辞書 ({'、'.join(nested[:SHOWN_KEYS])}) があります。"
+            " state_dict を包む辞書なら、state_key に取り出すキーを書いて"
+            "ください。"
         )
     state = {
         str(key): tensor for key, tensor in value.items()
@@ -358,13 +358,13 @@ def check_size(path: Path, written: str, context: LoadContext) -> None:
     """
     # 読む前に stat で大きさを確認 (エラーメッセージに手元の絶対のパスは出さない)
     if not path.is_file():
-        raise ValueError(f"重みのファイル {written} がありません")
+        raise ValueError(f"重みのファイル {written} がありません。")
     size = path.stat().st_size
     if size > context.max_bytes:
         raise ValueError(
             f"重みのファイル {written} の大きさ ({size} バイト) が上限 "
             f"({context.max_bytes} バイト) を超えます (環境変数 "
-            f"{MAX_BYTES_ENV} で変えられます)"
+            f"{MAX_BYTES_ENV} で変えられます)。"
         )
 
 
@@ -404,9 +404,9 @@ def torch_load(path: Path, written: str) -> Any:
     except pickle.UnpicklingError as error:
         raise ValueError(
             f"重みのファイル {written} はテンソル以外の値 (読み込むとコードを"
-            "実行できる値) を含むので読み込みません. 信頼できる配布元の"
-            "ものなら, 元の環境で state_dict だけを torch.save し直すか, "
-            "safetensors に変換してください"
+            "実行できる値) を含むので読み込みません。信頼できる配布元の"
+            "ものなら、元の環境で state_dict だけを torch.save し直すか、"
+            "safetensors に変換してください。"
         ) from error
 
     return loaded
@@ -447,7 +447,7 @@ def read_file(
         weights_file = from_tensors(pick_state(loaded, state_key))
         return weights_file
     if state_key:
-        raise ValueError(".safetensors には state_key を書けません")
+        raise ValueError(".safetensors には state_key を書けません。")
     module, reason = import_quietly("safetensors")
     if module is None:
         raise ValueError(f".safetensors を読めません: {reason}")
@@ -525,9 +525,9 @@ def allowed_path(written: str, context: LoadContext) -> Path:
                                          *context.allowed_dirs]]
     if not any(path.is_relative_to(root) for root in roots):
         raise ValueError(
-            f"重みのファイル {written} は, 読んでよいディレクトリ (定義の"
-            "ディレクトリと, 環境変数 "
-            f"{DIRS_ENV} に書いたもの) の外にあるので読みません"
+            f"重みのファイル {written} は、読んでよいディレクトリ (定義の"
+            "ディレクトリと、環境変数 "
+            f"{DIRS_ENV} に書いたもの) の外にあるので読みません。"
         )
 
     return path
@@ -631,7 +631,7 @@ def remap_keys(keys: list[str], remap: list[dict]) -> dict[str, str]:
         if new_key in origins:
             raise ValueError(
                 f"付け替えると {origins[new_key]} と {key} が同じキー "
-                f"{new_key} になります"
+                f"{new_key} になります。"
             )
         origins[new_key] = key
 
@@ -708,8 +708,8 @@ def load_node_weights(
     ]
     unused = [key for key in shapes if key not in target]
     warnings_list = [
-        f"共有するパラメータ {key} はファイルから読まず, 共有元のノードの"
-        "値を使います (使わなかった重みとして数えます)"
+        f"共有するパラメータ {key} はファイルから読まず、共有元のノードの"
+        "値を使います (使わなかった重みとして数えます)。"
         for key in shapes if key in shared
     ]
     strict = bool(weights.get("strict", True))
@@ -726,16 +726,16 @@ def load_node_weights(
     if not matched:
         raise ValueError(
             f"{source} から読める重みがありません (ファイルのキーの例: "
-            f"{', '.join(list(shapes)[:3])}. ノードのキーの例: "
-            f"{', '.join(list(target)[:3])}). remap でキーを付け替えて"
-            "ください"
+            f"{'、'.join(list(shapes)[:3])}。ノードのキーの例: "
+            f"{'、'.join(list(target)[:3])})。remap でキーを付け替えて"
+            "ください。"
         )
     if strict and (mismatched or new):
         raise ValueError(
-            f"{source} の重みが合いません (形の違う重み {len(mismatched)}, "
-            f"ファイルに無い重み {len(new)}. 例: "
-            f"{', '.join([item[0] for item in mismatched[:2]] + new[:2])}). "
-            "読めるものだけを読む場合は strict: false にしてください"
+            f"{source} の重みが合いません (形の違う重み {len(mismatched)}、"
+            f"ファイルに無い重み {len(new)}。例: "
+            f"{'、'.join([item[0] for item in mismatched[:2]] + new[:2])})。"
+            "読めるものだけを読む場合は strict: false にしてください。"
         )
 
     # 読めるキーのテンソルだけを読み込み
@@ -779,8 +779,8 @@ def zero_parameters(module: nn.Module, names: Any) -> None:
         missing = [name for name in names if name not in parameters]
         if missing:
             raise ValueError(
-                f"zero_init のパラメータ {', '.join(missing)} はありません "
-                f"(パラメータ: {', '.join(list(parameters)[:10])})"
+                f"zero_init のパラメータ {'、'.join(missing)} はありません "
+                f"(パラメータ: {'、'.join(list(parameters)[:10])})。"
             )
         targets = [parameters[name] for name in names]
     with torch.no_grad():
@@ -820,18 +820,18 @@ def tie_parameter(
     if name not in own:
         raise ValueError(
             f"共有するパラメータ {name} はありません (パラメータ: "
-            f"{', '.join(list(own)[:10])})"
+            f"{'、'.join(list(own)[:10])})。"
         )
     if source_name not in other:
         raise ValueError(
             f"共有元のパラメータ {source_name} はありません (パラメータ: "
-            f"{', '.join(list(other)[:10])})"
+            f"{'、'.join(list(other)[:10])})。"
         )
     if own[name].shape != other[source_name].shape:
         raise ValueError(
-            f"共有するパラメータ {name} の形 {list(own[name].shape)} と, "
+            f"共有するパラメータ {name} の形 {list(own[name].shape)} と、"
             f"共有元の {source_name} の形 "
-            f"{list(other[source_name].shape)} が違います"
+            f"{list(other[source_name].shape)} が違います。"
         )
 
     # 持ち主の部品の属性を, 元のパラメータに置換

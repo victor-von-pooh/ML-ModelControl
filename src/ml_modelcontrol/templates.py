@@ -144,15 +144,15 @@ def adapt_example(name: str, values: dict[str, Any]) -> dict:
     unknown = sorted(set(values) - set(places))
     if unknown:
         raise ValueError(
-            f"{name} では書き換えられない引数です: {', '.join(unknown)} "
-            f"(書き換えられるのは {', '.join(places)})"
+            f"{name} では書き換えられない引数です: {'、'.join(unknown)} "
+            f"(書き換えられるのは {'、'.join(places)})。"
         )
     checked = {}
     for arg, value in values.items():
         if isinstance(value, bool) or not isinstance(value, Integral) or (
             value < 1
         ):
-            raise ValueError(f"{arg} は 1 以上の整数にしてください")
+            raise ValueError(f"{arg} は 1 以上の整数にしてください。")
         checked[arg] = int(value)
 
     # コピーの定義の, 引数ごとの全ての場所の書き換え
@@ -187,7 +187,7 @@ def template_places(name: str) -> dict[str, list[tuple[str, str, Any, int]]]:
     if name not in TEMPLATE_ARGS:
         raise KeyError(
             f"{name} は書き換えられる雛形ではありません (雛形: "
-            f"{', '.join(TEMPLATE_ARGS)})"
+            f"{'、'.join(TEMPLATE_ARGS)})。"
         )
     places = TEMPLATE_ARGS[name]
 

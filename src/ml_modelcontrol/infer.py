@@ -205,7 +205,7 @@ def incoming_text(model: Any, name: str, values: dict[str, Any]) -> str:
                 )
             else:
                 parts.append(f"{port} {info.get('kind')}")
-    text = f" (入力された値: {', '.join(parts)})" if parts else ""
+    text = f" (入力された値: {'、'.join(parts)})" if parts else ""
 
     return text
 
@@ -268,13 +268,13 @@ def shape_hint(
     hints = []
     if unit in INDEX_UNITS and not dtype.startswith("int"):
         hints.append(
-            f"{unit} には整数の番号 (int64) を入力してください (入力は {dtype})"
+            f"{unit} には整数の番号 (int64) を入力してください (入力は {dtype})。"
         )
     elif dtype.startswith("int") and any(
         key in params for key in SHAPE_PARAMS
     ):
         hints.append(
-            f"入力が {dtype} です. 小数 (float32) の値を入力してください"
+            f"入力が {dtype} です。小数 (float32) の値を入力してください。"
         )
 
     # 次元と引数の食い違い
@@ -286,15 +286,15 @@ def shape_hint(
             continue
         if len(shape) <= max(axis, -axis - 1):
             hints.append(
-                f"入力は {len(shape)} 次元なので, {key} と照合する{label}が"
-                "ありません"
+                f"入力は {len(shape)} 次元なので、{key} と照合する{label}が"
+                "ありません。"
             )
         elif shape[axis] != value:
             hints.append(
                 f"入力の{label} {shape[axis]} と {key} {value} が一致しません "
-                f"({key} を {shape[axis]} にするか, 前のノードを直してください)"
+                f"({key} を {shape[axis]} にするか、前のノードを直してください)。"
             )
-    hint = f" → {'. '.join(hints)}" if hints else ""
+    hint = f" → {''.join(hints)}" if hints else ""
 
     return hint
 
@@ -398,7 +398,7 @@ def infer(
             result["issues"].append(vars(Issue(
                 "warning", "input_too_large",
                 f"入力 {name} の例の要素数 ({count}) が上限 "
-                f"({max_input_elements}) を超えるので, 形を推定しません",
+                f"({max_input_elements}) を超えるので、形を推定しません。",
                 location=f"inputs.{name}.shape"
             )))
             return result
@@ -422,8 +422,8 @@ def infer(
     if estimate is None or set(counted) - set(bad):
         result["issues"].append(vars(Issue(
             "warning", "no_estimate",
-            "パラメータ数を前もって数えられない部品があるので, 上限を確認"
-            "せずに計算します"
+            "パラメータ数を前もって数えられない部品があるので、上限を確認"
+            "せずに計算します。"
         )))
 
     # cpu で組み立て, 入力の例をノードごとに計算
@@ -445,7 +445,7 @@ def infer(
     for name, cause in skipped.items():
         result["nodes"][name] = {
             "status": "skipped", "outputs": {}, "params": 0, "trainable": 0,
-            "error": f"前のノード {cause} にエラーがあるので計算できません"
+            "error": f"前のノード {cause} にエラーがあるので計算できません。"
         }
     for name, ref in spec["outputs"].items():
         target = str(ref).partition(":")[0]
@@ -610,7 +610,7 @@ def run_nodes(
             if upstream:
                 entry["status"] = "skipped"
                 entry["error"] = (
-                    f"前のノード {upstream[0]} の計算に失敗したので計算できません"
+                    f"前のノード {upstream[0]} の計算に失敗したので計算できません。"
                 )
                 failed[name] = entry["error"]
                 continue

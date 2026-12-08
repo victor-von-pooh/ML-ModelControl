@@ -963,7 +963,7 @@ def test_attribution_unknown() -> None:
     # 複数はライセンスごと
     text = hf_info("org/mixed")["attribution"]
     assert text.startswith("apache-2.0: ")
-    assert " / cc-by-nc-4.0: " in text
+    assert "。 cc-by-nc-4.0: " in text
 
     # 読めなかったもの (保存場所はあるので表記の例は残る)
     info = hf_info("org/missing")

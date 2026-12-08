@@ -61,7 +61,7 @@ WEIGHT_OVERRIDE_PARAMS = (
 # 手元のパスと, 保存場所の名前の形でない名前の説明 (サーバーにディレクトリが
 # あるかを文で分からせないように 1 つにまとめる)
 LOCAL_SOURCE = (
-    "読めなかった (手元のパスか, Hugging Face のリポジトリの名前の形でない. "
+    "読めなかった (手元のパスか、Hugging Face のリポジトリの名前の形でない。"
     "配布元の情報が無い)"
 )
 
@@ -69,46 +69,46 @@ LOCAL_SOURCE = (
 # 配布元の条件を原文で確かめる)
 ATTRIBUTION_TABLE = (
     ("apache-2.0", (
-        "ライセンスの文と著作権の表示を添え, NOTICE のファイルがあれば"
-        "その中身も添える. 変更したファイルには変更した旨を書く"
+        "ライセンスの文と著作権の表示を添え、NOTICE のファイルがあれば"
+        "その中身も添える。変更したファイルには変更した旨を書く。"
     )),
     ("cc-by-nc-nd", (
-        "作者の名前, 作品の名前, ライセンスへのリンクを表示する. 変えた"
-        "ものは配らず, 商用には使わない"
+        "作者の名前、作品の名前、ライセンスへのリンクを表示する。変えた"
+        "ものは配らず、商用には使わない。"
     )),
     ("cc-by-nc-sa", (
-        "作者の名前, 作品の名前, ライセンスへのリンク, 変えた場合はその"
-        "ことを表示し, 変えたものは同じライセンスで配る. 商用には使わない"
+        "作者の名前、作品の名前、ライセンスへのリンク、変えた場合はその"
+        "ことを表示し、変えたものは同じライセンスで配る。商用には使わない。"
     )),
     ("cc-by-nc", (
-        "作者の名前, 作品の名前, ライセンスへのリンク, 変えた場合はその"
-        "ことを表示する. 商用には使わない"
+        "作者の名前、作品の名前、ライセンスへのリンク、変えた場合はその"
+        "ことを表示する。商用には使わない。"
     )),
     ("cc-by-sa", (
-        "作者の名前, 作品の名前, ライセンスへのリンク, 変えた場合はその"
-        "ことを表示し, 変えたものは同じライセンスで配る"
+        "作者の名前、作品の名前、ライセンスへのリンク、変えた場合はその"
+        "ことを表示し、変えたものは同じライセンスで配る。"
     )),
     ("cc-by-nd", (
-        "作者の名前, 作品の名前, ライセンスへのリンクを表示する. 変えた"
-        "ものは配らない"
+        "作者の名前、作品の名前、ライセンスへのリンクを表示する。変えた"
+        "ものは配らない。"
     )),
     ("cc-by", (
-        "作者の名前, 作品の名前, ライセンスへのリンク, 変えた場合はその"
-        "ことを表示する"
+        "作者の名前、作品の名前、ライセンスへのリンク、変えた場合はその"
+        "ことを表示する。"
     )),
-    ("cc0", "表示の義務は無い (出どころを書くことを勧める)"),
-    ("unlicense", "表示の義務は無い (出どころを書くことを勧める)"),
-    ("mit", "ライセンスの文と著作権の表示を添える"),
-    ("bsd", "ライセンスの文と著作権の表示を添える"),
-    ("isc", "ライセンスの文と著作権の表示を添える"),
+    ("cc0", "表示の義務は無い (出どころを書くことを勧める)。"),
+    ("unlicense", "表示の義務は無い (出どころを書くことを勧める)。"),
+    ("mit", "ライセンスの文と著作権の表示を添える。"),
+    ("bsd", "ライセンスの文と著作権の表示を添える。"),
+    ("isc", "ライセンスの文と著作権の表示を添える。"),
     ("zlib", (
-        "配布するものにライセンスの文を残し, 変更したものを元のものと"
-        "偽らない"
+        "配布するものにライセンスの文を残し、変更したものを元のものと"
+        "偽らない。"
     ))
 )
 
 # 表に無いライセンスと, 配布元の説明で確かめられなかった重みの表示の義務
-ATTRIBUTION_UNKNOWN = "配布元の条件を原文で確認し, 求められる表示をする"
+ATTRIBUTION_UNKNOWN = "配布元の条件を原文で確認し、求められる表示をする。"
 
 # 重みの大きさを読むファイル (ライブラリが読む順. 分けたファイルは全ての
 # 合計)
@@ -163,18 +163,18 @@ class HubError(Exception):
 GATED_TEXT = {
     "no_token": (
         "環境変数 HF_TOKEN (無ければ HUGGING_FACE_HUB_TOKEN) にトークンが"
-        "設定されていない. 配布元のページで利用を申請し, 承認されたアカウントの "
-        "トークンを HF_TOKEN に設定してから, 再起動して読み込み直す"
+        "設定されていない。配布元のページで利用を申請し、承認されたアカウントの "
+        "トークンを HF_TOKEN に設定してから、再起動して読み込み直す。"
     ),
     "invalid_token": (
         "環境変数 HF_TOKEN (無ければ HUGGING_FACE_HUB_TOKEN) のトークンが"
-        "無効. Hugging Face の設定のページでトークンを作り直して設定し, "
-        "再起動して読み込み直す"
+        "無効です。Hugging Face の設定のページでトークンを作り直して設定し、"
+        "再起動して読み込み直す。"
     ),
     "not_granted": (
         "環境変数 HF_TOKEN (無ければ HUGGING_FACE_HUB_TOKEN) のトークンの"
-        "アカウントは, まだ利用を承認されていない (未申請か審査中). "
-        "配布元のページで申請し, 承認されてから読み込み直す"
+        "アカウントは、まだ利用を承認されていない (未申請か審査中)。"
+        "配布元のページで申請し、承認されてから読み込み直す。"
     )
 }
 
@@ -190,7 +190,7 @@ class GatedWeightsError(ValueError):
         self.hub_id = hub_id
         self.url = f"{hub_endpoint()}/{hub_id}" if hub_id else None
         where = (
-            f" (リポジトリ {hub_id}, 配布元のページ {self.url})" if hub_id else ""
+            f" (リポジトリ {hub_id}、配布元のページ {self.url})" if hub_id else ""
         )
 
         # 親クラスのコンストラクタを呼び出す
@@ -434,7 +434,7 @@ def fetch_hub_metadata(hub_id: str, revision: str) -> dict:
     except urllib.error.HTTPError as error:
         if error.code in (401, 403, 404):
             raise HubError(
-                "Hugging Face にモデルが無いか, 非公開 (トークンが必要な場合は"
+                "Hugging Face にモデルが無いか、非公開 (トークンが必要な場合は"
                 "環境変数 HF_TOKEN に設定)"
             ) from error
         raise HubError(
@@ -809,7 +809,7 @@ def timm_info(
     if pretrained_cfg and not isinstance(pretrained_cfg, str):
         info = make_info("timm", model_name)
         info["source"] = (
-            "読めなかった (pretrained_cfg を辞書で書いていて, 読む重みの"
+            "読めなかった (pretrained_cfg を辞書で書いていて、読む重みの"
             "出どころを確認できない)"
         )
         return info
@@ -829,7 +829,7 @@ def timm_info(
     info = make_info("timm", model_name, hub_id, revision)
     if config is None:
         info["source"] = (
-            "読めなかった (timm が無いか, timm の知らないモデルの名前)"
+            "読めなかった (timm が無いか、timm の知らないモデルの名前)"
         )
         return info
     if hub_id and fill_from_hub(info, fetch):
@@ -839,7 +839,7 @@ def timm_info(
         info["license"] = license_id
         info["source"] = (
             "timm のモデルの設定から読んだ (配布元の説明では確認していない)"
-            + (f". {info['source']}" if info["source"] else "")
+            + (f"。{info['source']}" if info["source"] else "")
         )
     elif not info["source"]:
         info["source"] = "読めなかった (timm のモデルの設定に情報が無い)"
@@ -890,7 +890,7 @@ def smp_info(params: dict, fetch: bool) -> dict:
         fill_from_hub(info, fetch)
     else:
         info["source"] = (
-            "読めなかった (segmentation_models_pytorch が無いか, エンコーダーと"
+            "読めなかった (segmentation_models_pytorch が無いか、エンコーダーと"
             "重みの組み合わせにリポジトリの情報が無い)"
         )
 
@@ -952,7 +952,7 @@ def library_info(spec: UnitSpec, params: dict) -> dict:
     info = make_info(spec.source, " ".join(names) or spec.name)
     info["source"] = (
         f"読めなかった ({spec.source} の重みには機械で読めるライセンスの"
-        "情報が無い. 配布元のページで確認する)"
+        "情報が無い。配布元のページで確認する)"
     )
 
     return info
@@ -983,8 +983,8 @@ def check_overrides(info: dict, params: dict) -> dict:
     if names:
         info["confirmed"] = False
         info["source"] = (
-            f"{info['source']}. ただし {', '.join(names)} で読む重みを変えて"
-            "いるので, 配布元の情報と合うか分からない"
+            f"{info['source']}。ただし {'、'.join(names)} で読む重みを変えて"
+            "いるので、配布元の情報と合うか分からない"
         )
 
     return info
@@ -1021,7 +1021,7 @@ def attribution_text(info: dict) -> str:
         parts.append(duty if len(info["licenses"]) == 1 else (
             f"{license_id}: {duty}"
         ))
-    text = " / ".join(dict.fromkeys(parts))
+    text = " ".join(dict.fromkeys(parts))
 
     return text
 
@@ -1087,21 +1087,21 @@ def finish_info(info: dict) -> dict:
     message = f"ライセンス: {license_text} ({STATUS_TEXT[status]})"
     if info["gated"] and status == "noncommercial":
         message += (
-            ". 申請制の重みで, 研究や評価だけに使い, 商用の製品には使わない"
+            "。申請制の重みで、研究や評価だけに使い、商用の製品には使わない"
         )
     elif info["gated"]:
-        message += ". 申請制の重み (配布元のページで条件を確認する)"
+        message += "。申請制の重み (配布元のページで条件を確認する)"
     elif status == "noncommercial":
-        message += ". 研究や評価だけに使い, 商用の製品には使わない"
+        message += "。研究や評価だけに使い、商用の製品には使わない"
     elif not info["confirmed"]:
         message += (
-            ". 配布元の説明で確認できなかったので, 配布元のページで確認する"
+            "。配布元の説明で確認できなかったので、配布元のページで確認する"
         )
     elif status == "unknown" and info["license"]:
-        message += ". 独自の条件か制限つきなので, 配布元の条件を原文で確認する"
+        message += "。独自の条件か制限つきなので、配布元の条件を原文で確認する"
     elif status == "unknown":
-        message += ". 配布元のページで条件を確認する"
-    info["message"] = message
+        message += "。配布元のページで条件を確認する"
+    info["message"] = message + "。"
 
     # 表示の義務と出どころの表記の例
     info["attribution"] = attribution_text(info)
@@ -1138,7 +1138,7 @@ def pretrained_info(
     """
     # 重みを読まない部品と引数の値では情報なし
     if params is not None and not isinstance(params, dict):
-        raise TypeError("params は引数の名前と値の辞書にしてください")
+        raise TypeError("params は引数の名前と値の辞書にしてください。")
     spec = get_unit(unit)
     values = {param.name: param.default for param in spec.params}
     values.update(params or {})

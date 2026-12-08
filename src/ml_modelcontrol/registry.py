@@ -102,10 +102,10 @@ REGISTRY: dict[str, UnitSpec] = {}
 
 # 登録されていない部品の名前に付ける, 自作の部品の足し方の案内
 UNREGISTERED_HINT = (
-    "自作の部品なら登録してください. 部品を宣言したモジュールの名前を"
-    "アプリの起動時の設定に書いて再起動するか, Python のコードで "
+    "自作の部品なら登録してください。部品を宣言したモジュールの名前を"
+    "アプリの起動時の設定に書いて再起動するか、Python のコードで "
     "register_units_from([\"モジュールの名前\"]) を呼びます (定義に書いた"
-    "名前からモジュールを読み込むことはありません)"
+    "名前からモジュールを読み込むことはありません)。"
 )
 
 
@@ -126,7 +126,8 @@ def unregistered_message(name: str, hint: str = "") -> str:
         登録されていないことと, 自作の部品の足し方の案内
     """
     message = (
-        f"この部品 ({name!r}) は登録されていません{hint}. {UNREGISTERED_HINT}"
+        f"この部品 ({name!r}) は登録されていません{hint}。"
+        f"{UNREGISTERED_HINT}"
     )
 
     return message
@@ -143,7 +144,7 @@ PARAM_DESCRIPTIONS = {
     "in2_features": "2 つ目の入力の特徴量の数",
     "kernel_size": "カーネルの大きさ (整数か次元ごとのリスト)",
     "stride": "カーネルを動かす幅 (整数か次元ごとのリスト)",
-    "padding": "端に足す幅 (整数か次元ごとのリスト, 畳み込みは same も可)",
+    "padding": "端に足す幅 (整数か次元ごとのリスト、畳み込みは same も可)",
     "output_padding": "出力の片側に足す幅 (転置畳み込みの大きさの調整)",
     "dilation": "カーネルの要素の間隔",
     "groups": "チャンネルを分けるグループの数 (入力と出力のチャンネル数を割り"
@@ -219,12 +220,12 @@ PARAM_DESCRIPTIONS = {
     "beta_softplus": "係数 beta",
     "align_corners": "角の画素をそろえて補間するか",
     "recompute_scale_factor": "倍率から大きさを計算し直すか",
-    "act_layer": "活性化関数の層 (名前で選ぶ. ReLU, GELU など)",
+    "act_layer": "活性化関数の層 (名前で選ぶ。ReLU、GELU など)",
     "act_kwargs": "活性化関数の層に渡す引数",
     "apply_act": "活性化関数を通すか",
-    "norm_layer": "正規化の層 (名前で選ぶ. BatchNorm2d, LayerNorm など)",
-    "gate_layer": "ゲートの活性化関数 (名前で選ぶ. sigmoid など)",
-    "spatial_dims": "空間の次元の数 (1 は系列, 2 は画像, 3 は立体)",
+    "norm_layer": "正規化の層 (名前で選ぶ。BatchNorm2d、LayerNorm など)",
+    "gate_layer": "ゲートの活性化関数 (名前で選ぶ。sigmoid など)",
+    "spatial_dims": "空間の次元の数 (1 は系列、2 は画像、3 は立体)",
     "pretrained": "学習済みの重みを読むか (形の推定では読まない)",
     "progress": "重みのダウンロードの進捗を表示するか",
     "hidden_features": "中間の特徴量の数",
@@ -237,9 +238,9 @@ PARAM_DESCRIPTIONS = {
     "dim_out": "出力の次元の大きさ",
     "growth_rate": "層ごとに増やすチャンネル数 (DenseNet)",
     "dropout_prob": "ドロップアウトの割合",
-    "encoder_layer": "重ねるエンコーダーの 1 層 (部品と引数. num_layers の数"
+    "encoder_layer": "重ねるエンコーダーの 1 層 (部品と引数。num_layers の数"
                      "だけコピーする)",
-    "decoder_layer": "重ねるデコーダーの 1 層 (部品と引数. num_layers の数"
+    "decoder_layer": "重ねるデコーダーの 1 層 (部品と引数。num_layers の数"
                      "だけコピーする)"
 }
 

@@ -1177,8 +1177,8 @@ def test_unused_input_message_and_combination():
         if issue["code"] == "unused_input"
     }
     assert messages == {
-        "inputs.x": "入力 x からつないだノードが, 出力に届きません",
-        "inputs.z": "入力 z は使われていません"
+        "inputs.x": "入力 x からつないだノードが、出力に届きません。",
+        "inputs.z": "入力 z は使われていません。"
     }
 
     # 学習済みの重みのクラスの数と違う num_classes はエラー

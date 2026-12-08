@@ -404,7 +404,7 @@ class Positions(nn.Module):
         # よいように連続したメモリ)
         if input.dim() < 2:
             raise ValueError(
-                "2 次元以上 (バッチ, 長さ, ...) の入力を入れてください"
+                "2 次元以上 (バッチ, 長さ, ...) の入力を入れてください。"
             )
         length = input.shape[1]
         line = torch.arange(
@@ -537,12 +537,12 @@ class Chunk(nn.Module):
         # 分ける数と番号の確認
         if self.chunks < 1:
             raise ValueError(
-                f"分ける数 chunks は 1 以上にしてください ({self.chunks})"
+                f"分ける数 chunks は 1 以上にしてください ({self.chunks})。"
             )
         if not -self.chunks <= self.index < self.chunks:
             raise ValueError(
                 f"番号 index {self.index} は -{self.chunks} 以上 "
-                f"{self.chunks - 1} 以下にしてください"
+                f"{self.chunks - 1} 以下にしてください。"
             )
 
         # 割り切れる場合だけ, 等分した index 番目の取り出し
@@ -550,7 +550,7 @@ class Chunk(nn.Module):
         if size % self.chunks != 0:
             raise ValueError(
                 f"次元 {self.dim} の大きさ {size} は chunks {self.chunks} "
-                "で割り切れません"
+                "で割り切れません。"
             )
         width = size // self.chunks
         start = (self.index % self.chunks) * width

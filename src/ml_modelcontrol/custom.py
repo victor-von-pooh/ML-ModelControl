@@ -5,6 +5,7 @@ from types import ModuleType
 from typing import Any
 
 from ml_modelcontrol.registry import REGISTRY, UnitSpec
+from ml_modelcontrol.sentence import end_sentence
 from ml_modelcontrol.units import register_unit
 
 # モジュールの名前 (識別子を . でつないだもの. ファイルのパスは不可)
@@ -54,7 +55,7 @@ def register_units_from(module_names: list[str]) -> dict[str, list[str]]:
     if not isinstance(module_names, (list, tuple)):
         raise TypeError(
             "module_names はモジュールの名前のリストにしてください "
-            f"(今は {type(module_names).__name__})"
+            f"(今は {type(module_names).__name__})。"
         )
 
     # モジュールごとに読み込んで登録 (読み込み済みは前の結果)
@@ -118,9 +119,9 @@ def register_module(module_name: str, module: ModuleType) -> list[str]:
     hook = getattr(module, "register_units", None)
     if units is None and hook is None:
         raise ValueError(
-            f"モジュール {module_name} は部品を宣言していません. UNITS "
-            "(クラスか, register_unit の引数の辞書のリスト) か, "
-            "関数 register_units(register) を書いてください"
+            f"モジュール {module_name} は部品を宣言していません。UNITS "
+            "(クラスか、register_unit の引数の辞書のリスト) か、"
+            "関数 register_units(register) を書いてください。"
         )
     names = []
     if units is not None:
@@ -175,8 +176,8 @@ def import_listed_module(module_name: str) -> ModuleType:
         module_name
     ):
         raise ValueError(
-            f"モジュールの名前 {module_name!r} は, 識別子を . でつないだ名前に"
-            "してください (例: my_lab.units. ファイルのパスは書けません)"
+            f"モジュールの名前 {module_name!r} は、識別子を . でつないだ名前に"
+            "してください (例: my_lab.units)。ファイルのパスは書けません。"
         )
 
     # 読み込みのエラーは, モジュールの名前と元のエラーを添えて返却
@@ -185,8 +186,9 @@ def import_listed_module(module_name: str) -> ModuleType:
     except Exception as error:
         raise ValueError(
             f"自作の部品のモジュール {module_name} を読み込めません: "
-            f"{type(error).__name__}: {error}. Python が import で探す場所 "
-            "(インストールしたパッケージか PYTHONPATH) にあるか確認してください"
+            f"{end_sentence(f'{type(error).__name__}: {error}')}"
+            "Python が import で探す場所 "
+            "(インストールしたパッケージか PYTHONPATH) にあるか確認してください。"
         ) from error
 
     return module
@@ -212,7 +214,7 @@ def register_declared(module_name: str, units: Any) -> list[str]:
     if not isinstance(units, (list, tuple)):
         raise ValueError(
             f"モジュール {module_name} の UNITS はリストにしてください "
-            f"(今は {type(units).__name__})"
+            f"(今は {type(units).__name__})。"
         )
 
     # 要素ごとに, クラスはそのまま, 辞書は引数として登録
@@ -224,16 +226,16 @@ def register_declared(module_name: str, units: Any) -> list[str]:
             arguments = dict(item)
         else:
             raise ValueError(
-                f"モジュール {module_name} の UNITS[{index}] は, nn.Module の"
+                f"モジュール {module_name} の UNITS[{index}] は、nn.Module の"
                 "クラスか register_unit の引数の辞書にしてください "
-                f"(今は {type(item).__name__})"
+                f"(今は {type(item).__name__})。"
             )
         unknown = sorted(set(arguments) - UNIT_KEYS - FIXED_KEYS)
         if "cls" not in arguments or unknown:
             raise ValueError(
-                f"モジュール {module_name} の UNITS[{index}] の辞書は, cls と "
-                f"register_unit の引数 ({', '.join(sorted(UNIT_KEYS))}) "
-                f"だけにしてください (不明な項目: {unknown})"
+                f"モジュール {module_name} の UNITS[{index}] の辞書は、cls と "
+                f"register_unit の引数 ({'、'.join(sorted(UNIT_KEYS))}) "
+                f"だけにしてください (不明な項目: {unknown})。"
             )
         cls = arguments.pop("cls")
         spec = register_listed(module_name, cls, **arguments)
@@ -261,7 +263,7 @@ def call_register_hook(module_name: str, hook: Any) -> list[str]:
     # 呼べない値の拒否
     if not callable(hook):
         raise ValueError(
-            f"モジュール {module_name} の register_units は関数にしてください"
+            f"モジュール {module_name} の register_units は関数にしてください。"
         )
 
     # 渡す関数は, 登録した名前を記録しながら register_unit を呼ぶもの
@@ -275,7 +277,7 @@ def call_register_hook(module_name: str, hook: Any) -> list[str]:
     except Exception as error:
         raise ValueError(
             f"モジュール {module_name} の register_units(register) が失敗"
-            f"しました: {type(error).__name__}: {error}"
+            f"しました: {end_sentence(f'{type(error).__name__}: {error}')}"
         ) from error
     names = list(recorder.names)
 
@@ -345,8 +347,8 @@ def register_listed(
     fixed = sorted(FIXED_KEYS & set(arguments))
     if fixed:
         raise RegisterError(
-            f"モジュール {module_name} の部品に {', '.join(fixed)} は指定"
-            "できません (モジュールの名前は自動で付き, 他の部品は上書きしません)"
+            f"モジュール {module_name} の部品に {'、'.join(fixed)} は指定"
+            "できません (モジュールの名前は自動で付き、他の部品は上書きしません)。"
         )
 
     # 登録のエラーはモジュールの名前を添えて返却
@@ -354,7 +356,8 @@ def register_listed(
         spec = register_unit(cls, module=module_name, **arguments)
     except (TypeError, ValueError) as error:
         raise RegisterError(
-            f"モジュール {module_name} の部品を登録できません: {error}"
+            f"モジュール {module_name} の部品を登録できません: "
+            f"{end_sentence(str(error))}"
         ) from error
 
     return spec

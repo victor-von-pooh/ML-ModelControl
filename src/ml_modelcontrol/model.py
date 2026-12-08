@@ -6,6 +6,7 @@ from torch import nn
 
 from ml_modelcontrol.pretrained import gated_error
 from ml_modelcontrol.registry import get_unit
+from ml_modelcontrol.sentence import end_sentence
 from ml_modelcontrol.spec import load_spec, parse_ref
 from ml_modelcontrol.state import (
     LOAD_CONTEXT, load_node_weights, make_context, share_targets,
@@ -43,7 +44,7 @@ class NodeBuildError(ValueError):
 
         # 親クラスのコンストラクタを呼び出す
         super(NodeBuildError, self).__init__(
-            f"ノード {node} の部品を作れません: {detail}"
+            f"ノード {node} の部品を作れません: {end_sentence(detail)}"
         )
 
         # 作れなかったノードの名前, 元のエラー, 申請制の重みのエラーを保存
@@ -73,7 +74,7 @@ def to_arg(value: Any, depth: int = 0) -> Any:
     # 確認済みの定義で辞書の値は, 部品の引数だけ
     if depth > MAX_UNIT_DEPTH:
         raise ValueError(
-            f"引数の部品の入れ子が深すぎます ({MAX_UNIT_DEPTH} 段まで)"
+            f"引数の部品の入れ子が深すぎます ({MAX_UNIT_DEPTH} 段まで)。"
         )
     if isinstance(value, list):
         arg = tuple(to_arg(item, depth) for item in value)
@@ -124,7 +125,7 @@ def follow_path(value: Any, path: list, lenient: bool = False) -> Any:
             elif lenient:
                 item = None
             else:
-                raise KeyError(f"戻り値の辞書にキー {step!r} がありません")
+                raise KeyError(f"戻り値の辞書にキー {step!r} がありません。")
         else:
             item = getattr(item, step)
 
@@ -284,7 +285,7 @@ class GraphModel(nn.Module):
             if share not in self.nodes:
                 raise ValueError(
                     f"共有元のノード {share} は作られていません (その"
-                    "ノードのエラーを先に直してください)"
+                    "ノードのエラーを先に直してください)。"
                 )
             self.nodes[name] = self.nodes[share]
             return
@@ -292,7 +293,7 @@ class GraphModel(nn.Module):
             if source not in self.nodes:
                 raise ValueError(
                     f"共有元のノード {source} は作られていません (その"
-                    "ノードのエラーを先に直してください)"
+                    "ノードのエラーを先に直してください)。"
                 )
             tie_parameter(
                 self.nodes[name], own, self.nodes[source], source_name
@@ -341,19 +342,19 @@ class GraphModel(nn.Module):
         # 位置で渡した値の対応付けと, 名前で渡した値の追加
         if len(args) > len(self.input_names):
             raise TypeError(
-                f"入力は {len(self.input_names)} 個ですが, {len(args)} 個の値が"
-                "渡されました"
+                f"入力は {len(self.input_names)} 個ですが、{len(args)} 個の値が"
+                "渡されました。"
             )
         values = dict(zip(self.input_names, args))
         for key, value in kwargs.items():
             if key not in self.input_names:
-                raise TypeError(f"入力 {key} はありません")
+                raise TypeError(f"入力 {key} はありません。")
             if key in values:
-                raise TypeError(f"入力 {key} が 2 回渡されました")
+                raise TypeError(f"入力 {key} が 2 回渡されました。")
             values[key] = value
         missing = [name for name in self.input_names if name not in values]
         if missing:
-            raise TypeError(f"入力 {missing} が渡されていません")
+            raise TypeError(f"入力 {missing} が渡されていません。")
 
         return values
 
@@ -394,7 +395,7 @@ class GraphModel(nn.Module):
             except (KeyError, IndexError, AttributeError) as error:
                 raise ValueError(
                     f"ノード {name} ({self.unit_names.get(name, '?')}) のポート "
-                    f"{port_name} を取り出せません: {error}"
+                    f"{port_name} を取り出せません: {end_sentence(str(error))}"
                 ) from error
 
         return value
@@ -505,14 +506,14 @@ class GraphModel(nn.Module):
             return name
         if name not in self.paths:
             raise ValueError(
-                f"入力にもノードにも {ref} はありません"
+                f"入力にもノードにも {ref} はありません。"
             )
         ports = list(self.paths[name])
         port_name = port if port is not None else ports[0]
         if port_name not in ports:
             raise ValueError(
                 f"ノード {name} に出力ポート {port_name} はありません "
-                f"(ポートは {', '.join(ports)})"
+                f"(ポートは {'、'.join(ports)})。"
             )
         key = f"{name}:{port_name}"
 
@@ -568,13 +569,13 @@ class GraphModel(nn.Module):
         if missing:
             lines = [
                 f"出力 {output} の計算に必要な入力 "
-                f"{', '.join(sorted(names))} が渡されていません"
+                f"{'、'.join(sorted(names))} が渡されていません。"
                 for output, names in missing.items()
             ]
             raise ValueError(
-                "\n".join(lines) + "\n(途中のノードの値を渡す場合は, その"
-                "ノードの名前か「ノード:ポート」をキーにし, 不要な出力は "
-                "outputs から除いてください)"
+                "\n".join(lines) + "\n(途中のノードの値を渡す場合は、その"
+                "ノードの名前か「ノード:ポート」をキーにし、不要な出力は "
+                "outputs から除いてください)。"
             )
 
         # 要るノードの計算の順への並べ替え
@@ -619,7 +620,7 @@ class GraphModel(nn.Module):
         if not isinstance(values, dict):
             raise TypeError(
                 "values は名前ごとの値の辞書で渡してください "
-                "(例: {\"z\": z})"
+                "(例: {\"z\": z})。"
             )
         if outputs is None:
             names = list(self.outputs)
@@ -630,8 +631,8 @@ class GraphModel(nn.Module):
         unknown = [name for name in names if name not in self.outputs]
         if unknown:
             raise ValueError(
-                f"出力 {', '.join(map(str, unknown))} はありません (出力は "
-                f"{', '.join(self.outputs)})"
+                f"出力 {'、'.join(map(str, unknown))} はありません (出力は "
+                f"{'、'.join(self.outputs)})。"
             )
         given = {self.port_key(key): value for key, value in values.items()}
 

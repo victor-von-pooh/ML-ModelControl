@@ -133,7 +133,7 @@ def export_python(
     if not analysis.ok:
         raise SpecError([vars(issue) for issue in analysis.issues])
     if not class_name.isidentifier() or keyword.iskeyword(class_name):
-        raise ValueError(f"クラスの名前 {class_name!r} は識別子にしてください")
+        raise ValueError(f"クラスの名前 {class_name!r} は識別子にしてください。")
 
     # 書き出すクラス (部分モデルは中のものから先に, 本体は最後)
     used = used_units(spec, analysis)
@@ -147,8 +147,8 @@ def export_python(
     for name in names:
         if names.count(name) > 1:
             raise ValueError(
-                f"クラスの名前 {name} が部分モデルのクラスの名前と重なります. "
-                "クラスか部分モデルの名前を変えてください"
+                f"クラスの名前 {name} が部分モデルのクラスの名前と重なります。"
+                "クラスか部分モデルの名前を変えてください。"
             )
 
     # 読み込むモジュールと, 名前の重なりの確認
@@ -347,16 +347,16 @@ def copy_own_classes(
             source = inspect.getsource(getattr(module, short))
         except (OSError, TypeError):
             warnings.warn(
-                f"{unit.code_name} のクラスのソースを読めないので, 書き出す"
-                "コードは ml_modelcontrol から import します", stacklevel=3
+                f"{unit.code_name} のクラスのソースを読めないので、書き出す"
+                "コードは ml_modelcontrol から import します。", stacklevel=3
             )
             fallback.append(unit.code_import)
             continue
         if short in class_names or short in bound:
             raise ValueError(
-                f"部品のクラス {short} の名前が, 書き出すクラスか import する"
-                "クラスの名前と重なります. 名前を変えるか, "
-                "standalone=False で書き出してください"
+                f"部品のクラス {short} の名前が、書き出すクラスか import する"
+                "クラスの名前と重なります。名前を変えるか、"
+                "standalone=False で書き出してください。"
             )
         copied.append(source)
         renames[unit.code_name] = short
@@ -369,8 +369,8 @@ def copy_own_classes(
     overlap = used & set(class_names)
     if overlap:
         raise ValueError(
-            f"クラスの名前 {sorted(overlap)} は, コピーした部品のクラスが使う"
-            "名前と重なるので使えません"
+            f"クラスの名前 {sorted(overlap)} は、コピーした部品のクラスが使う"
+            "名前と重なるので使えません。"
         )
 
     # 標準ライブラリ, torch, その他の順の読み込む行
@@ -478,9 +478,9 @@ def state_code(spec: dict, analysis: Any) -> list[str]:
             )
             warnings.warn(
                 f"ノード {name} の外部の重み (weights) は書き出すコードでは"
-                "読み込みません. build_model で組み立てた"
-                "モデルの state_dict を保存し, 書き出したクラスの "
-                "load_state_dict で読み込んでください",
+                "読み込みません。build_model で組み立てた"
+                "モデルの state_dict を保存し、書き出したクラスの "
+                "load_state_dict で読み込んでください。",
                 stacklevel=4
             )
         zero = node.get("zero_init")
@@ -613,33 +613,33 @@ def check_names(
         if "<locals>" in unit.code_import or "__main__" in unit.code_import:
             raise ValueError(
                 f"部品 {unit.name} は関数の中か実行したスクリプトで定義した"
-                "クラスなので, import するコードを書き出せません"
+                "クラスなので、import するコードを書き出せません。"
             )
         if imported.get(code_name, unit.code_import) != unit.code_import and (
             code_name not in ("nn", "ops")
         ):
             raise ValueError(
-                f"同じ名前 {code_name} の別のクラスも import するので書き出せません"
+                f"同じ名前 {code_name} の別のクラスも import するので書き出せません。"
             )
         imported.setdefault(code_name, unit.code_import)
         if code_name in {"self", "result", "_pick"}:
             raise ValueError(
                 f"部品 {unit.name} のクラスの名前 {code_name} は書き出すコード"
-                "で使う名前と重なるので書き出せません"
+                "で使う名前と重なるので書き出せません。"
             )
     reserved = RESERVED_VARS | set(imported)
     for name in [*spec["inputs"], *analysis.order]:
         if name in reserved:
             raise ValueError(
-                f"名前 {name} は書き出すコードで使う名前と重なるので, 変えて"
-                "ください"
+                f"名前 {name} は書き出すコードで使う名前と重なるので、変えて"
+                "ください。"
             )
     for class_name in class_names:
         if class_name in reserved or class_name in spec["inputs"] or (
             class_name in analysis.order
         ):
             raise ValueError(
-                f"クラスの名前 {class_name} は他の名前と重なるので使えません"
+                f"クラスの名前 {class_name} は他の名前と重なるので使えません。"
             )
 
 
@@ -706,7 +706,7 @@ def part_code(
     # 中の部品を先に作り, この部品を作る行を足す (深さは確認で上限の内)
     if depth > MAX_UNIT_DEPTH:
         raise ValueError(
-            f"引数の部品の入れ子が深すぎます ({MAX_UNIT_DEPTH} 段まで)"
+            f"引数の部品の入れ子が深すぎます ({MAX_UNIT_DEPTH} 段まで)。"
         )
     unit = get_unit(str(value["unit"]))
     args = [repr(item) for item in unit.code_args]

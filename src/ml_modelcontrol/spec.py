@@ -7,6 +7,8 @@ from typing import Any, Optional, Union
 
 import yaml
 
+from ml_modelcontrol.sentence import end_sentence
+
 # このライブラリが読める定義のバージョン
 FORMAT_VERSION = 3
 
@@ -46,7 +48,7 @@ SpecLoader.add_implicit_resolver(
 
 # 入れ子が深すぎて読めない定義のエラーメッセージ
 DEEP_MESSAGE = (
-    "定義の入れ子が深すぎます (引数の部品は 10 段まで)"
+    "定義の入れ子が深すぎます (引数の部品は 10 段まで)。"
 )
 
 
@@ -77,8 +79,8 @@ def load_spec(source: Union[str, Path, dict]) -> dict:
             "\n" in source or ": " in source
         ):
             raise ValueError(
-                "ファイルのパスではなく YAML の文字のようです. "
-                "yaml.safe_load で辞書にしてから渡してください"
+                "ファイルのパスではなく YAML の文字のようです。"
+                "yaml.safe_load で辞書にしてから渡してください。"
             )
         path = Path(source)
         text = path.read_text(encoding="utf-8")
@@ -88,11 +90,13 @@ def load_spec(source: Union[str, Path, dict]) -> dict:
             else:
                 spec = yaml.load(text, Loader=SpecLoader)
         except (yaml.YAMLError, json.JSONDecodeError) as error:
-            raise ValueError(f"{path} を読めません: {error}") from error
+            raise ValueError(
+                f"{path} を読めません: {end_sentence(str(error))}"
+            ) from error
         except RecursionError as error:
             raise ValueError(f"{path} を読めません: {DEEP_MESSAGE}") from error
     if not isinstance(spec, dict):
-        raise ValueError("モデルの定義は辞書 (YAML のマップ) にしてください")
+        raise ValueError("モデルの定義は辞書 (YAML のマップ) にしてください。")
     spec = migrate(spec)
 
     return spec
@@ -120,14 +124,14 @@ def migrate(spec: dict) -> dict:
     # バージョンの無い定義はバージョン 1 として扱い (バージョンを書く前の形), 新しいバージョンはエラー
     version = spec.get("format_version", 1)
     if not isinstance(version, int) or isinstance(version, bool):
-        raise ValueError(f"format_version は整数にしてください: {version!r}")
+        raise ValueError(f"format_version は整数にしてください: {version!r}。")
     if version < 1:
-        raise ValueError(f"format_version は 1 以上にしてください: {version}")
+        raise ValueError(f"format_version は 1 以上にしてください: {version}。")
     if version > FORMAT_VERSION:
         raise ValueError(
-            f"format_version {version} の定義は, このライブラリ (format_version "
-            f"{FORMAT_VERSION} まで対応) では読めません. ライブラリを更新"
-            "してください"
+            f"format_version {version} の定義は、このライブラリ (format_version "
+            f"{FORMAT_VERSION} まで対応) では読めません。ライブラリを更新"
+            "してください。"
         )
 
     # バージョン 1 の定義にバージョン 2 の項目, バージョン 2 までの定義にバージョン 3 の項目 (部品の引数)
@@ -135,10 +139,10 @@ def migrate(spec: dict) -> dict:
     for needed, places in ((2, state_places(spec)), (3, unit_places(spec))):
         if version < needed and places:
             raise ValueError(
-                f"format_version {version} の定義に, format_version "
-                f"{needed} で加わった項目 ({', '.join(places[:5])}) が"
-                "あります. format_version: "
-                f"{max(needed, lowest_version(spec))} にしてください"
+                f"format_version {version} の定義に、format_version "
+                f"{needed} で加わった項目 ({'、'.join(places[:5])}) が"
+                "あります。format_version: "
+                f"{max(needed, lowest_version(spec))} にしてください。"
             )
     spec["format_version"] = FORMAT_VERSION
 
@@ -382,8 +386,8 @@ def embed_subgraph(
         keyword.iskeyword(name)
     ):
         raise ValueError(
-            f"部分モデルの名前 {name!r} は, 英字か _ で始まり英数字と _ だけ"
-            "からなる名前 (予約語を除く) にしてください"
+            f"部分モデルの名前 {name!r} は、英字か _ で始まり英数字と _ だけ"
+            "からなる名前 (予約語を除く) にしてください。"
         )
     target = load_spec(spec)
     copied = load_spec(source)
@@ -394,7 +398,9 @@ def embed_subgraph(
     subgraphs = {} if subgraphs is None else subgraphs
     nested = {} if nested is None else nested
     if not isinstance(subgraphs, dict) or not isinstance(nested, dict):
-        raise ValueError("subgraphs は部分モデルの名前と定義の辞書にしてください")
+        raise ValueError(
+            "subgraphs は部分モデルの名前と定義の辞書にしてください。"
+        )
     subgraphs = dict(subgraphs)
 
     # コピーする定義の部分モデル (同じ名前で中身が同じものは 1 つにまとめる) と,
@@ -402,20 +408,20 @@ def embed_subgraph(
     copied.pop("format_version", None)
     if name in nested:
         raise ValueError(
-            f"コピーする定義の中に同じ名前の部分モデル {name} があるので, 別の名前に"
-            "してください"
+            f"コピーする定義の中に同じ名前の部分モデル {name} があるので、別の名前に"
+            "してください。"
         )
     for key, value in nested.items():
         if key in subgraphs and subgraphs[key] != value and not replace:
             raise ValueError(
                 f"コピーする定義の部分モデル {key} と同じ名前で中身の違う部分モデルが"
-                "既にあります"
+                "既にあります。"
             )
         subgraphs[key] = copy.deepcopy(value)
     if name in subgraphs and subgraphs[name] != copied and not replace:
         raise ValueError(
-            f"部分モデル {name} は既にあり, 中身が違います. 別の名前にするか, "
-            "replace=True で置き換えてください"
+            f"部分モデル {name} は既にあり、中身が違います。別の名前にするか、"
+            "replace=True で置き換えてください。"
         )
     subgraphs[name] = copied
     target["subgraphs"] = subgraphs
@@ -552,7 +558,7 @@ def load_example(name: str) -> dict:
     # 一覧にある名前だけを受け付け (パスとして解釈しない)
     names = {path.stem: path for path in EXAMPLES_DIR.glob("*.yaml")}
     if name not in names:
-        raise KeyError(f"例 {name} はありません")
+        raise KeyError(f"例 {name} はありません。")
     spec = load_spec(names[name])
 
     return spec
