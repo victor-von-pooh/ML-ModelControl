@@ -87,3 +87,29 @@ def test_unavailable_reasons() -> None:
             assert_screen_sentence(spec.reason)
     for reason in UNAVAILABLE_CLASSES.values():
         assert_screen_sentence(reason)
+
+
+def test_end_sentence_edges() -> None:
+    """
+    end_sentence の端の場合 (問いと感嘆, 省略, 空の文) を確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    from ml_modelcontrol.sentence import error_text
+
+    # 問いと感嘆はそのまま, 省略の「...」は残し, 「.」は 1 つだけ外す
+    assert end_sentence("本当ですか？") == "本当ですか？"
+    assert end_sentence("stop!") == "stop!"
+    assert end_sentence("wait...") == "wait...。"
+    assert end_sentence("done。。") == "done。"
+
+    # 文が空の例外は型の名前だけにする (「ValueError: 。」にならない)
+    assert error_text(ValueError()) == "ValueError"
+    assert error_text(ValueError("bad")) == "ValueError: bad"
+    assert end_sentence(error_text(KeyError())) == "KeyError。"

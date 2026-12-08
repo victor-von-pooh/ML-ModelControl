@@ -195,7 +195,7 @@ TORCH_DESCRIPTIONS = {
     "SELU": "活性化関数 SELU (自己正規化)",
     "GLU": "ゲート付き線形ユニット (半分をシグモイドのゲートにする)",
     "Hardshrink": "絶対値が lambd 以下を 0 にする",
-    "Softshrink": "絶対値を lambd だけ縮め、以下は 0 にする",
+    "Softshrink": "絶対値を lambd だけ縮め、絶対値が lambd 以下の値は 0 にする",
     "Tanhshrink": "x - tanh(x)",
     "Hardsigmoid": "活性化関数 Hardsigmoid (シグモイドの区分線形の近似)",
     "Hardswish": "活性化関数 Hardswish",

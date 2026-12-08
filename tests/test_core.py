@@ -1242,7 +1242,7 @@ def test_single_input_and_doc_summary():
 
 def test_error_shows_incoming_values():
     """
-    計算に失敗したノードのエラーメッセージに, 入った値の形と型を添えることを確かめる
+    計算に失敗したノードのエラーメッセージに, 入力された値の形と型を添えることを確かめる
     関数
 
     Parameters

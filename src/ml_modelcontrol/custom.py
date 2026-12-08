@@ -5,7 +5,7 @@ from types import ModuleType
 from typing import Any
 
 from ml_modelcontrol.registry import REGISTRY, UnitSpec
-from ml_modelcontrol.sentence import end_sentence
+from ml_modelcontrol.sentence import end_sentence, error_text
 from ml_modelcontrol.units import register_unit
 
 # モジュールの名前 (識別子を . でつないだもの. ファイルのパスは不可)
@@ -186,7 +186,7 @@ def import_listed_module(module_name: str) -> ModuleType:
     except Exception as error:
         raise ValueError(
             f"自作の部品のモジュール {module_name} を読み込めません: "
-            f"{end_sentence(f'{type(error).__name__}: {error}')}"
+            f"{end_sentence(error_text(error))}"
             "Python が import で探す場所 "
             "(インストールしたパッケージか PYTHONPATH) にあるか確認してください。"
         ) from error
@@ -277,7 +277,7 @@ def call_register_hook(module_name: str, hook: Any) -> list[str]:
     except Exception as error:
         raise ValueError(
             f"モジュール {module_name} の register_units(register) が失敗"
-            f"しました: {end_sentence(f'{type(error).__name__}: {error}')}"
+            f"しました: {end_sentence(error_text(error))}"
         ) from error
     names = list(recorder.names)
 
@@ -357,7 +357,7 @@ def register_listed(
     except (TypeError, ValueError) as error:
         raise RegisterError(
             f"モジュール {module_name} の部品を登録できません: "
-            f"{end_sentence(str(error))}"
+            f"{end_sentence(str(error) or type(error).__name__)}"
         ) from error
 
     return spec

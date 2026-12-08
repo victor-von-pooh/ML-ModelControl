@@ -8,6 +8,7 @@ from torch import nn
 
 from ml_modelcontrol.model import GraphModel, NodeBuildError, follow_path
 from ml_modelcontrol.registry import get_unit
+from ml_modelcontrol.sentence import end_sentence, error_text
 from ml_modelcontrol.spec import load_spec
 from ml_modelcontrol.validate import Analysis, Issue, analyze
 
@@ -161,7 +162,7 @@ def describe_error(error: Exception) -> str:
     message: str
         「型の名前: エラーメッセージ」と, 中のノードの場所
     """
-    message = f"{type(error).__name__}: {error}"
+    message = error_text(error)
     notes = [
         str(note) for note in getattr(error, "__notes__", [])[:-1]
     ]
@@ -173,7 +174,7 @@ def describe_error(error: Exception) -> str:
 
 def incoming_text(model: Any, name: str, values: dict[str, Any]) -> str:
     """
-    計算に失敗したノードに入った値の形と型を, エラーメッセージに添える文にする関数
+    計算に失敗したノードに入力された値の形と型を, エラーメッセージに添える文にする関数
 
     形や型の合わないエラーを, 前のノードを見に行かずに直せるようにする
 
@@ -189,7 +190,7 @@ def incoming_text(model: Any, name: str, values: dict[str, Any]) -> str:
     Returns
     ----------
     text: str
-        「 (入った値: x [4, 16] float32, ...)」, 分からない場合は空
+        「 (入力された値: x [4, 16] float32, ...)」, 分からない場合は空
     """
     # ポートごとの入力元の値の形と型 (テンソルでない値は種類だけ)
     parts = []
@@ -229,7 +230,7 @@ def shape_hint(
     """
     計算に失敗したノードの, よくある形と型の食い違いの直し方を返す関数
 
-    最初のポートに入った値の次元と引数 (in_features, in_channels など) の
+    最初のポートに入力された値の次元と引数 (in_features, in_channels など) の
     食い違いと, 番号を受け取る部品に小数が入った場合などを日本語で示す
 
     Parameters
@@ -626,9 +627,11 @@ def run_nodes(
                     )
             except Exception as error:
                 entry["status"] = "error"
-                entry["error"] = describe_error(error) + incoming_text(
-                    model, name, values
-                ) + shape_hint(model, spec, name, values)
+                entry["error"] = end_sentence(
+                    describe_error(error)
+                    + incoming_text(model, name, values)
+                    + shape_hint(model, spec, name, values)
+                )
                 failed[name] = entry["error"]
     result["params"] = total
     result["trainable"] = trainable
@@ -654,6 +657,6 @@ def run_nodes(
         except Exception as error:
             output_errors = True
             result["outputs"][str(name)] = {
-                "kind": "error", "error": f"{type(error).__name__}: {error}"
+                "kind": "error", "error": end_sentence(error_text(error))
             }
     result["ok"] = not failed and not output_errors

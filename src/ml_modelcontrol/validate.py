@@ -13,6 +13,7 @@ from ml_modelcontrol.pretrained import WEIGHT_OVERRIDE_PARAMS, valid_hub_id
 from ml_modelcontrol.registry import (
     REGISTRY, ParamSpec, PortSpec, UnitSpec, get_unit, unregistered_message
 )
+from ml_modelcontrol.sentence import end_sentence
 from ml_modelcontrol.spec import (
     GRAPH_KEYS, INPUT_KEYS, NODE_KEYS, SUBGRAPH_PREFIX, load_spec,
     node_inputs, parse_ref
@@ -125,7 +126,8 @@ def validate(spec: Union[str, Path, dict]) -> list[dict]:
     try:
         loaded = load_spec(spec)
     except (ValueError, OSError) as error:
-        issues = [asdict(Issue("error", "invalid_spec", str(error)))]
+        message = end_sentence(str(error) or type(error).__name__)
+        issues = [asdict(Issue("error", "invalid_spec", message))]
         return issues
     issues = [asdict(issue) for issue in analyze(loaded).issues]
 
@@ -773,7 +775,7 @@ def check_node(
     for key in node:
         if key not in NODE_KEYS:
             issues.append(Issue(
-                "error", "unknown_key", f"ノードに知らない項目 {key} があります。",
+                "error", "unknown_key", f"ノードに不明な項目 {key} があります。",
                 node=name, location=key
             ))
 
@@ -1025,7 +1027,7 @@ def check_weights(name: str, weights: Any, issues: list[Issue]) -> None:
     if not isinstance(weights, dict):
         issues.append(Issue(
             "error", "invalid_weights",
-            "weights は path、hub、unit のどれか 1 つがある辞書にして"
+            "weights は path、hub、unit のどれか 1 つを書いた辞書にして"
             "ください。", node=name, location="weights"
         ))
         return

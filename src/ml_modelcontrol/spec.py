@@ -91,7 +91,8 @@ def load_spec(source: Union[str, Path, dict]) -> dict:
                 spec = yaml.load(text, Loader=SpecLoader)
         except (yaml.YAMLError, json.JSONDecodeError) as error:
             raise ValueError(
-                f"{path} を読めません: {end_sentence(str(error))}"
+                f"{path} を読めません: "
+                + end_sentence(str(error) or type(error).__name__)
             ) from error
         except RecursionError as error:
             raise ValueError(f"{path} を読めません: {DEEP_MESSAGE}") from error

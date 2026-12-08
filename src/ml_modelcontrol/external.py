@@ -10,7 +10,7 @@ from ml_modelcontrol.libraries import has_module, register_class
 from ml_modelcontrol.registry import (
     ParamSpec, PortSpec, UnitSpec, apply_notes, register
 )
-from ml_modelcontrol.sentence import end_sentence
+from ml_modelcontrol.sentence import end_sentence, error_text
 
 # ライブラリが無い場合も一覧に出す, PyTorch Geometric のよく使う部品
 GEOMETRIC_COMMON = [
@@ -238,7 +238,7 @@ def load_geometric_units() -> None:
         except Exception as error:
             reason = (
                 "PyTorch Geometric を読み込めません: "
-                + end_sentence(f"{type(error).__name__}: {error}")
+                + end_sentence(error_text(error))
             )
     if geometric is None:
         for name in GEOMETRIC_COMMON:

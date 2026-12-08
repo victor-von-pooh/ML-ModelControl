@@ -11,7 +11,7 @@ from ml_modelcontrol.registry import (
     REGISTRY, ParamSpec, PortSpec, UnitSpec, apply_notes, describe_params,
     needs_module, params_from_init, ports_from_forward, register
 )
-from ml_modelcontrol.sentence import end_sentence
+from ml_modelcontrol.sentence import end_sentence, error_text
 
 # 学習済みの重みを読む引数と, 形の推定で置き換える「読まない」値
 OFFLINE_VALUES = {
@@ -254,7 +254,7 @@ def import_quietly(name: str) -> tuple[Any, str]:
     except Exception as error:
         return None, (
             f"{name} を読み込めません: "
-            + end_sentence(f"{type(error).__name__}: {error}")
+            + end_sentence(error_text(error))
         )
 
     return module, ""

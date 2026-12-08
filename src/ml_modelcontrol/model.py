@@ -6,7 +6,7 @@ from torch import nn
 
 from ml_modelcontrol.pretrained import gated_error
 from ml_modelcontrol.registry import get_unit
-from ml_modelcontrol.sentence import end_sentence
+from ml_modelcontrol.sentence import end_sentence, error_text
 from ml_modelcontrol.spec import load_spec, parse_ref
 from ml_modelcontrol.state import (
     LOAD_CONTEXT, load_node_weights, make_context, share_targets,
@@ -39,7 +39,7 @@ class NodeBuildError(ValueError):
         gated = gated_error(error)
         detail = (
             str(gated) if gated is not None
-            else f"{type(error).__name__}: {error}"
+            else error_text(error)
         )
 
         # 親クラスのコンストラクタを呼び出す
@@ -395,7 +395,8 @@ class GraphModel(nn.Module):
             except (KeyError, IndexError, AttributeError) as error:
                 raise ValueError(
                     f"ノード {name} ({self.unit_names.get(name, '?')}) のポート "
-                    f"{port_name} を取り出せません: {end_sentence(str(error))}"
+                    f"{port_name} を取り出せません: "
+                    + end_sentence(str(error) or type(error).__name__)
                 ) from error
 
         return value

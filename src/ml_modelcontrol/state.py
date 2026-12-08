@@ -829,9 +829,9 @@ def tie_parameter(
         )
     if own[name].shape != other[source_name].shape:
         raise ValueError(
-            f"共有するパラメータ {name} の形 {list(own[name].shape)} と、"
-            f"共有元の {source_name} の形 "
-            f"{list(other[source_name].shape)} が違います。"
+            f"共有するパラメータ {name} の形が、{list(own[name].shape)} と "
+            f"共有元 {source_name} の形 "
+            f"{list(other[source_name].shape)} で違います。"
         )
 
     # 持ち主の部品の属性を, 元のパラメータに置換
