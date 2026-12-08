@@ -8,6 +8,7 @@ from torch import nn
 
 from ml_modelcontrol.model import GraphModel, NodeBuildError, follow_path
 from ml_modelcontrol.registry import get_unit
+from ml_modelcontrol.sentence import end_sentence, error_text
 from ml_modelcontrol.spec import load_spec
 from ml_modelcontrol.validate import Analysis, Issue, analyze
 
@@ -161,7 +162,7 @@ def describe_error(error: Exception) -> str:
     message: str
         「型の名前: エラーメッセージ」と, 中のノードの場所
     """
-    message = f"{type(error).__name__}: {error}"
+    message = error_text(error)
     notes = [
         str(note) for note in getattr(error, "__notes__", [])[:-1]
     ]
@@ -173,7 +174,7 @@ def describe_error(error: Exception) -> str:
 
 def incoming_text(model: Any, name: str, values: dict[str, Any]) -> str:
     """
-    計算に失敗したノードに入った値の形と型を, エラーメッセージに添える文にする関数
+    計算に失敗したノードに入力された値の形と型を, エラーメッセージに添える文にする関数
 
     形や型の合わないエラーを, 前のノードを見に行かずに直せるようにする
 
@@ -189,7 +190,7 @@ def incoming_text(model: Any, name: str, values: dict[str, Any]) -> str:
     Returns
     ----------
     text: str
-        「 (入った値: x [4, 16] float32, ...)」, 分からない場合は空
+        「 (入力された値: x [4, 16] float32, ...)」, 分からない場合は空
     """
     # ポートごとの入力元の値の形と型 (テンソルでない値は種類だけ)
     parts = []
@@ -205,7 +206,7 @@ def incoming_text(model: Any, name: str, values: dict[str, Any]) -> str:
                 )
             else:
                 parts.append(f"{port} {info.get('kind')}")
-    text = f" (入力された値: {', '.join(parts)})" if parts else ""
+    text = f" (入力された値: {'、'.join(parts)})" if parts else ""
 
     return text
 
@@ -229,7 +230,7 @@ def shape_hint(
     """
     計算に失敗したノードの, よくある形と型の食い違いの直し方を返す関数
 
-    最初のポートに入った値の次元と引数 (in_features, in_channels など) の
+    最初のポートに入力された値の次元と引数 (in_features, in_channels など) の
     食い違いと, 番号を受け取る部品に小数が入った場合などを日本語で示す
 
     Parameters
@@ -268,13 +269,13 @@ def shape_hint(
     hints = []
     if unit in INDEX_UNITS and not dtype.startswith("int"):
         hints.append(
-            f"{unit} には整数の番号 (int64) を入力してください (入力は {dtype})"
+            f"{unit} には整数の番号 (int64) を入力してください (入力は {dtype})。"
         )
     elif dtype.startswith("int") and any(
         key in params for key in SHAPE_PARAMS
     ):
         hints.append(
-            f"入力が {dtype} です. 小数 (float32) の値を入力してください"
+            f"入力が {dtype} です。小数 (float32) の値を入力してください。"
         )
 
     # 次元と引数の食い違い
@@ -286,15 +287,15 @@ def shape_hint(
             continue
         if len(shape) <= max(axis, -axis - 1):
             hints.append(
-                f"入力は {len(shape)} 次元なので, {key} と照合する{label}が"
-                "ありません"
+                f"入力は {len(shape)} 次元なので、{key} と照合する{label}が"
+                "ありません。"
             )
         elif shape[axis] != value:
             hints.append(
                 f"入力の{label} {shape[axis]} と {key} {value} が一致しません "
-                f"({key} を {shape[axis]} にするか, 前のノードを直してください)"
+                f"({key} を {shape[axis]} にするか、前のノードを直してください)。"
             )
-    hint = f" → {'. '.join(hints)}" if hints else ""
+    hint = f" → {''.join(hints)}" if hints else ""
 
     return hint
 
@@ -398,7 +399,7 @@ def infer(
             result["issues"].append(vars(Issue(
                 "warning", "input_too_large",
                 f"入力 {name} の例の要素数 ({count}) が上限 "
-                f"({max_input_elements}) を超えるので, 形を推定しません",
+                f"({max_input_elements}) を超えるので、形を推定しません。",
                 location=f"inputs.{name}.shape"
             )))
             return result
@@ -422,8 +423,8 @@ def infer(
     if estimate is None or set(counted) - set(bad):
         result["issues"].append(vars(Issue(
             "warning", "no_estimate",
-            "パラメータ数を前もって数えられない部品があるので, 上限を確認"
-            "せずに計算します"
+            "パラメータ数を前もって数えられない部品があるので、上限を確認"
+            "せずに計算します。"
         )))
 
     # cpu で組み立て, 入力の例をノードごとに計算
@@ -445,7 +446,7 @@ def infer(
     for name, cause in skipped.items():
         result["nodes"][name] = {
             "status": "skipped", "outputs": {}, "params": 0, "trainable": 0,
-            "error": f"前のノード {cause} にエラーがあるので計算できません"
+            "error": f"前のノード {cause} にエラーがあるので計算できません。"
         }
     for name, ref in spec["outputs"].items():
         target = str(ref).partition(":")[0]
@@ -610,7 +611,7 @@ def run_nodes(
             if upstream:
                 entry["status"] = "skipped"
                 entry["error"] = (
-                    f"前のノード {upstream[0]} の計算に失敗したので計算できません"
+                    f"前のノード {upstream[0]} の計算に失敗したので計算できません。"
                 )
                 failed[name] = entry["error"]
                 continue
@@ -626,9 +627,11 @@ def run_nodes(
                     )
             except Exception as error:
                 entry["status"] = "error"
-                entry["error"] = describe_error(error) + incoming_text(
-                    model, name, values
-                ) + shape_hint(model, spec, name, values)
+                entry["error"] = end_sentence(
+                    describe_error(error)
+                    + incoming_text(model, name, values)
+                    + shape_hint(model, spec, name, values)
+                )
                 failed[name] = entry["error"]
     result["params"] = total
     result["trainable"] = trainable
@@ -654,6 +657,6 @@ def run_nodes(
         except Exception as error:
             output_errors = True
             result["outputs"][str(name)] = {
-                "kind": "error", "error": f"{type(error).__name__}: {error}"
+                "kind": "error", "error": end_sentence(error_text(error))
             }
     result["ok"] = not failed and not output_errors

@@ -1177,8 +1177,8 @@ def test_unused_input_message_and_combination():
         if issue["code"] == "unused_input"
     }
     assert messages == {
-        "inputs.x": "入力 x からつないだノードが, 出力に届きません",
-        "inputs.z": "入力 z は使われていません"
+        "inputs.x": "入力 x からつないだノードが、出力に届きません。",
+        "inputs.z": "入力 z は使われていません。"
     }
 
     # 学習済みの重みのクラスの数と違う num_classes はエラー
@@ -1242,7 +1242,7 @@ def test_single_input_and_doc_summary():
 
 def test_error_shows_incoming_values():
     """
-    計算に失敗したノードのエラーメッセージに, 入った値の形と型を添えることを確かめる
+    計算に失敗したノードのエラーメッセージに, 入力された値の形と型を添えることを確かめる
     関数
 
     Parameters

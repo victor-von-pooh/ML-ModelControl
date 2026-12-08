@@ -51,7 +51,7 @@ LSTM_OUTPUTS = [
 # よく使う torch.nn の層の説明と範囲
 TORCH_NOTES = {
     "Linear": {
-        "description": "全結合層. 入力の最後の次元を out_features に変換する",
+        "description": "全結合層。入力の最後の次元を out_features に変換する",
         "params": {
             "in_features": {"description": "入力の特徴量の数", "minimum": 1},
             "out_features": {"description": "出力の特徴量の数", "minimum": 1},
@@ -59,7 +59,7 @@ TORCH_NOTES = {
         }
     },
     "Conv1d": {
-        "description": "1 次元の畳み込み層. 入力は (バッチ, チャネル, 長さ)",
+        "description": "1 次元の畳み込み層。入力は (バッチ, チャネル, 長さ)",
         "params": {
             "in_channels": {"description": "入力のチャネル数", "minimum": 1},
             "out_channels": {"description": "出力のチャネル数", "minimum": 1},
@@ -68,7 +68,7 @@ TORCH_NOTES = {
     },
     "Conv2d": {
         "description": (
-            "2 次元の畳み込み層. 入力は (バッチ, チャネル, 高さ, 幅)"
+            "2 次元の畳み込み層。入力は (バッチ, チャネル, 高さ, 幅)"
         ),
         "params": {
             "in_channels": {"description": "入力のチャネル数", "minimum": 1},
@@ -79,7 +79,7 @@ TORCH_NOTES = {
         }
     },
     "ConvTranspose2d": {
-        "description": "2 次元の転置畳み込み層. 画像を大きくするのに使う"
+        "description": "2 次元の転置畳み込み層。画像を大きくするのに使う"
     },
     "MaxPool2d": {
         "description": "2 次元の最大値プーリング",
@@ -99,11 +99,11 @@ TORCH_NOTES = {
         "params": {"num_features": {"description": "チャネル数", "minimum": 1}}
     },
     "LayerNorm": {
-        "description": "層正規化. 最後の次元 (normalized_shape) で正規化する",
+        "description": "層正規化。最後の次元 (normalized_shape) で正規化する",
         "params": {"normalized_shape": {"description": "正規化する次元の大きさ"}}
     },
     "Dropout": {
-        "description": "ドロップアウト. 学習時に一部の値を 0 にする",
+        "description": "ドロップアウト。学習時に一部の値を 0 にする",
         "params": {
             "p": {"description": "0 にする確率", "minimum": 0.0, "maximum": 1.0}
         }
@@ -123,18 +123,18 @@ TORCH_NOTES = {
     },
     "Identity": {"description": "入力をそのまま返す"},
     "Embedding": {
-        "description": "埋め込み層. 整数の番号をベクトルに変換する",
+        "description": "埋め込み層。整数の番号をベクトルに変換する",
         "params": {
             "num_embeddings": {"description": "番号の数 (語彙の大きさ)",
                                "minimum": 1},
             "embedding_dim": {"description": "ベクトルの大きさ", "minimum": 1}
         }
     },
-    "LSTM": {"description": "LSTM. 出力は全ての時刻の出力と最後の状態"},
-    "GRU": {"description": "GRU. 出力は全ての時刻の出力と最後の隠れ状態"},
-    "RNN": {"description": "単純な RNN. 出力は全ての時刻の出力と最後の隠れ状態"},
+    "LSTM": {"description": "LSTM。出力は全ての時刻の出力と最後の状態"},
+    "GRU": {"description": "GRU。出力は全ての時刻の出力と最後の隠れ状態"},
+    "RNN": {"description": "単純な RNN。出力は全ての時刻の出力と最後の隠れ状態"},
     "MultiheadAttention": {
-        "description": "マルチヘッドの注意機構. 出力は注意の結果と重み",
+        "description": "マルチヘッドの注意機構。出力は注意の結果と重み",
         "params": {
             "embed_dim": {"description": "埋め込みの大きさ", "minimum": 1},
             "num_heads": {"description": "ヘッドの数 (embed_dim を割り切る)",
@@ -158,7 +158,7 @@ TORCH_DESCRIPTIONS = {
     "Dropout1d": "チャンネルごとに 0 にするドロップアウト (1 次元)",
     "Dropout2d": "チャンネルごとに 0 にするドロップアウト (2 次元)",
     "Dropout3d": "チャンネルごとに 0 にするドロップアウト (3 次元)",
-    "BatchNorm3d": "バッチ正規化 (3 次元. 入力は (N, C, D, H, W))",
+    "BatchNorm3d": "バッチ正規化 (3 次元。入力は (N, C, D, H, W))",
     "SyncBatchNorm": "複数の GPU で統計をそろえるバッチ正規化",
     "GroupNorm": "チャンネルをグループに分けて正規化する",
     "InstanceNorm1d": "サンプルとチャンネルごとの正規化 (1 次元)",
@@ -195,7 +195,7 @@ TORCH_DESCRIPTIONS = {
     "SELU": "活性化関数 SELU (自己正規化)",
     "GLU": "ゲート付き線形ユニット (半分をシグモイドのゲートにする)",
     "Hardshrink": "絶対値が lambd 以下を 0 にする",
-    "Softshrink": "絶対値を lambd だけ縮め, 以下は 0 にする",
+    "Softshrink": "絶対値を lambd だけ縮め、絶対値が lambd 以下の値は 0 にする",
     "Tanhshrink": "x - tanh(x)",
     "Hardsigmoid": "活性化関数 Hardsigmoid (シグモイドの区分線形の近似)",
     "Hardswish": "活性化関数 Hardswish",
@@ -286,7 +286,7 @@ OPS = [
     ("CumSum", ops.CumSum,
      "dim の次元で前から順に足していく (例: 交わらない分位点)", False),
     ("Select", ops.Select,
-     "index 番目を取り出す (タプルやリストは要素, テンソルは最初の次元)",
+     "index 番目を取り出す (タプルやリストは要素、テンソルは最初の次元)",
      False),
     ("GetAttr", ops.GetAttr, "出力から name の属性かキーの値を取り出す",
      False),
@@ -299,9 +299,9 @@ OPS = [
      "値が value に等しい所を True にする (例: パディングの番号から注意のマスク)",
      False),
     ("Exp", ops.Exp, "要素ごとに指数を取る (例: 対数分散から分散)", False),
-    ("Scale", ops.Scale, "factor 倍にする (例: 0.5 倍, 温度で割る)", False),
+    ("Scale", ops.Scale, "factor 倍にする (例: 0.5 倍、温度で割る)", False),
     ("Chunk", ops.Chunk,
-     "dim の次元を chunks 個に等分し, index 番目を取り出す (例: VAE の平均"
+     "dim の次元を chunks 個に等分し、index 番目を取り出す (例: VAE の平均"
      "と対数分散)", False),
     ("L2Normalize", ops.L2Normalize,
      "dim の次元の L2 ノルムが 1 になるように割る (例: 対照学習の埋め込み)",
@@ -309,12 +309,12 @@ OPS = [
     ("MatMul", ops.MatMul,
      "input と other の行列の積を取る (例: 埋め込みの類似度の表)", False),
     ("Detach", ops.Detach,
-     "値はそのままで, 手前の層に勾配を流さない (例: ターゲット側の枝)", False),
+     "値はそのままで、手前の層に勾配を流さない (例: ターゲット側の枝)", False),
     ("SinusoidalEmbedding", ops.SinusoidalEmbedding,
-     "時刻の値を, cos と sin を並べた embedding_dim 次元の埋め込みにする "
-     "(例: 拡散の時刻. 出力は float32)", False),
+     "時刻の値を、cos と sin を並べた embedding_dim 次元の埋め込みにする "
+     "(例: 拡散の時刻。出力は float32)", False),
     ("Reparameterize", ops.Reparameterize,
-     "平均と対数分散から潜在変数を引く (VAE の再パラメータ化. 評価モードでは"
+     "平均と対数分散から潜在変数を引く (VAE の再パラメータ化。評価モードでは"
      "既定で平均を返す)", False)
 ]
 
@@ -324,10 +324,10 @@ OP_PARAM_NOTES = {
     "Concat": {"dim": {"description": "つなぐ次元 (負の数は後ろから)"}},
     "Stack": {"dim": {"description": "新しく作る次元の位置"}},
     "Reshape": {
-        "shape": {"description": "バッチの次元を除いた形 (例: [16, 4]. -1 は残り)"}
+        "shape": {"description": "バッチの次元を除いた形 (例: [16, 4]。-1 は残り)"}
     },
     "Permute": {
-        "dims": {"description": "並べ替えた次元の順 (バッチも含む. 例: [0, 2, 1])"}
+        "dims": {"description": "並べ替えた次元の順 (バッチも含む。例: [0, 2, 1])"}
     },
     "Transpose": {
         "dim0": {"description": "入れ替える 1 つ目の次元"},
@@ -342,18 +342,18 @@ OP_PARAM_NOTES = {
         "keepdim": {"description": "最大値を取った次元を大きさ 1 で残すか"}
     },
     "CumSum": {
-        "dim": {"description": "足していく次元 (負の数は後ろから. 例: 分位点の"
+        "dim": {"description": "足していく次元 (負の数は後ろから。例: 分位点の"
                                "水準の次元は 1)"}
     },
     "Select": {
-        "index": {"description": "取り出す番号 (負の数は後ろから. 例: LSTM の "
+        "index": {"description": "取り出す番号 (負の数は後ろから。例: LSTM の "
                                  "h_n から最後の層は -1)"}
     },
     "GetAttr": {
         "name": {"description": "取り出す属性かキーの名前 (例: last_hidden_state)"}
     },
     "Index": {
-        "dim": {"description": "取り出す次元 (バッチも含む. 例: 文の位置は 1)"},
+        "dim": {"description": "取り出す次元 (バッチも含む。例: 文の位置は 1)"},
         "index": {"description": "取り出す番号 (負の数は後ろから)"}
     },
     "Positions": {
@@ -367,8 +367,8 @@ OP_PARAM_NOTES = {
     "Chunk": {
         "chunks": {"description": "等分する数 (次元の大きさを割り切る)",
                    "minimum": 1},
-        "index": {"description": "取り出す番号 (0 から. 負の数は後ろから)"},
-        "dim": {"description": "分ける次元 (バッチも含む. 負の数は後ろから)"}
+        "index": {"description": "取り出す番号 (0 から。負の数は後ろから)"},
+        "dim": {"description": "分ける次元 (バッチも含む。負の数は後ろから)"}
     },
     "L2Normalize": {
         "dim": {"description": "正規化する次元 (負の数は後ろから)"},
@@ -425,7 +425,7 @@ def check_chunk(params: dict) -> list[tuple[str, str]]:
         found.append((
             "params.index",
             f"index {index} は -{chunks} 以上 {chunks - 1} 以下にしてください "
-            f"(chunks が {chunks} のため)"
+            f"(chunks が {chunks} のため)。"
         ))
 
     return found
@@ -597,7 +597,7 @@ def register_torch_unit(cls: type) -> UnitSpec:
     if needs_module(cls):
         spec.available = False
         spec.reason = (
-            "引数に関数かテンソルが必要なので, 今は定義から作れません"
+            "引数に関数かテンソルが必要なので、今は定義から作れません。"
         )
     register(spec)
 
@@ -711,10 +711,10 @@ def output_ports(
             if not isinstance(port, str) or not port.isidentifier():
                 raise ValueError(
                     f"出力ポートの名前 {port!r} は識別子 (英字か _ で始まる "
-                    "英数字と _) にしてください"
+                    "英数字と _) にしてください。"
                 )
         if len(set(outputs)) != len(outputs):
-            raise ValueError(f"出力ポートの名前が重なっています: {outputs}")
+            raise ValueError(f"出力ポートの名前が重なっています: {outputs}。")
         ports = [
             PortSpec(port, path=[index]) for index, port in enumerate(outputs)
         ]
@@ -724,7 +724,7 @@ def output_ports(
             if not isinstance(port, str) or not port.isidentifier():
                 raise ValueError(
                     f"出力ポートの名前 {port!r} は識別子 (英字か _ で始まる "
-                    "英数字と _) にしてください"
+                    "英数字と _) にしてください。"
                 )
             steps = path if isinstance(path, (list, tuple)) else [path]
             if not all(
@@ -732,12 +732,12 @@ def output_ports(
                 for step in steps
             ):
                 raise ValueError(
-                    f"出力ポート {port} の取り出し方は, 番号か名前の並びにして"
-                    f"ください (今は {path!r})"
+                    f"出力ポート {port} の取り出し方は、番号か名前の並びにして"
+                    f"ください (今は {path!r})。"
                 )
             ports.append(PortSpec(port, path=list(steps)))
     if not ports:
-        raise ValueError("outputs に 1 つ以上のポートを書いてください")
+        raise ValueError("outputs に 1 つ以上のポートを書いてください。")
 
     return ports
 
@@ -784,7 +784,7 @@ def register_unit(
     """
     # nn.Module のクラスだけを受け付け
     if not inspect.isclass(cls) or not issubclass(cls, nn.Module):
-        raise TypeError(f"{cls!r} は nn.Module のクラスではありません")
+        raise TypeError(f"{cls!r} は nn.Module のクラスではありません。")
     load_builtin_units()
 
     # 名前は識別子を . でつないだもの. 組み込みの部品と, 上書きしない場合の
@@ -792,24 +792,24 @@ def register_unit(
     unit_name = name or cls.__name__
     if not UNIT_NAME.fullmatch(unit_name):
         raise ValueError(
-            f"部品の名前 {unit_name!r} は, 英字か _ で始まる英数字と _ を . で"
-            "つないだ名前にしてください (例: my.Block)"
+            f"部品の名前 {unit_name!r} は、英字か _ で始まる英数字と _ を . で"
+            "つないだ名前にしてください (例: my.Block)。"
         )
     if unit_name.split(".")[0] in BUILTIN_PREFIXES:
         raise ValueError(
             f"部品の名前 {unit_name} は組み込みの部品の接頭辞 "
-            f"({unit_name.split('.')[0]}.) で始まるので使えません. 別の"
-            "接頭辞にしてください (例: my.Block)"
+            f"({unit_name.split('.')[0]}.) で始まるので使えません。別の"
+            "接頭辞にしてください (例: my.Block)。"
         )
     existing = REGISTRY.get(unit_name)
     if existing is not None and existing.source != "custom":
         raise ValueError(
-            f"部品 {unit_name} は組み込みの部品なので登録できません. 別の名前"
-            "にしてください"
+            f"部品 {unit_name} は組み込みの部品なので登録できません。別の名前"
+            "にしてください。"
         )
     if existing is not None and not overwrite:
         raise ValueError(
-            f"部品 {unit_name} は登録済みです (overwrite=True で上書き可)"
+            f"部品 {unit_name} は登録済みです (overwrite=True で上書き可)。"
         )
     # 説明を省いた場合は, そのクラス自身の docstring の 1 行目 (親の
     # nn.Module の説明は使わない)

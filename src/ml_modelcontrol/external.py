@@ -10,6 +10,7 @@ from ml_modelcontrol.libraries import has_module, register_class
 from ml_modelcontrol.registry import (
     ParamSpec, PortSpec, UnitSpec, apply_notes, register
 )
+from ml_modelcontrol.sentence import end_sentence, error_text
 
 # ライブラリが無い場合も一覧に出す, PyTorch Geometric のよく使う部品
 GEOMETRIC_COMMON = [
@@ -24,7 +25,7 @@ EXCLUDED_GEOMETRIC = {"MessagePassing", "Aggregation", "MultiAggregation"}
 GEOMETRIC_NOTES = {
     "GCNConv": {
         "description": (
-            "グラフ畳み込み層 (GCN). x は (ノード数, 特徴量), edge_index は "
+            "グラフ畳み込み層 (GCN)。x は (ノード数, 特徴量)、edge_index は "
             "(2, エッジ数) の int64"
         ),
         "params": {
@@ -46,7 +47,7 @@ GEOMETRIC_NOTES = {
     "MeanAggregation": {
         "description": (
             "ノードの特徴量をグラフごとに平均する (index にグラフの番号 batch "
-            "をつなぐ. つながない場合は全体の平均)"
+            "をつなぐ。つながない場合は全体の平均)"
         )
     },
     "SumAggregation": {"description": "ノードの特徴量をグラフごとに合計する"},
@@ -59,7 +60,7 @@ HUGGINGFACE_MODELS = [
     (
         "AutoModel", "AutoModel", "text",
         (
-            "Hugging Face の文のモデルの本体 (BERT など). 出力は最後の層の"
+            "Hugging Face の文のモデルの本体 (BERT など)。出力は最後の層の"
             "隠れ状態"
         ),
         [("last_hidden_state", "最後の層の隠れ状態 (バッチ, 系列, 隠れ層)"),
@@ -69,7 +70,7 @@ HUGGINGFACE_MODELS = [
     (
         "AutoModelForSequenceClassification",
         "AutoModelForSequenceClassification", "text",
-        "Hugging Face の文の分類のモデル. 出力は分類のロジット",
+        "Hugging Face の文の分類のモデル。出力は分類のロジット",
         [("logits", "分類のロジット (バッチ, num_labels)")], True
     ),
     (
@@ -99,7 +100,7 @@ HUGGINGFACE_MODELS = [
     (
         "AutoVisionModel", "AutoModel", "image",
         (
-            "Hugging Face の画像のモデルの本体 (ViT など. transformers の "
+            "Hugging Face の画像のモデルの本体 (ViT など。transformers の "
             "AutoModel に画像を渡す)"
         ),
         [("last_hidden_state", "最後の層の隠れ状態 (バッチ, 系列, 隠れ層)"),
@@ -109,7 +110,7 @@ HUGGINGFACE_MODELS = [
     (
         "AutoModelForImageClassification", "AutoModelForImageClassification",
         "image",
-        "Hugging Face の画像の分類のモデル. 出力は分類のロジット",
+        "Hugging Face の画像の分類のモデル。出力は分類のロジット",
         [("logits", "分類のロジット (バッチ, num_labels)")], True
     )
 ]
@@ -135,7 +136,7 @@ HUGGINGFACE_PARAMS = [
               description="学習済みの重みを読むか (false なら設定だけから作る)"),
     ParamSpec("revision", "str", "main", description="モデルのリビジョン (ブランチかコミット)"),
     ParamSpec("local_files_only", "bool", False,
-              description="手元のファイルだけを使い, ネットワークを使わないか")
+              description="手元のファイルだけを使い、ネットワークを使わないか")
 ]
 
 
@@ -226,7 +227,7 @@ def load_geometric_units() -> None:
     # 読み込みの警告 (PyTorch の古い機能の案内など) は表示しない
     reason = (
         "PyTorch Geometric (torch_geometric) がインストールされていません (pip install -e "
-        "\".[geometric]\")"
+        "\".[geometric]\")。"
     )
     geometric = None
     if has_module("torch_geometric"):
@@ -237,7 +238,7 @@ def load_geometric_units() -> None:
         except Exception as error:
             reason = (
                 "PyTorch Geometric を読み込めません: "
-                f"{type(error).__name__}: {error}"
+                + end_sentence(error_text(error))
             )
     if geometric is None:
         for name in GEOMETRIC_COMMON:
@@ -326,7 +327,7 @@ def load_huggingface_units() -> None:
                 ParamSpec(
                     "ignore_mismatched_sizes", "bool", False,
                     description=(
-                        "学習済みの分類の層と num_labels が違う場合に, 分類の"
+                        "学習済みの分類の層と num_labels が違う場合に、分類の"
                         "層を作り直すか"
                     )
                 )
@@ -344,7 +345,7 @@ def load_huggingface_units() -> None:
             available=available,
             reason="" if available else (
                 "Hugging Face の transformers がインストールされていません (pip install -e "
-                "\".[huggingface]\")"
+                "\".[huggingface]\")。"
             ),
             builder=make_huggingface_builder(kind),
             code_name="HuggingFaceModel",

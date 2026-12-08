@@ -13,6 +13,7 @@ from ml_modelcontrol.pretrained import WEIGHT_OVERRIDE_PARAMS, valid_hub_id
 from ml_modelcontrol.registry import (
     REGISTRY, ParamSpec, PortSpec, UnitSpec, get_unit, unregistered_message
 )
+from ml_modelcontrol.sentence import end_sentence
 from ml_modelcontrol.spec import (
     GRAPH_KEYS, INPUT_KEYS, NODE_KEYS, SUBGRAPH_PREFIX, load_spec,
     node_inputs, parse_ref
@@ -125,7 +126,8 @@ def validate(spec: Union[str, Path, dict]) -> list[dict]:
     try:
         loaded = load_spec(spec)
     except (ValueError, OSError) as error:
-        issues = [asdict(Issue("error", "invalid_spec", str(error)))]
+        message = end_sentence(str(error) or type(error).__name__)
+        issues = [asdict(Issue("error", "invalid_spec", message))]
         return issues
     issues = [asdict(issue) for issue in analyze(loaded).issues]
 
@@ -195,21 +197,21 @@ def analyze_graph(spec: dict, issues: list[Issue], top: bool) -> Analysis:
         if key not in keys:
             issues.append(Issue(
                 "error", "unknown_key", f"不明な項目 {key} があります"
-                + ("" if top else " (部分モデルの中には書けません)"),
+                + ("。" if top else " (部分モデルの中には書けません)。"),
                 location=key
             ))
     input_names = check_inputs(spec.get("inputs"), issues, need_shape=top)
     nodes = spec.get("nodes")
     if isinstance(nodes, dict) and not nodes or nodes is None:
         issues.append(Issue(
-            "error", "no_nodes", "nodes に 1 つ以上のノードを書いてください",
+            "error", "no_nodes", "nodes に 1 つ以上のノードを書いてください。",
             location="nodes"
         ))
         nodes = {}
     elif not isinstance(nodes, dict):
         issues.append(Issue(
             "error", "invalid_nodes",
-            "nodes はノードの名前と定義の辞書にしてください (リストではなく)",
+            "nodes はノードの名前と定義の辞書にしてください (リストではなく)。",
             location="nodes"
         ))
         nodes = {}
@@ -257,22 +259,22 @@ def check_name(
     if not valid:
         issues.append(Issue(
             "error", "invalid_name",
-            f"{kind}の名前 {name!r} は, 英字か _ で始まり英数字と _ だけからなる"
-            "名前 (予約語を除く) にしてください",
+            f"{kind}の名前 {name!r} は、英字か _ で始まり英数字と _ だけからなる"
+            "名前 (予約語を除く) にしてください。",
             node=str(name) if node else None, location=location
         ))
     elif node and name in RESERVED_NAMES:
         valid = False
         issues.append(Issue(
             "error", "reserved_name",
-            f"ノードの名前 {name} は組み立てたモデルの属性と重なるので使えません",
+            f"ノードの名前 {name} は組み立てたモデルの属性と重なるので使えません。",
             node=name
         ))
     elif name in EXPORT_NAMES:
         issues.append(Issue(
             "warning", "export_name",
             f"{kind}の名前 {name} は書き出す Python のコードで使う名前と重なる"
-            "ので, コードを書き出せません (組み立てと形の推定はできます)",
+            "ので、コードを書き出せません (組み立てと形の推定はできます)。",
             node=str(name) if node else None, location=location
         ))
 
@@ -303,7 +305,7 @@ def check_inputs(
     # 1 つ以上の入力の辞書
     if not isinstance(inputs, dict) or not inputs:
         issues.append(Issue(
-            "error", "no_inputs", "inputs に 1 つ以上の入力を書いてください",
+            "error", "no_inputs", "inputs に 1 つ以上の入力を書いてください。",
             location="inputs"
         ))
         return []
@@ -319,7 +321,7 @@ def check_inputs(
         if not isinstance(value, dict):
             issues.append(Issue(
                 "error", "invalid_input",
-                f"入力 {name} は shape などがある辞書にしてください",
+                f"入力 {name} は shape などがある辞書にしてください。",
                 location=f"inputs.{name}"
             ))
             continue
@@ -327,14 +329,14 @@ def check_inputs(
             if key not in INPUT_KEYS:
                 issues.append(Issue(
                     "error", "unknown_key",
-                    f"入力 {name} に不明な項目 {key} があります",
+                    f"入力 {name} に不明な項目 {key} があります。",
                     location=f"inputs.{name}.{key}"
                 ))
         shape = value.get("shape")
         if shape is None and need_shape:
             issues.append(Issue(
                 "warning", "no_shape",
-                f"入力 {name} に shape が無いので, 形を推定できません",
+                f"入力 {name} に shape が無いので、形を推定できません。",
                 location=f"inputs.{name}.shape"
             ))
         elif shape is not None and (not isinstance(shape, list) or not all(
@@ -344,21 +346,21 @@ def check_inputs(
             issues.append(Issue(
                 "error", "invalid_shape",
                 f"入力 {name} の shape は 0 以上の整数のリストにしてください: "
-                f"{shape!r}",
+                f"{shape!r}。",
                 location=f"inputs.{name}.shape"
             ))
         dtype = value.get("dtype", "float32")
         if not isinstance(dtype, str) or dtype not in DTYPES:
             issues.append(Issue(
                 "error", "invalid_dtype",
-                f"入力 {name} の dtype は {sorted(DTYPES)} のどれかにしてください",
+                f"入力 {name} の dtype は {sorted(DTYPES)} のどれかにしてください。",
                 location=f"inputs.{name}.dtype"
             ))
         fill = value.get("fill", "zeros")
         if not isinstance(fill, str) or fill not in FILLS:
             issues.append(Issue(
                 "error", "invalid_fill",
-                f"入力 {name} の fill は {sorted(FILLS)} のどれかにしてください",
+                f"入力 {name} の fill は {sorted(FILLS)} のどれかにしてください。",
                 location=f"inputs.{name}.fill"
             ))
 
@@ -456,26 +458,26 @@ def check_value(param: ParamSpec, value: Any) -> Optional[str]:
     if param.kind == "int" and (not isinstance(value, int) or isinstance(
         value, bool
     )):
-        message = f"{param.name} は整数にしてください (今は {value!r})"
+        message = f"{param.name} は整数にしてください (今は {value!r})。"
     elif param.kind == "float" and not is_number:
-        message = f"{param.name} は数にしてください (今は {value!r})"
+        message = f"{param.name} は数にしてください (今は {value!r})。"
     elif param.kind == "bool" and not isinstance(value, bool):
-        message = f"{param.name} は true か false にしてください (今は {value!r})"
+        message = f"{param.name} は true か false にしてください (今は {value!r})。"
     elif param.kind == "str" and not isinstance(value, str):
-        message = f"{param.name} は文字列にしてください (今は {value!r})"
+        message = f"{param.name} は文字列にしてください (今は {value!r})。"
     elif param.kind == "list" and not isinstance(value, list):
-        message = f"{param.name} はリストにしてください (今は {value!r})"
+        message = f"{param.name} はリストにしてください (今は {value!r})。"
     elif is_number and param.minimum is not None and value < param.minimum:
-        message = f"{param.name} は {param.minimum} 以上にしてください (今は {value})"
+        message = f"{param.name} は {param.minimum} 以上にしてください (今は {value})。"
     elif is_number and param.maximum is not None and value > param.maximum:
-        message = f"{param.name} は {param.maximum} 以下にしてください (今は {value})"
+        message = f"{param.name} は {param.maximum} 以下にしてください (今は {value})。"
     elif param.kind == "any" and param.types and not matches_types(
         value, param.types
     ):
         names = " か ".join(TYPE_NAMES[item] for item in param.types)
-        message = f"{param.name} は {names}にしてください (今は {value!r})"
+        message = f"{param.name} は {names}にしてください (今は {value!r})。"
     elif param.choices is not None and value not in param.choices:
-        message = f"{param.name} は {param.choices} のどれかにしてください (今は {value!r})"
+        message = f"{param.name} は {param.choices} のどれかにしてください (今は {value!r})。"
 
     return message
 
@@ -516,7 +518,7 @@ def check_params(
         values = {}
     if not isinstance(values, dict):
         issues.append(Issue(
-            "error", "invalid_params", f"{field_name} は辞書にしてください",
+            "error", "invalid_params", f"{field_name} は辞書にしてください。",
             node=name, location=field_name
         ))
         return
@@ -533,8 +535,8 @@ def check_params(
                 "error", "unknown_param",
                 f"{unit.name} に引数 {key} はありません"
                 f"{suggest(str(key), list(by_name))} (引数: "
-                f"{', '.join(list(by_name)[:12]) or 'なし'}"
-                f"{', …' if len(by_name) > 12 else ''})", node=name,
+                f"{'、'.join(list(by_name)[:12]) or 'なし'}"
+                f"{'、…' if len(by_name) > 12 else ''})。", node=name,
                 location=location
             ))
             continue
@@ -546,8 +548,8 @@ def check_params(
         ):
             issues.append(Issue(
                 "error", "invalid_param_name",
-                f"引数の名前 {key!r} は, 英字か _ で始まる英数字と _ で, "
-                "Python の予約語 (class など) 以外にしてください",
+                f"引数の名前 {key!r} は、英字か _ で始まる英数字と _ で、"
+                "Python の予約語 (class など) 以外にしてください。",
                 node=name, location=location
             ))
             continue
@@ -559,7 +561,7 @@ def check_params(
         if not is_json_value(value):
             issues.append(Issue(
                 "error", "invalid_value",
-                f"{key} は数, 文字列, 真偽値, null か, それらのリストで書いてください",
+                f"{key} は数、文字列、真偽値、null か、それらのリストで書いてください。",
                 node=name, location=location
             ))
             continue
@@ -575,7 +577,7 @@ def check_params(
         if param.required and values.get(param.name) is None:
             issues.append(Issue(
                 "error", "missing_param",
-                f"{unit.name} の必須の引数 {param.name} がありません",
+                f"{unit.name} の必須の引数 {param.name} がありません。",
                 node=name, location=f"{field_name}.{param.name}"
             ))
 
@@ -625,7 +627,7 @@ def check_unit_value(
             else f"の入れ子が深すぎます ({MAX_UNIT_DEPTH} 段まで)"
         )
         issues.append(Issue(
-            "error", "invalid_value", f"引数の部品{reason}", node=name,
+            "error", "invalid_value", f"引数の部品{reason}。", node=name,
             location=location
         ))
         return
@@ -639,7 +641,7 @@ def check_unit_value(
         issues.append(Issue(
             "error", "invalid_value",
             f"{param.name} は部品と引数の辞書 ({{unit: {example}, params: "
-            "{...}}) で書いてください", node=name, location=location
+            "{...}}) で書いてください。", node=name, location=location
         ))
         return
 
@@ -649,9 +651,9 @@ def check_unit_value(
     if unit_name.startswith(SUBGRAPH_PREFIX):
         issues.append(Issue(
             "error", "invalid_value",
-            f"{param.name} に部分モデル ({unit_name}) は書けません. 引数の"
-            "部品は受け取るクラスが決まった形で呼び出すので, 登録済みの部品にして"
-            "ください", node=name, location=f"{location}.unit"
+            f"{param.name} に部分モデル ({unit_name}) は書けません。引数の"
+            "部品は受け取るクラスが決まった形で呼び出すので、登録済みの部品にして"
+            "ください。", node=name, location=f"{location}.unit"
         ))
         return
     try:
@@ -674,8 +676,8 @@ def check_unit_value(
     if unit.offline:
         issues.append(Issue(
             "error", "invalid_value",
-            f"学習済みの重みを読む部品 {unit.name} は, 引数の部品にできません "
-            "(ノードにしてください)", node=name, location=f"{location}.unit"
+            f"学習済みの重みを読む部品 {unit.name} は、引数の部品にできません "
+            "(ノードにしてください)。", node=name, location=f"{location}.unit"
         ))
         return
 
@@ -715,7 +717,7 @@ def inner_units(
     units: list[tuple[str, UnitSpec]] = []
     if depth >= MAX_UNIT_DEPTH:
         raise ValueError(
-            f"引数の部品の入れ子が深すぎます ({MAX_UNIT_DEPTH} 段まで)"
+            f"引数の部品の入れ子が深すぎます ({MAX_UNIT_DEPTH} 段まで)。"
         )
     if not isinstance(params, dict):
         return units
@@ -762,25 +764,25 @@ def check_node(
     if name in input_names:
         issues.append(Issue(
             "error", "duplicate_name",
-            f"ノード {name} は入力と同じ名前です", node=name
+            f"ノード {name} は入力と同じ名前です。", node=name
         ))
     if not isinstance(node, dict):
         issues.append(Issue(
-            "error", "invalid_node", f"ノード {name} は辞書にしてください",
+            "error", "invalid_node", f"ノード {name} は辞書にしてください。",
             node=name
         ))
         return
     for key in node:
         if key not in NODE_KEYS:
             issues.append(Issue(
-                "error", "unknown_key", f"ノードに知らない項目 {key} があります",
+                "error", "unknown_key", f"ノードに不明な項目 {key} があります。",
                 node=name, location=key
             ))
 
     # 部品が登録簿にあり, 使えることの確認
     if "unit" not in node:
         issues.append(Issue(
-            "error", "missing_unit", f"ノード {name} に unit がありません",
+            "error", "missing_unit", f"ノード {name} に unit がありません。",
             node=name, location="unit"
         ))
         return
@@ -789,7 +791,7 @@ def check_node(
         issues.append(Issue(
             "error", "unknown_subgraph",
             f"部分モデル {unit_name[len(SUBGRAPH_PREFIX):]} は定義の "
-            f"subgraphs にありません{suggest(unit_name, unit_names())}",
+            f"subgraphs にありません{suggest(unit_name, unit_names())}。",
             node=name, location="unit"
         ))
         return
@@ -816,8 +818,8 @@ def check_node(
     if unit.source == "transformers":
         issues.append(Issue(
             "warning", "unchecked_model",
-            "Hugging Face のモデルの名前と設定は, 組み立てと形の推定のときに"
-            "読み込むまで確認できません", node=name,
+            "Hugging Face のモデルの名前と設定は、組み立てと形の推定のときに"
+            "読み込むまで確認できません。", node=name,
             location="params.model_name"
         ))
 
@@ -851,8 +853,8 @@ def check_node(
         if count == 1:
             issues.append(Issue(
                 "warning", "single_input",
-                f"{unit.name} は複数の入力をまとめる演算ですが, 入力元が "
-                "1 つだけです (つなぎ忘れでなければ, このノードは不要です)",
+                f"{unit.name} は複数の入力をまとめる演算ですが、入力元が "
+                "1 つだけです (つなぎ忘れでなければ、このノードは不要です)。",
                 node=name, location="inputs"
             ))
 
@@ -885,7 +887,7 @@ def check_state(
         if key in node and not isinstance(node[key], bool):
             issues.append(Issue(
                 "error", "invalid_state",
-                f"{key} は true か false にしてください", node=name,
+                f"{key} は true か false にしてください。", node=name,
                 location=key
             ))
 
@@ -895,9 +897,9 @@ def check_state(
     ):
         issues.append(Issue(
             "warning", "frozen_norm_stats",
-            f"{unit.name} を凍結しても, 学習モードでは平均と分散の統計は更新"
-            "されます. 統計も止める場合は eval_mode: true を書いてください "
-            "(更新してよい場合は eval_mode: false)", node=name,
+            f"{unit.name} を凍結しても、学習モードでは平均と分散の統計は更新"
+            "されます。統計も止める場合は eval_mode: true を書いてください "
+            "(更新してよい場合は eval_mode: false)。", node=name,
             location="eval_mode"
         ))
 
@@ -959,9 +961,9 @@ def override_errors(params: Any) -> list[tuple[str, str]]:
         errors: list[tuple[str, str]] = []
         return errors
     errors = [
-        (key, f"引数 {key} で重みを読み込むことはできません. 重みのファイルは"
+        (key, f"引数 {key} で重みを読み込むことはできません。重みのファイルは"
               " weights の path に書いてください (任意のコードを実行しない"
-              "方法で読み込みます)")
+              "方法で読み込みます)。")
         for key in WEIGHT_OVERRIDE_PARAMS
         if params.get(key) not in (None, False, "", {}, [])
     ]
@@ -996,8 +998,8 @@ def check_zero_init(name: str, node: dict, issues: list[Issue]) -> None:
     if not isinstance(value, bool) and not names_ok:
         issues.append(Issue(
             "error", "invalid_state",
-            "zero_init は true か, パラメータの名前のリスト (例: [weight, "
-            "bias]) にしてください", node=name, location="zero_init"
+            "zero_init は true か、パラメータの名前のリスト (例: [weight, "
+            "bias]) にしてください。", node=name, location="zero_init"
         ))
 
 
@@ -1025,12 +1027,12 @@ def check_weights(name: str, weights: Any, issues: list[Issue]) -> None:
     if not isinstance(weights, dict):
         issues.append(Issue(
             "error", "invalid_weights",
-            "weights は path, hub か unit のどれか 1 つがある辞書にして"
-            "ください", node=name, location="weights"
+            "weights は path、hub、unit のどれか 1 つを書いた辞書にして"
+            "ください。", node=name, location="weights"
         ))
         return
     errors = [
-        (f"weights.{key}", f"weights に不明な項目 {key} があります")
+        (f"weights.{key}", f"weights に不明な項目 {key} があります。")
         for key in weights if key not in WEIGHTS_KEYS
     ]
 
@@ -1038,9 +1040,9 @@ def check_weights(name: str, weights: Any, issues: list[Issue]) -> None:
     sources = [key for key in WEIGHTS_SOURCES if key in weights]
     if len(sources) != 1:
         errors.append((
-            "weights", "weights の読み込み元は path (ファイル), hub (Hugging "
-            "Face のリポジトリ), unit (学習済みの部品) のどれか 1 つにして"
-            "ください"
+            "weights", "weights の読み込み元は path (ファイル)、hub (Hugging "
+            "Face のリポジトリ)、unit (学習済みの部品) のどれか 1 つにして"
+            "ください。"
         ))
     state_key = weights.get("state_key")
     if isinstance(state_key, list) and state_key and all(
@@ -1053,24 +1055,24 @@ def check_weights(name: str, weights: Any, issues: list[Issue]) -> None:
             isinstance(weights[key], str) and weights[key]
         ):
             errors.append((f"weights.{key}", f"{key} は空でない文字列にして"
-                           "ください"))
+                           "ください。"))
     if isinstance(weights.get("hub"), str) and weights["hub"] and (
         not valid_hub_id(weights["hub"])
     ):
         errors.append((
             "weights.hub", "hub は Hugging Face のリポジトリの名前 "
-            "(組織/名前) にしてください"
+            "(組織/名前) にしてください。"
         ))
     if "hub" in weights and "file" not in weights:
         errors.append((
-            "weights.file", "hub にはリポジトリの中のファイルの名前 (file. 例: "
-            "model.safetensors) を書いてください"
+            "weights.file", "hub にはリポジトリの中のファイルの名前を file に"
+            "書いてください (例: model.safetensors)。"
         ))
     for key, source in (("file", "hub"), ("revision", "hub"),
                         ("params", "unit")):
         if key in weights and source not in weights:
             errors.append((
-                f"weights.{key}", f"{key} は {source} と一緒に書いてください"
+                f"weights.{key}", f"{key} は {source} と一緒に書いてください。"
             ))
     if "unit" in weights and isinstance(weights["unit"], str):
         try:
@@ -1078,10 +1080,10 @@ def check_weights(name: str, weights: Any, issues: list[Issue]) -> None:
         except KeyError:
             errors.append((
                 "weights.unit", f"部品 {weights['unit']!r} は登録されて"
-                "いません"
+                "いません。"
             ))
     if "params" in weights and not isinstance(weights["params"], dict):
-        errors.append(("weights.params", "params は辞書にしてください"))
+        errors.append(("weights.params", "params は辞書にしてください。"))
     errors += [
         (f"weights.params.{key}", message)
         for key, message in override_errors(weights.get("params"))
@@ -1090,13 +1092,13 @@ def check_weights(name: str, weights: Any, issues: list[Issue]) -> None:
     if isinstance(weights.get("params"), dict):
         errors += [
             (f"weights.params.{key}", f"weights の params の {key} に部品は"
-             "書けません")
+             "書けません。")
             for key, value in weights["params"].items()
             if isinstance(value, dict)
         ]
     if "strict" in weights and not isinstance(weights["strict"], bool):
         errors.append(("weights.strict", "strict は true か false にして"
-                       "ください"))
+                       "ください。"))
     errors += remap_errors(weights.get("remap", []))
     issues += [
         Issue("error", "invalid_weights", message, node=name,
@@ -1122,7 +1124,7 @@ def remap_errors(remap: Any) -> list[tuple[str, str]]:
     # リストで, 要素は前置きの置き換えか正規表現の置き換え
     if not isinstance(remap, list):
         errors = [(
-            "weights.remap", "remap は付け替えのリストにしてください"
+            "weights.remap", "remap は付け替えのリストにしてください。"
         )]
         return errors
     errors = []
@@ -1131,27 +1133,27 @@ def remap_errors(remap: Any) -> list[tuple[str, str]]:
         keys = set(item) if isinstance(item, dict) else set()
         if keys == REMAP_PREFIX_KEYS:
             if not all(isinstance(item[key], str) for key in keys):
-                errors.append((location, "from と to は文字列にしてください"))
+                errors.append((location, "from と to は文字列にしてください。"))
             continue
         if not keys or not keys <= REMAP_PATTERN_KEYS or (
             not keys >= {"pattern", "to"}
         ):
             errors.append((
-                location, "付け替えは {from: 接頭辞, to: 置き換え後} か, 番号を"
+                location, "付け替えは {from: 接頭辞, to: 置き換え後} か、番号を"
                 "付け替える場合の {pattern: 正規表現, to: 置き換え, offset: "
-                "整数 (省略可)} にしてください"
+                "整数 (省略可)} にしてください。"
             ))
             continue
         if not isinstance(item["pattern"], str) or (
             not isinstance(item["to"], str)
         ):
-            errors.append((location, "pattern と to は文字列にしてください"))
+            errors.append((location, "pattern と to は文字列にしてください。"))
             continue
         try:
             compiled = re.compile(item["pattern"])
         except re.error as error:
             errors.append((
-                f"{location}.pattern", f"正規表現として読めません: {error}"
+                f"{location}.pattern", f"正規表現として読めません: {error}。"
             ))
             continue
         errors += pattern_errors(location, item, compiled)
@@ -1191,8 +1193,8 @@ def pattern_errors(
     ]
     if missing:
         errors.append((
-            f"{location}.to", f"置き換えの参照 ({', '.join(missing)}) に"
-            "当たるグループが正規表現にありません"
+            f"{location}.to", f"置き換えの参照 ({'、'.join(missing)}) に"
+            "当たるグループが正規表現にありません。"
         ))
 
     # offset は整数で, 番号のグループがちょうど 1 つ (名前を付けない) で,
@@ -1201,16 +1203,16 @@ def pattern_errors(
         return errors
     offset = item["offset"]
     if not isinstance(offset, int) or isinstance(offset, bool):
-        errors.append((f"{location}.offset", "offset は整数にしてください"))
+        errors.append((f"{location}.offset", "offset は整数にしてください。"))
     elif compiled.groups != 1 or compiled.groupindex:
         errors.append((
-            f"{location}.offset", "offset を使う正規表現は, 名前の無い番号の"
-            "グループ (\\d+) をちょうど 1 つ持つものにしてください"
+            f"{location}.offset", "offset を使う正規表現は、名前の無い番号の"
+            "グループ (\\d+) をちょうど 1 つ持つものにしてください。"
         ))
     elif "\\1" not in item["to"] and "\\g<1>" not in item["to"]:
         errors.append((
-            f"{location}.offset", "offset を使う場合は, 置き換えに番号の"
-            "参照 \\1 を書いてください"
+            f"{location}.offset", "offset を使う場合は、置き換えに番号の"
+            "参照 \\1 を書いてください。"
         ))
 
     return errors
@@ -1254,8 +1256,8 @@ def check_share(
     else:
         issues.append(Issue(
             "error", "invalid_share",
-            "share はノードの名前か, パラメータの名前と <ノード>.<パラメータ"
-            "の名前> の辞書 (例: {weight: embed.weight}) にしてください",
+            "share はノードの名前か、パラメータの名前と <ノード>.<パラメータ"
+            "の名前> の辞書 (例: {weight: embed.weight}) にしてください。",
             node=name, location="share"
         ))
         return
@@ -1264,16 +1266,16 @@ def check_share(
     for location, target in targets:
         if target == name:
             errors.append(("invalid_share", location, "自分自身とは共有でき"
-                           "ません"))
+                           "ません。"))
         elif target not in nodes or not isinstance(nodes[target], dict):
             errors.append((
                 "invalid_share", location, f"共有元のノード {target} は"
-                f"同じ定義にありません{suggest(target, list(nodes))}"
+                f"同じ定義にありません{suggest(target, list(nodes))}。"
             ))
         elif "share" in nodes[target]:
             errors.append((
                 "invalid_share", location, f"共有元のノード {target} も"
-                "共有しています. 大元のノードを書いてください"
+                "共有しています。大元のノードを書いてください。"
             ))
 
     # ノード全体の共有の, 同じ部品と同じ引数と, 状態の項目が無いことの確認
@@ -1283,19 +1285,19 @@ def check_share(
             errors.append((
                 "share_mismatch", "share", f"ノード全体を共有できるのは同じ部品"
                 f"どうしだけです ({node.get('unit')} と "
-                f"{source.get('unit')}). 違う部品のパラメータは "
+                f"{source.get('unit')})。違う部品のパラメータは "
                 "{weight: <ノード>.weight} のように名前ごとに共有して"
-                "ください"
+                "ください。"
             ))
         elif (node.get("params") or {}) != (source.get("params") or {}):
             errors.append((
                 "share_mismatch", "params", f"共有元のノード {share} と"
-                "引数が違います (共有するノードにも同じ引数を書いてください)"
+                "引数が違います (共有するノードにも同じ引数を書いてください)。"
             ))
     if isinstance(share, str):
         errors += [
             ("shared_setting", key, f"ノード全体を共有するノードに {key} は"
-             f"書けません (共有元のノード {share} の設定に従います)")
+             f"書けません (共有元のノード {share} の設定に従います)。")
             for key in SHARED_SETTINGS if key in node
         ]
 
@@ -1309,8 +1311,8 @@ def check_share(
                 issues.append(Issue(
                     "warning", "share_train_mismatch",
                     f"共有するパラメータは共有元のノード {source} の設定 "
-                    f"(学習{'しない' if not frozen else 'する'}) に従います. "
-                    "このノードの train はそれ以外のパラメータだけに効きます",
+                    f"(学習{'しない' if not frozen else 'する'}) に従います。"
+                    "このノードの train はそれ以外のパラメータだけに効きます。",
                     node=name, location="train"
                 ))
 
@@ -1319,7 +1321,7 @@ def check_share(
     if isinstance(share, dict) and isinstance(zero, list):
         errors += [
             ("shared_setting", "zero_init", f"共有するパラメータ {key} は "
-             "zero_init に書けません (共有元のノードの設定に従います)")
+             "zero_init に書けません (共有元のノードの設定に従います)。")
             for key in zero if key in share
         ]
     issues += [
@@ -1407,8 +1409,8 @@ def check_connections(
         if len(required) != 1:
             issues.append(Issue(
                 "error", "ambiguous_inputs",
-                f"{unit.name} は必須のポートが {len(required)} 個なので, inputs は"
-                "ポートの名前と入力元の辞書にしてください", node=name,
+                f"{unit.name} は必須のポートが {len(required)} 個なので、inputs は"
+                "ポートの名前と入力元の辞書にしてください。", node=name,
                 location="inputs"
             ))
             return {}
@@ -1417,7 +1419,7 @@ def check_connections(
         issues.append(Issue(
             "error", "invalid_inputs",
             "inputs はポートの名前と入力元の辞書にしてください (必須のポートが 1 つの"
-            "部品は, 入力元の文字 1 つでも書ける)", node=name,
+            "部品は、入力元の文字 1 つでも書ける)。", node=name,
             location="inputs"
         ))
         return {}
@@ -1431,21 +1433,21 @@ def check_connections(
             issues.append(Issue(
                 "error", "unknown_port",
                 f"{unit.name} に入力ポート {port_name} はありません "
-                f"(ポート: {list(ports)})", node=name, location=location
+                f"(ポート: {list(ports)})。", node=name, location=location
             ))
             continue
         refs = value if port.variadic else [value]
         if port.variadic and not isinstance(value, list):
             issues.append(Issue(
                 "error", "invalid_inputs",
-                f"ポート {port_name} は複数の入力元を受け取るので, リストで書いて"
-                "ください", node=name, location=location
+                f"ポート {port_name} は複数の入力元を受け取るので、リストで書いて"
+                "ください。", node=name, location=location
             ))
             continue
         if port.variadic and not value:
             issues.append(Issue(
                 "error", "missing_input",
-                f"ポート {port_name} に 1 つ以上の入力元を書いてください",
+                f"ポート {port_name} に 1 つ以上の入力元を書いてください。",
                 node=name, location=location
             ))
             continue
@@ -1462,7 +1464,7 @@ def check_connections(
         if not port.optional and port.name not in inputs:
             issues.append(Issue(
                 "error", "missing_input",
-                f"{unit.name} のポート {port.name} に入力元がありません",
+                f"{unit.name} のポート {port.name} に入力元がありません。",
                 node=name, location=f"inputs.{port.name}"
             ))
 
@@ -1499,7 +1501,7 @@ def check_ref(
     # 文字であることと, 名前が入力かノードにあることの確認
     if not isinstance(ref, str):
         issues.append(Issue(
-            "error", "invalid_ref", f"入力元 {ref!r} は文字列で書いてください",
+            "error", "invalid_ref", f"入力元 {ref!r} は文字列で書いてください。",
             node=node, location=location
         ))
         return None
@@ -1508,7 +1510,7 @@ def check_ref(
         if port is not None:
             issues.append(Issue(
                 "error", "invalid_ref",
-                f"入力 {name} にはポートの名前を付けられません", node=node,
+                f"入力 {name} にはポートの名前を付けられません。", node=node,
                 location=location
             ))
             return None
@@ -1518,7 +1520,7 @@ def check_ref(
         issues.append(Issue(
             "error", "unknown_ref",
             f"入力元 {name} は入力にもノードにもありません"
-            f"{suggest(name, [*input_names, *map(str, nodes)])}", node=node,
+            f"{suggest(name, [*input_names, *map(str, nodes)])}。", node=node,
             location=location
         ))
         return None
@@ -1536,8 +1538,8 @@ def check_ref(
         if port is None and len(outputs) > 1:
             issues.append(Issue(
                 "error", "ambiguous_ref",
-                f"{name} ({unit.name}) は出力が複数あるので, 「{name}:ポートの名前」"
-                f"で選んでください (ポート: {outputs})", node=node,
+                f"{name} ({unit.name}) は出力が複数あるので、「{name}:ポートの名前」"
+                f"で選んでください (ポート: {outputs})。", node=node,
                 location=location
             ))
             return None
@@ -1545,7 +1547,7 @@ def check_ref(
             issues.append(Issue(
                 "error", "unknown_port",
                 f"{name} ({unit.name}) に出力ポート {port} はありません "
-                f"(ポート: {outputs})", node=node, location=location
+                f"(ポート: {outputs})。", node=node, location=location
             ))
             return None
     target = (name, port)
@@ -1578,7 +1580,7 @@ def check_outputs(
     issues = analysis.issues
     if not isinstance(outputs, dict) or not outputs:
         issues.append(Issue(
-            "error", "no_outputs", "outputs に 1 つ以上の出力を書いてください",
+            "error", "no_outputs", "outputs に 1 つ以上の出力を書いてください。",
             location="outputs"
         ))
         return
@@ -1660,13 +1662,13 @@ def topological_order(nodes: dict, analysis: Analysis) -> list[str]:
     for name in left:
         if in_cycle(analysis, name, set(left)):
             analysis.issues.append(Issue(
-                "error", "cycle", f"ノード {name} のつなぎ方が循環しています",
+                "error", "cycle", f"ノード {name} のつなぎ方が循環しています。",
                 node=name, location="inputs"
             ))
         else:
             analysis.issues.append(Issue(
                 "warning", "after_cycle",
-                f"ノード {name} は循環の先にあるので計算できません",
+                f"ノード {name} は循環の先にあるので計算できません。",
                 node=name, location="inputs"
             ))
 
@@ -1732,7 +1734,7 @@ def suggest(name: str, candidates: list[str]) -> str:
         name.lower(), list(lowered), n=3, cutoff=0.7
     )
     hint = (
-        f" (もしかして: {', '.join(lowered[item] for item in close)})"
+        f" (もしかして: {'、'.join(lowered[item] for item in close)})"
         if close else ""
     )
 
@@ -1791,7 +1793,7 @@ def check_unused(
         if str(name) not in used:
             analysis.issues.append(Issue(
                 "warning", "unused_node",
-                f"ノード {name} は出力に届きません", node=str(name)
+                f"ノード {name} は出力に届きません。", node=str(name)
             ))
     # 入力は, どこかのノードにつないでいれば出力に届かないことを伝える
     referenced = {
@@ -1803,8 +1805,8 @@ def check_unused(
     for name in input_names:
         if name not in used:
             message = (
-                f"入力 {name} からつないだノードが, 出力に届きません"
-                if name in referenced else f"入力 {name} は使われていません"
+                f"入力 {name} からつないだノードが、出力に届きません。"
+                if name in referenced else f"入力 {name} は使われていません。"
             )
             analysis.issues.append(Issue(
                 "warning", "unused_input", message,
@@ -1885,7 +1887,7 @@ def lookup_unit(name: str) -> UnitSpec:
     subgraphs = LOCAL_UNITS.get()
     if name.startswith(SUBGRAPH_PREFIX):
         if subgraphs is None:
-            raise KeyError(f"部分モデル {name} はありません")
+            raise KeyError(f"部分モデル {name} はありません。")
         unit = subgraphs.unit(name[len(SUBGRAPH_PREFIX):])
         return unit
     unit = get_unit(name)
@@ -1947,7 +1949,7 @@ class Subgraphs:
         if subgraphs is not None and not isinstance(subgraphs, dict):
             issues.append(Issue(
                 "error", "invalid_subgraphs",
-                "subgraphs は部分モデルの名前と定義の辞書にしてください",
+                "subgraphs は部分モデルの名前と定義の辞書にしてください。",
                 location="subgraphs"
             ))
         elif isinstance(subgraphs, dict):
@@ -2001,14 +2003,14 @@ class Subgraphs:
         if name in self.units:
             return self.units[name]
         if name not in self.specs:
-            raise KeyError(f"部分モデル {name} はありません")
+            raise KeyError(f"部分モデル {name} はありません。")
         unit_name = SUBGRAPH_PREFIX + name
         if name in self.stack:
             cycle = " → ".join([*self.stack[self.stack.index(name):], name])
             unit = UnitSpec(
                 name=unit_name, category="sub", source="subgraph",
                 available=False,
-                reason=f"部分モデルが互いに使い合っています ({cycle})"
+                reason=f"部分モデルが互いに使い合っています ({cycle})。"
             )
             return unit
 
@@ -2027,7 +2029,7 @@ class Subgraphs:
             if not isinstance(spec, dict):
                 inner.append(Issue(
                     "error", "invalid_subgraph",
-                    "部分モデルは定義の辞書にしてください"
+                    "部分モデルは定義の辞書にしてください。"
                 ))
                 analysis = Analysis(issues=inner)
             else:
@@ -2079,8 +2081,8 @@ class Subgraphs:
             inputs=input_ports, outputs=output_ports,
             available=not errors,
             reason=(
-                f"部分モデル {name} の中にエラーがあります. 先に部分モデルの"
-                "中のエラーを直してください" if errors else ""
+                f"部分モデル {name} の中にエラーがあります。先に部分モデルの"
+                "中のエラーを直してください。" if errors else ""
             ),
             code_name=class_name_of(name)
         )
@@ -2192,7 +2194,7 @@ def check_unused_subgraphs(
         if SUBGRAPH_PREFIX + name not in used:
             analysis.issues.append(Issue(
                 "warning", "unused_subgraph",
-                f"部分モデル {name} はどのノードにも使われていません",
+                f"部分モデル {name} はどのノードにも使われていません。",
                 location=f"subgraphs.{name}", subgraph=name
             ))
 
