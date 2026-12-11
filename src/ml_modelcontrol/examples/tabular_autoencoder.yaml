@@ -3,7 +3,7 @@ name: tabular_autoencoder
 description: >-
   表の行のオートエンコーダー (異常の検知): 行の特徴を全結合の層で縮めてから戻し,
   入力と同じ幅の再構成を返す.
-  学習の step で正常の行だけを入れ, 再構成と入力の二乗誤差を損失にする.
+  学習の step で正常の行だけを入れ, 再構成と入力の二乗誤差を loss にする.
   異常スコアは行ごとの再構成の誤差 (特徴の次元で平均した二乗誤差) で,
   大きいほど異常とみなす.
   入力の幅 (x の shape の 2 番目, enc1 の in_features, dec2 の
@@ -43,7 +43,7 @@ nodes:
     params: {in_features: 8, out_features: 16}
     inputs: dec_act
     ui: {x: 1470, y: 80}
-# 再構成 (異常スコアと損失の計算に使う)
+# 再構成 (異常スコアと loss の計算に使う)
 outputs:
   recon: dec2
 ui:

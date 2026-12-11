@@ -20,7 +20,7 @@ nodes:
     params: {negative_slope: 0.2}
     inputs: fc1
     ui: {x: 470, y: 80}
-  # 本物らしさのロジット (32 → 1. シグモイドは損失の側で掛ける)
+  # 本物らしさのロジット (32 → 1. シグモイドは loss の側で掛ける)
   head:
     unit: nn.Linear
     params: {in_features: 32, out_features: 1}

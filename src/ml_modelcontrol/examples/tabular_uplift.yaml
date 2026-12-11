@@ -7,7 +7,7 @@ description: >-
   (結果が 0 と 1 ならロジット, 額なら値).
   処置の列は入力に入れない.
   学習の step で, 行の処置の値が 1 の行は treated だけ, 0 の行は control
-  だけに損失 (0 と 1 ならロジットの二値の交差エントロピー, 額なら二乗誤差)
+  だけに loss (0 と 1 ならロジットの二値の交差エントロピー, 額なら二乗誤差)
   を付ける.
   行ごとの効果は treated から control を引いた値で, 0 と 1 ならそれぞれを
   シグモイドで確率にしてから引く.
@@ -49,7 +49,7 @@ nodes:
     params: {in_features: 32, out_features: 1}
     inputs: control_act
     ui: {x: 720, y: 260}
-# 処置したときとしないときの結果の予測 (損失と効果の計算に使う)
+# 処置したときとしないときの結果の予測 (loss と効果の計算に使う)
 outputs:
   treated: treated2
   control: control2

@@ -2,7 +2,7 @@ format_version: 1
 name: gan_generator
 description: >-
   GAN の生成器: 乱数のベクトルから偽のデータを作る.
-  学習の step で識別器 (gan_discriminator) に偽を本物と判定させる損失を計算し,
+  学習の step で識別器 (gan_discriminator) に偽を本物と判定させる loss を計算し,
   識別器とは別の最適化手法で交互に更新する
 inputs:
   z: {shape: [8, 16], ui: {x: 0, y: 100}}
