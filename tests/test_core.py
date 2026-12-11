@@ -93,7 +93,7 @@ def test_registry_lists_units() -> None:
     ----------
     None
     """
-    # 一覧は JSON にでき, 入れ物, 損失関数, 遅延初期化の層は対象外
+    # 一覧は JSON にでき, 入れ物, loss 関数, 遅延初期化の層は対象外
     units = describe_units()
     json.dumps(units)
     names = {unit["name"] for unit in units}

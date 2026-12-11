@@ -478,7 +478,7 @@ def torch_unit_classes() -> list[type]:
     Returns
     ----------
     classes: list[type]
-        nn.Module のクラス (入れ物, 土台, 損失関数を除く)
+        nn.Module のクラス (入れ物, 土台, loss 関数を除く)
     """
     # torch.nn の公開された名前から, nn.Module のクラスを選択
     classes = []

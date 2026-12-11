@@ -239,7 +239,7 @@ nodes:
 
 
     def step(model: nn.Module, batch: tuple, phase: str) -> dict:
-        # 1 バッチの損失と指標 (ML-Found が平均して記録する)
+        # 1 バッチの loss と指標 (ML-Found が平均して記録する)
         x, y = batch
         logits = model(x)
         loss = nn.CrossEntropyLoss()(logits, y)

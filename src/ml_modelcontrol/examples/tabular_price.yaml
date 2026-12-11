@@ -10,7 +10,7 @@ description: >-
   勾配が消えないため).
   値段が大きいほど販売数が減る向きはモデルの形では制約しない (向きは記録から学ぶ).
   学習の step で, units と販売数の二乗誤差 (数の小さい整数なら
-  log_input を False にした PoissonNLLLoss でもよい) を損失にする.
+  log_input を False にした PoissonNLLLoss でもよい) を loss にする.
   候補の値段ごとに入力の値段の列だけを置き換えて予測し, (値段 − 原価) ×
   units が最も大きい候補を商品ごとに選ぶ.
   入力の幅 (x の shape の 2 番目, units1 の in_features, 特徴の列の数 +
@@ -40,7 +40,7 @@ nodes:
     unit: nn.Softplus
     inputs: units2
     ui: {x: 970, y: 80}
-# 販売数の予測 (損失と利益の計算に使う)
+# 販売数の予測 (loss と利益の計算に使う)
 outputs:
   units: units_softplus
 ui:

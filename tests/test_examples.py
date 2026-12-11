@@ -233,7 +233,7 @@ def test_role_templates() -> None:
         assert name in descriptions
         assert "学習の step" in descriptions[name], name
 
-    # 推定した出力の名前と形 (損失に使う値と, 類似度の表の形)
+    # 推定した出力の名前と形 (loss に使う値と, 類似度の表の形)
     for name, shapes in ROLE_SHAPES.items():
         result = infer(load_example(name))
         found = {
@@ -542,7 +542,7 @@ def test_tabular_autoencoder_example() -> None:
 def test_tabular_uplift_example() -> None:
     """
     表の行の効果の例が, 処置したときとしないときの 2 つの予測を (バッチ, 1)
-    で出し, 処置の値で片方だけに付けた損失がその枝だけに届くことを確かめる
+    で出し, 処置の値で片方だけに付けた loss がその枝だけに届くことを確かめる
     関数
 
     Parameters
@@ -574,7 +574,7 @@ def test_tabular_uplift_example() -> None:
     assert effect.shape == (6,)
     assert bool((effect.abs() <= 1).all())
 
-    # 処置の群の行だけの損失による勾配の範囲
+    # 処置の群の行だけの loss による勾配の範囲
     model.train()
     treatment = torch.tensor([1, 0, 1, 0, 1, 0])
     labels = torch.tensor([1.0, 0.0, 0.0, 1.0, 1.0, 0.0])
@@ -587,7 +587,7 @@ def test_tabular_uplift_example() -> None:
     assert model.nodes["treated1"].weight.grad is not None
     assert model.nodes["control1"].weight.grad is None
 
-    # 両方の群の損失の和での学習 (両方の枝の最初の層まで届く勾配)
+    # 両方の群の loss の和での学習 (両方の枝の最初の層まで届く勾配)
     model.zero_grad(set_to_none=True)
     outputs = model(rows)
     loss = criterion(
@@ -729,8 +729,8 @@ def test_tabular_price_example() -> None:
 def test_tabular_demand_example() -> None:
     """
     需要の分位点の例が, 入力の幅と水準の数を変えても分位点を (バッチ,
-    水準の数) で出し, 値が負にならず水準の順に下がらないことと, 分位点の
-    損失で学べることを確かめる関数
+    水準の数) で出し, 値が負にならず水準の順に下がらないことと, pinball
+    loss で学べることを確かめる関数
 
     Parameters
     ----------
@@ -766,7 +766,7 @@ def test_tabular_demand_example() -> None:
     assert narrow.shape == (4, 3)
     assert bool((narrow[:, 1:] >= narrow[:, :-1]).all())
 
-    # 分位点の損失での学習 (水準ごとの pinball loss を水準と行で平均)
+    # pinball loss での学習 (水準ごとの pinball loss を水準と行で平均)
     model.train()
     levels = torch.linspace(0.1, 0.9, 9)
     target = torch.tensor([[0.0], [3.0], [7.0], [12.0], [1.0], [40.0]])
