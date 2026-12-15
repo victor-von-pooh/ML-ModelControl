@@ -128,8 +128,9 @@ STATUS_ORDER = ("commercial", "unknown", "noncommercial")
 # Hugging Face の保存場所の名前の形 (組織の名前/モデルの名前. .. は除く)
 HUB_ID_PATTERN = re.compile(r"[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)?")
 
-# 分類ごとの画面の言葉
-STATUS_TEXT = {
+# 分類ごとの画面に出す名前 (キーは classify_license が返す status). 名前は
+# この 1 か所にだけ置き, ML-Inference などはここから読む
+LICENSE_STATUS_NAMES = {
     "commercial": "商用で使える",
     "noncommercial": "商用で使えない",
     "unknown": "商用で使えるか分からない"
@@ -1084,7 +1085,7 @@ def finish_info(info: dict) -> dict:
 
     # 画面にそのまま出す説明 (ライセンス, 分類, 次にすること)
     license_text = info["license"] or "不明"
-    message = f"ライセンス: {license_text} ({STATUS_TEXT[status]})"
+    message = f"ライセンス: {license_text} ({LICENSE_STATUS_NAMES[status]})"
     if info["gated"] and status == "noncommercial":
         message += (
             "。申請制の重みで、研究や評価だけに使い、商用の製品には使わない"

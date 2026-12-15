@@ -5,7 +5,8 @@ from ml_modelcontrol.export import export_python
 from ml_modelcontrol.infer import infer
 from ml_modelcontrol.model import GraphModel, SpecError, build_model
 from ml_modelcontrol.pretrained import (
-    classify_license, clear_pretrained_cache, pretrained_info
+    LICENSE_STATUS_NAMES, classify_license, clear_pretrained_cache,
+    pretrained_info
 )
 from ml_modelcontrol.registry import describe_units, get_unit
 from ml_modelcontrol.spec import (
@@ -24,7 +25,8 @@ except metadata.PackageNotFoundError:
     __version__ = "不明"
 
 __all__ = [
-    "GraphModel", "SpecError", "TEMPLATE_ARGS", "__version__",
+    "GraphModel", "LICENSE_STATUS_NAMES", "SpecError", "TEMPLATE_ARGS",
+    "__version__",
     "adapt_example", "build_model",
     "classify_license", "clear_pretrained_cache", "describe_spec_units",
     "describe_units", "dump_spec", "embed_subgraph", "example_args",

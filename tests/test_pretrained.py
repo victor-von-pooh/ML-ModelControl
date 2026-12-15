@@ -9,8 +9,8 @@ from typing import Any
 import pytest
 
 from ml_modelcontrol import (
-    classify_license, clear_pretrained_cache, describe_units,
-    pretrained_info
+    LICENSE_STATUS_NAMES, classify_license, clear_pretrained_cache,
+    describe_units, pretrained_info
 )
 from ml_modelcontrol import pretrained
 
@@ -237,6 +237,22 @@ def test_classify_license() -> None:
         "cc-by-nd-4.0", "", None
     ):
         assert classify_license(license_id) == "unknown"
+
+
+def test_license_status_names() -> None:
+    """
+    分類の全てに画面に出す名前があり, 余分な名前が無いことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    assert set(LICENSE_STATUS_NAMES) == set(pretrained.STATUS_ORDER)
+    assert all(LICENSE_STATUS_NAMES.values())
 
 
 def test_huggingface_commercial(fake_hub: FakeHub) -> None:
