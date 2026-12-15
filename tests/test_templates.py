@@ -142,3 +142,18 @@ def test_adapt_errors() -> None:
     assert spec["inputs"]["x"]["shape"] == [8, 12]
     assert type(spec["inputs"]["x"]["shape"][1]) is int
     assert load_example("vae")["inputs"]["x"]["shape"] == [8, 16]
+
+
+def test_arg_names_cover_template_args() -> None:
+    """
+    雛形の書き換える引数の全てに日本語の名前があることを確かめる関数
+
+    Returns
+    ----------
+    None
+    """
+    from ml_modelcontrol import ARG_NAMES, TEMPLATE_ARGS
+
+    args = {arg for places in TEMPLATE_ARGS.values() for arg in places}
+    assert set(ARG_NAMES) == args
+    assert all(ARG_NAMES.values())

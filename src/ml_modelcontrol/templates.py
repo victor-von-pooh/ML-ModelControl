@@ -82,6 +82,26 @@ TEMPLATE_ARGS: dict[str, dict[str, list[tuple[str, str, Any, int]]]] = {
 }
 
 
+# 雛形の書き換える引数 (TEMPLATE_ARGS の引数の名前の全て) の日本語の名前.
+# 画面と問題の設定の段階の文は, 写さずにここから読む
+ARG_NAMES: dict[str, str] = {
+    "features": "学習に使う列の数",
+    "latent": "潜在の幅",
+    "noise": "ノイズの幅",
+    "users": "学習用のユーザーの数",
+    "items": "学習用のアイテムの数",
+    "observations": "観測の要素の数",
+    "actions": "行動の数か次元の数",
+    "bottleneck": "縮めた幅",
+    "levels": "学ぶ水準の数",
+    "channels": "チャンネル数",
+    "classes": "クラス数",
+    "points": "点の数",
+    "points_in": "入力の点の数",
+    "points_out": "出す点の数",
+}
+
+
 def example_args(name: str) -> dict[str, int]:
     """
     雛形の, データに合わせて書き換える引数の名前と今の値を返す関数
