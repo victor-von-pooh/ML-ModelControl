@@ -13,7 +13,7 @@ from ml_modelcontrol.spec import (
     dump_spec, embed_subgraph, list_examples, load_example, load_spec
 )
 from ml_modelcontrol.templates import (
-    TEMPLATE_ARGS, adapt_example, example_args
+    ARG_NAMES, TEMPLATE_ARGS, adapt_example, example_args
 )
 from ml_modelcontrol.units import register_unit
 from ml_modelcontrol.validate import describe_spec_units, validate
@@ -25,7 +25,8 @@ except metadata.PackageNotFoundError:
     __version__ = "不明"
 
 __all__ = [
-    "GraphModel", "LICENSE_STATUS_NAMES", "SpecError", "TEMPLATE_ARGS",
+    "ARG_NAMES", "GraphModel", "LICENSE_STATUS_NAMES", "SpecError",
+    "TEMPLATE_ARGS",
     "__version__",
     "adapt_example", "build_model",
     "classify_license", "clear_pretrained_cache", "describe_spec_units",
