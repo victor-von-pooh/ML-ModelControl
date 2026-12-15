@@ -13,7 +13,31 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # 変えたファイルを見て, 下の test のどれを流すかを決める
+  # (決まりは .github/changes.sh). 飛ばしたジョブは skipped として結果に残る.
+  # PR は base と PR の head をマージしたコミットで動くので, 1 つ前のコミット (base) との差を見る.
+  # main への push と手で動かしたときは全てを流す
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      test: ${{ steps.changes.outputs.test }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+      - id: changes
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            git diff --name-only --no-renames HEAD^1 HEAD | bash .github/changes.sh | tee -a "$GITHUB_OUTPUT"
+          else
+            bash .github/changes.sh --all | tee -a "$GITHUB_OUTPUT"
+          fi
+
   test:
+    needs: changes
+    if: needs.changes.outputs.test == 'true'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
