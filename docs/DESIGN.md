@@ -275,6 +275,7 @@ nodes:
 ## 7. 外部のライブラリ
 
 - 外部のライブラリは, 全て追加の依存にする. clone したディレクトリで `pip install -e ".[geometric]"` のようにライブラリごとに選ぶか, `[all]` で全てを入れる (PyPI には公開していない). 入っていない環境でも, 残りの部品は使える. 入っていないライブラリについては, よく使う部品だけを「使えない」として, 理由付きで一覧に出す
+- geometric と monai の追加の依存は, torch を 2.16 未満に固める. torch 2.16 で `torch.jit.script` と `torch.jit.interface` が無くなり, PyTorch Geometric と MONAI を読み込めないため. 2 つのライブラリが torch 2.16 に合わせて直ったら外す
 - 部品の取り込み方は 2 つある. (1) **クラスを集める**: ライブラリのモジュールにある `nn.Module` のクラスを部品にする. PyTorch Geometric と同じく, シグネチャから引数とポートを取り出す (基底クラス, 入れ物のクラス, 別名は除く. 部品だけを受け取る引数は種類 `unit` にして定義に書く. 関数かテンソルを必要とするクラスは「使えない」). (2) **名前で作る**: torchvision と timm のモデルは数が多く, クラスより名前で選ぶ方が分かりやすい. そこで, モデルの名前を引数に持つ 1 つの部品にする. 名前の候補 (`suggestions`) を一覧に付けるが, 候補以外も書ける (新しいモデルのため)
 - 部品の名前は `<接頭辞>.<クラス名>`. 接頭辞はライブラリごとに決め (`tv` は torchvision, `audio` は torchaudio, `smp` は segmentation_models_pytorch, 他はライブラリの名前), 分類は `<接頭辞>_<モジュール>` (`tv_ops`, `kornia_filters` など) にする. 同じライブラリの複数のモジュールに同じ名前のクラスがある場合 (`kornia.augmentation.Normalize` と `kornia.enhance.Normalize` など) は, モジュールの名前を挟んで区別する. 先に集めたモジュールのクラスを `kornia.Normalize`, 後のモジュールのクラスを `kornia.enhance.Normalize` とする
 - 名前で作る部品で, モデルの名前を指定する引数は, ライブラリの関数の引数名に合わせる (`tv.Model` は `name`, `timm.Model` と Hugging Face は `model_name`). 書き出すコードが, そのまま関数の呼び出しになるため. Hugging Face の部品の名前は, transformers のクラスの名前に合わせる. ただし `hf.AutoVisionModel` は, 画像を受け取る `AutoModel` (ViT などの本体) を, テキストのモデルと区別するための名前

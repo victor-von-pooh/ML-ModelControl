@@ -18,7 +18,10 @@ dependencies = [
 
 [project.optional-dependencies]
 geometric = [
-    "torch_geometric>=2.4"
+    "torch_geometric>=2.4",
+    # torch 2.16 で torch.jit.script が無くなり, PyG を
+    # 読み込めない. PyG が 2.16 に合わせて直るまでの間だけ 2.16 未満に固める
+    "torch>=2.6,<2.16"
 ]
 huggingface = [
     "transformers>=4.40"
@@ -39,7 +42,10 @@ kornia = [
     "kornia>=0.7"
 ]
 monai = [
-    "monai>=1.3"
+    "monai>=1.3",
+    # torch 2.16 で torch.jit.interface が無くなり, MONAI を
+    # 読み込めない. MONAI が 2.16 に合わせて直るまでの間だけ 2.16 未満に固める
+    "torch>=2.6,<2.16"
 ]
 smp = [
     "segmentation-models-pytorch>=0.3"
