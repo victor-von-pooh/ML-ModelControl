@@ -372,6 +372,15 @@ def test_partial_load_counts_and_prefix_remap(tmp_path: Path) -> None:
         state["model.blocks.0.weight"]
     )
 
+    # 書いたライセンスは使う人の記載として分類
+    weights["license"] = "apache-2.0"
+    model = build_model(encoder_spec(weights), base_dir=tmp_path, seed=0)
+    info = model.weights_report[0]["license"]
+    assert (info["license"], info["status"]) == ("apache-2.0", "commercial")
+    assert info["unknown_reason"] is None and info["basis"] == "user"
+    assert info["confirmed"] is False and info["redistributable"] is False
+    del weights["license"]
+
     # 既定 (strict) では形の違う重みと新しい重みでエラー
     del weights["strict"]
     with pytest.raises(ValueError, match="strict: false"):
@@ -476,6 +485,9 @@ def test_weights_validation() -> None:
     """
     # 正しい書き方はエラーなし
     assert "invalid_weights" not in codes(encoder_spec({"path": "a.pt"}))
+    assert "invalid_weights" not in codes(
+        encoder_spec({"path": "a.pt", "license": "apache-2.0"})
+    )
 
     # 出どころが無い, 2 つある, hub に file が無い, 知らない項目
     bad = [
@@ -490,6 +502,10 @@ def test_weights_validation() -> None:
                                     "offset": 1}]},
         {"unit": "nn.Missing"},
         {"hub": "../x", "file": "a.bin"},
+        {"path": "a.pt", "license": ""},
+        {"path": "a.pt", "license": ["mit"]},
+        {"hub": "org/name", "file": "a.bin", "license": "mit"},
+        {"unit": "nn.Linear", "license": "mit"},
         "a.pt"
     ]
     for weights in bad:

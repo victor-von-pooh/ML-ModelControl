@@ -37,7 +37,7 @@ NORM_STATS_PREFIXES = ("nn.BatchNorm", "nn.SyncBatchNorm")
 # 外部の重みの項目, 出どころの項目, キーの付け替えの書き方の項目
 WEIGHTS_KEYS = {
     "path", "hub", "file", "revision", "unit", "params", "state_key",
-    "remap", "strict"
+    "remap", "strict", "license"
 }
 WEIGHTS_SOURCES = ("path", "hub", "unit")
 REMAP_PREFIX_KEYS = {"from", "to"}
@@ -1050,7 +1050,8 @@ def check_weights(name: str, weights: Any, issues: list[Issue]) -> None:
     ):
         weights = {key: value for key, value in weights.items()
                    if key != "state_key"}
-    for key in ("path", "hub", "file", "revision", "unit", "state_key"):
+    for key in ("path", "hub", "file", "revision", "unit", "state_key",
+                "license"):
         if key in weights and not (
             isinstance(weights[key], str) and weights[key]
         ):
@@ -1069,7 +1070,7 @@ def check_weights(name: str, weights: Any, issues: list[Issue]) -> None:
             "書いてください (例: model.safetensors)。"
         ))
     for key, source in (("file", "hub"), ("revision", "hub"),
-                        ("params", "unit")):
+                        ("params", "unit"), ("license", "path")):
         if key in weights and source not in weights:
             errors.append((
                 f"weights.{key}", f"{key} は {source} と一緒に書いてください。"
