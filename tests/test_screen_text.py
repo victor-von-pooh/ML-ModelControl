@@ -61,6 +61,17 @@ def test_license_texts() -> None:
         assert_screen_sentence(duty)
     assert_screen_sentence(pretrained.ATTRIBUTION_UNKNOWN)
 
+    # 分からない理由ごとの確認の手順と, 理由を入れた説明の文
+    for reason, steps in pretrained.UNKNOWN_REASON_STEPS.items():
+        assert_screen_sentence(steps)
+        info = pretrained.make_info("file", "base.pt")
+        info["unknown_reason"] = reason
+        assert_screen_sentence(pretrained.finish_info(info)["message"])
+    assert all(
+        not name.endswith("。")
+        for name in pretrained.UNKNOWN_REASON_NAMES.values()
+    )
+
     # 申請制のエラーは理由ごとの説明と, 配布元のページを添えた文
     for reason, text in pretrained.GATED_TEXT.items():
         assert_screen_sentence(text)

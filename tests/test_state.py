@@ -364,7 +364,9 @@ def test_partial_load_counts_and_prefix_remap(tmp_path: Path) -> None:
     ]
     assert report["new_keys"] == ["nodes.block1.bias"]
     assert report["unused_keys"] == ["model.head.weight"]
-    assert report["license"] is None
+    assert report["license"]["status"] == "unknown"
+    assert report["license"]["unknown_reason"] == "local_file"
+    assert report["license"]["basis"] == "user"
     assert torch.equal(
         model.nodes.enc.nodes.block0.weight,
         state["model.blocks.0.weight"]
@@ -538,6 +540,8 @@ def test_hub_source_reads_license(
     assert report["license"]["license"] == "cc-by-nc-4.0"
     assert report["license"]["status"] == "noncommercial"
     assert report["license"]["alert"]
+    assert report["license"]["unknown_reason"] is None
+    assert report["license"]["basis"] == "source"
     assert "Hugging Face" in report["source"]
 
 

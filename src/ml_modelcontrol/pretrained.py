@@ -136,6 +136,42 @@ LICENSE_STATUS_NAMES = {
     "unknown": "商用で使えるか分からない"
 }
 
+# 「商用で使えるか分からない」の理由の印ごとの, 画面に出す理由. 分類の名前と
+# 同じく 1 か所にだけ置き, ML-Provide などはここから読む
+UNKNOWN_REASON_NAMES = {
+    "not_read": "配布元からライセンスを読めなかった",
+    "not_written": "配布元がライセンスを書いていない",
+    "not_in_table": (
+        "自動で判定できないライセンス (独自の条件、利用の制限つき、GPL など)"
+    ),
+    "no_metadata": "ライブラリの重みに、機械で読めるライセンスの情報が無い",
+    "overridden": "読む重みを引数で変えている",
+    "gated": "申請制の重みである",
+    "local_file": "手元のファイルで、出どころが分からない"
+}
+
+# 理由の印ごとの, 使う人が確認する手順 (画面にそのまま出す文)
+UNKNOWN_REASON_STEPS = {
+    "not_read": (
+        "読めなかった原因を直して読み込み直す。直せないときは、配布元の"
+        "ページでライセンスを確認する。"
+    ),
+    "not_written": (
+        "配布元のページとモデルの説明で利用の条件を探し、書かれていなければ"
+        "作者に確認する。"
+    ),
+    "not_in_table": (
+        "配布元の条件を原文で読み、商用で使えるかと利用の制限を確認する。"
+    ),
+    "no_metadata": (
+        "ライブラリの文書で重みの出どころを調べ、元の重みのライセンスと、"
+        "学習に使ったデータのライセンスを確認する。"
+    ),
+    "overridden": "引数で変えた先の重みについて、配布元とライセンスを確認する。",
+    "gated": "配布元のページで申請の条件を読み、商用で使えるかを確認する。",
+    "local_file": "ファイルの入手元を調べ、元の重みのライセンスを確認する。"
+}
+
 # 覚えた Hugging Face の結果を読み直さない秒数 (読めた結果は 1 日,
 # 読めなかった結果はつながった後に読み直せるように 10 分)
 CACHE_SECONDS = 24 * 60 * 60
@@ -700,7 +736,8 @@ def make_info(
         "redistributable": False, "gated": False,
         "alert": True, "message": "", "source": "", "author": None,
         "attribution": "", "credit": None, "size_bytes": None,
-        "url": f"{hub_endpoint()}/{hub_id}" if hub_id else None
+        "url": f"{hub_endpoint()}/{hub_id}" if hub_id else None,
+        "unknown_reason": None, "basis": "source"
     }
 
     return info
@@ -734,6 +771,7 @@ def fill_from_hub(
     if not valid_hub_id(info["hub_id"]) or revision in (".", ".."):
         info["source"] = LOCAL_SOURCE
         info["url"] = None
+        info["unknown_reason"] = "local_file"
         return False
 
     # 読めた場合はライセンスとバージョン, 読めなかった場合は理由を記録
@@ -755,6 +793,7 @@ def fill_from_hub(
             f"Hugging Face から読めなかった ({info['hub_id']}: "
             f"{result['error']})"
         )
+        info["unknown_reason"] = "not_read"
 
     return ok
 
@@ -813,6 +852,7 @@ def timm_info(
             "読めなかった (pretrained_cfg を辞書で書いていて、読む重みの"
             "出どころを確認できない)"
         )
+        info["unknown_reason"] = "overridden"
         return info
 
     # timm と同じく, pretrained_cfg の名前をモデルの名前の重みの名前に
@@ -832,6 +872,7 @@ def timm_info(
         info["source"] = (
             "読めなかった (timm が無いか、timm の知らないモデルの名前)"
         )
+        info["unknown_reason"] = "not_read"
         return info
     if hub_id and fill_from_hub(info, fetch):
         return info
@@ -842,8 +883,10 @@ def timm_info(
             "timm のモデルの設定から読んだ (配布元の説明では確認していない)"
             + (f"。{info['source']}" if info["source"] else "")
         )
+        info["unknown_reason"] = info["unknown_reason"] or "not_read"
     elif not info["source"]:
         info["source"] = "読めなかった (timm のモデルの設定に情報が無い)"
+        info["unknown_reason"] = "no_metadata"
 
     return info
 
@@ -894,6 +937,7 @@ def smp_info(params: dict, fetch: bool) -> dict:
             "読めなかった (segmentation_models_pytorch が無いか、エンコーダーと"
             "重みの組み合わせにリポジトリの情報が無い)"
         )
+        info["unknown_reason"] = "not_read"
 
     return info
 
@@ -923,6 +967,7 @@ def huggingface_info(params: dict, fetch: bool) -> dict:
         info["source"] = (
             LOCAL_SOURCE if model_name else "読めなかった (モデルの名前が空)"
         )
+        info["unknown_reason"] = "local_file" if model_name else "not_read"
         return info
     info = make_info("huggingface", model_name, model_name, revision)
     fill_from_hub(info, fetch)
@@ -955,6 +1000,7 @@ def library_info(spec: UnitSpec, params: dict) -> dict:
         f"読めなかった ({spec.source} の重みには機械で読めるライセンスの"
         "情報が無い。配布元のページで確認する)"
     )
+    info["unknown_reason"] = "no_metadata"
 
     return info
 
@@ -974,7 +1020,8 @@ def check_overrides(info: dict, params: dict) -> dict:
     Returns
     ----------
     info: dict
-        上書きの引数があれば confirmed を偽にし, source に理由を足した情報
+        上書きの引数があれば confirmed を偽にし, source に理由を足し,
+        unknown_reason を overridden にした情報
     """
     # 空でない上書きの引数の名前を並べて理由に追加
     names = [
@@ -987,6 +1034,7 @@ def check_overrides(info: dict, params: dict) -> dict:
             f"{info['source']}。ただし {'、'.join(names)} で読む重みを変えて"
             "いるので、配布元の情報と合うか分からない"
         )
+        info["unknown_reason"] = "overridden"
 
     return info
 
@@ -1059,6 +1107,40 @@ def credit_text(info: dict) -> Optional[str]:
     return credit
 
 
+def unknown_reason(info: dict, status: str) -> Optional[str]:
+    """
+    「商用で使えるか分からない」の理由の印を決める関数
+
+    Parameters
+    ----------
+    info: dict
+        confirmed, gated, licenses と, 読めなかった場合の印
+        (unknown_reason) を持つ情報
+    status: str
+        分類
+
+    Returns
+    ----------
+    reason: Optional[str]
+        UNKNOWN_REASON_NAMES のキーのどれか, 分類が unknown でなければ
+        None
+    """
+    # 配布元の説明で確かめていないものは, 読めなかった所で決めた印 (無ければ
+    # 読めなかったもの). 確かめたものは, 申請制, ライセンスが無い, 表に無いの順
+    if status != "unknown":
+        reason = None
+    elif not info["confirmed"]:
+        reason = info.get("unknown_reason") or "not_read"
+    elif info["gated"]:
+        reason = "gated"
+    elif not info["licenses"]:
+        reason = "not_written"
+    else:
+        reason = "not_in_table"
+
+    return reason
+
+
 def finish_info(info: dict) -> dict:
     """
     読んだライセンスから分類, 再配布, 警告と説明を埋める関数
@@ -1071,8 +1153,8 @@ def finish_info(info: dict) -> dict:
     Returns
     ----------
     info: dict
-        status, redistributable, alert, message, attribution, credit を
-        埋めた情報
+        status, unknown_reason, redistributable, alert, message,
+        attribution, credit を埋めた情報
     """
     # 複数のライセンスは最も厳しいもの. 配布元の説明で確かめていないもの
     # (読めなかった) と申請制の重みは, ライセンスに依らず分からないもの
@@ -1080,29 +1162,24 @@ def finish_info(info: dict) -> dict:
     if status != "noncommercial" and (not info["confirmed"] or info["gated"]):
         status = "unknown"
     info["status"] = status
+    info["unknown_reason"] = unknown_reason(info, status)
     info["redistributable"] = status == "commercial"
     info["alert"] = status != "commercial"
 
-    # 画面にそのまま出す説明 (ライセンス, 分類, 次にすること)
+    # 画面にそのまま出す説明 (ライセンス, 分類, 分からない理由と確認の手順)
     license_text = info["license"] or "不明"
-    message = f"ライセンス: {license_text} ({LICENSE_STATUS_NAMES[status]})"
-    if info["gated"] and status == "noncommercial":
-        message += (
-            "。申請制の重みで、研究や評価だけに使い、商用の製品には使わない"
+    parts = [f"ライセンス: {license_text} ({LICENSE_STATUS_NAMES[status]})。"]
+    reason = info["unknown_reason"]
+    if reason is not None:
+        parts.append(f"{UNKNOWN_REASON_NAMES[reason]}。")
+        parts.append(UNKNOWN_REASON_STEPS[reason])
+    elif info["gated"] and status == "noncommercial":
+        parts.append(
+            "申請制の重みで、研究や評価だけに使い、商用の製品には使わない。"
         )
-    elif info["gated"]:
-        message += "。申請制の重み (配布元のページで条件を確認する)"
     elif status == "noncommercial":
-        message += "。研究や評価だけに使い、商用の製品には使わない"
-    elif not info["confirmed"]:
-        message += (
-            "。配布元の説明で確認できなかったので、配布元のページで確認する"
-        )
-    elif status == "unknown" and info["license"]:
-        message += "。独自の条件か制限つきなので、配布元の条件を原文で確認する"
-    elif status == "unknown":
-        message += "。配布元のページで条件を確認する"
-    info["message"] = message + "。"
+        parts.append("研究や評価だけに使い、商用の製品には使わない。")
+    info["message"] = "".join(parts)
 
     # 表示の義務と出どころの表記の例
     info["attribution"] = attribution_text(info)
@@ -1134,8 +1211,9 @@ def pretrained_info(
     info: Optional[dict]
         ライセンスの情報 (unit, library, model, hub_id, revision,
         pinned_revision, license, licenses, confirmed, status,
-        redistributable, gated, alert, message, source, url, author,
-        attribution, credit, size_bytes), 重みを読まない場合は None
+        unknown_reason, basis, redistributable, gated, alert, message,
+        source, url, author, attribution, credit, size_bytes), 重みを
+        読まない場合は None
     """
     # 重みを読まない部品と引数の値では情報なし
     if params is not None and not isinstance(params, dict):
@@ -1197,6 +1275,35 @@ def hub_weights_info(
     # 配布元の説明から読み, 分類と説明を付加
     info = make_info("huggingface", hub_id, hub_id, revision)
     fill_from_hub(info, fetch, filename)
+    info["unit"] = None
+    info = finish_info(info)
+
+    return info
+
+
+def file_weights_info(written: str) -> dict:
+    """
+    手元のファイルから読む外部の重みのライセンスの情報を返す関数
+
+    定義の weights の path に書いたファイルは配布元が分からないので,
+    分類を unknown, 理由の印を local_file, 分類の元を使う人の記載 (user)
+    にした情報を作る
+
+    Parameters
+    ----------
+    written: str
+        定義に書いたパス
+
+    Returns
+    ----------
+    info: dict
+        ライセンスの情報 (pretrained_info と同じ形. unit は None)
+    """
+    # 配布元の情報が無いので読まずに分からないものとし, 分類と説明を付加
+    info = make_info("file", written)
+    info["source"] = "読めなかった (手元のファイルで、配布元の情報が無い)"
+    info["unknown_reason"] = "local_file"
+    info["basis"] = "user"
     info["unit"] = None
     info = finish_info(info)
 

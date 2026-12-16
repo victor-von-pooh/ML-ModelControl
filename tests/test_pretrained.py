@@ -1,5 +1,6 @@
 import io
 import json
+import types
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -9,8 +10,8 @@ from typing import Any
 import pytest
 
 from ml_modelcontrol import (
-    LICENSE_STATUS_NAMES, classify_license, clear_pretrained_cache,
-    describe_units, pretrained_info
+    LICENSE_STATUS_NAMES, UNKNOWN_REASON_NAMES, UNKNOWN_REASON_STEPS,
+    classify_license, clear_pretrained_cache, describe_units, pretrained_info
 )
 from ml_modelcontrol import pretrained
 
@@ -618,6 +619,7 @@ def test_timm(fake_hub: FakeHub, monkeypatch: pytest.MonkeyPatch) -> None:
     assert fake_hub.calls == [(hub_id, "main")]
     assert info["source"].startswith("timm のモデルの設定から読んだ")
     assert info["license"] and info["status"] == "unknown"
+    assert info["unknown_reason"] == "not_read"
     assert info["alert"] is True and info["pinned_revision"] is None
 
     # 保存場所が読めた場合は Hugging Face のライセンスとバージョン
@@ -634,6 +636,7 @@ def test_timm(fake_hub: FakeHub, monkeypatch: pytest.MonkeyPatch) -> None:
         "timm.Model", {"model_name": "no_such_model", "pretrained": True}
     )
     assert info is not None and info["status"] == "unknown"
+    assert info["unknown_reason"] == "not_read"
 
 
 def test_smp(fake_hub: FakeHub) -> None:
@@ -661,6 +664,12 @@ def test_smp(fake_hub: FakeHub) -> None:
     assert info["hub_id"] == setting["repo_id"]
     assert fake_hub.calls == [(setting["repo_id"], setting["revision"])]
     assert pretrained_info("smp.Unet", {"encoder_weights": None}) is None
+
+    # 符号化器と重みの組み合わせにリポジトリが無いものは読めなかったもの
+    info = pretrained_info("smp.Unet", {"encoder_weights": "no_such"})
+    assert info is not None and info["status"] == "unknown"
+    assert info["unknown_reason"] == "not_read"
+    assert info["basis"] == "source"
 
 
 def test_timm_pretrained_cfg(fake_hub: FakeHub) -> None:
@@ -698,6 +707,7 @@ def test_timm_pretrained_cfg(fake_hub: FakeHub) -> None:
     })
     assert info is not None and info["status"] == "unknown"
     assert "pretrained_cfg" in info["source"]
+    assert info["unknown_reason"] == "overridden"
     assert ("org/apache", "main") not in fake_hub.calls
 
     # 重みの設定の上書きは, 読めたライセンスに依らず確かめていないもの
@@ -707,6 +717,7 @@ def test_timm_pretrained_cfg(fake_hub: FakeHub) -> None:
     })
     assert info is not None and info["confirmed"] is False
     assert "pretrained_cfg_overlay" in info["source"]
+    assert info["unknown_reason"] == "overridden"
 
 
 def test_override_params() -> None:
@@ -1018,3 +1029,97 @@ def test_hub_weights_size() -> None:
         "org/apache", "main", filename="none.bin"
     )
     assert info["size_bytes"] is None
+
+
+def test_unknown_reason_tables() -> None:
+    """
+    理由の印の全てに画面に出す理由と確認の手順があることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    reasons = {
+        "not_read", "not_written", "not_in_table", "no_metadata",
+        "overridden", "gated", "local_file"
+    }
+    assert set(UNKNOWN_REASON_NAMES) == reasons
+    assert set(UNKNOWN_REASON_STEPS) == reasons
+    assert all(UNKNOWN_REASON_NAMES.values())
+    assert all(UNKNOWN_REASON_STEPS.values())
+
+
+def test_unknown_reasons(tmp_path: Path) -> None:
+    """
+    「商用で使えるか分からない」の理由ごとに印を返し, 説明に理由と確認の
+    手順が入ることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 配布元から読めなかった (ネットワークのエラー, 読まない設定, 名前が空)
+    offline = pretrained_info(
+        "hf.AutoModel", {"model_name": "org/apache"}, fetch=False
+    )
+    assert offline is not None
+    empty_name = pretrained.huggingface_info({"model_name": ""}, True)
+    cases = {
+        "not_read": [
+            hf_info("org/missing"), offline, pretrained.finish_info(empty_name)
+        ],
+        "not_written": [hf_info("org/empty"), hf_info("org/bad-tags")],
+        "not_in_table": [hf_info("org/other"), hf_info("org/openrail")],
+        "no_metadata": [pretrained.finish_info(pretrained.library_info(
+            types.SimpleNamespace(source="torchvision", name="tv.Model"),
+            {"name": "resnet18", "weights": "DEFAULT"}
+        ))],
+        "overridden": [
+            hf_info("org/apache", pretrained_path="x.bin"),
+            hf_info("org/gated", pretrained_path="x.bin")
+        ],
+        "gated": [hf_info("org/gated")],
+        "local_file": [
+            hf_info(str(tmp_path)), hf_info("a b"),
+            hf_info("org/apache", revision=".."),
+            pretrained.hub_weights_info("org/apache", "."),
+            pretrained.file_weights_info("base.pt")
+        ]
+    }
+
+    # 印ごとに分類は分からないもので, 説明は印の理由と手順で終わる
+    for reason, infos in cases.items():
+        for info in infos:
+            assert info["status"] == "unknown", reason
+            assert info["unknown_reason"] == reason, info["source"]
+            assert info["message"].endswith(
+                f"{UNKNOWN_REASON_NAMES[reason]}。"
+                f"{UNKNOWN_REASON_STEPS[reason]}"
+            )
+            json.dumps(info)
+
+    # 分類の元は, 手元のファイルの重みだけ使う人の記載
+    for reason, infos in cases.items():
+        for info in infos:
+            expected = "user" if info["library"] == "file" else "source"
+            assert info["basis"] == expected
+    local = pretrained.file_weights_info("base.pt")
+    assert local["unit"] is None and local["model"] == "base.pt"
+    assert local["url"] is None and local["credit"] is None
+
+    # 分からないもの以外は印が無い (申請制で非商用のものも)
+    for name in ("org/apache", "org/noncommercial", "org/gated-nc",
+                 "org/mixed"):
+        info = hf_info(name)
+        assert info["status"] != "unknown"
+        assert info["unknown_reason"] is None and info["basis"] == "source"
+    assert "申請制" in hf_info("org/gated-nc")["message"]
