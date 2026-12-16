@@ -110,6 +110,11 @@ ATTRIBUTION_TABLE = (
 # 表に無いライセンスと, 配布元の説明で確かめられなかった重みの表示の義務
 ATTRIBUTION_UNKNOWN = "配布元の条件を原文で確認し、求められる表示をする。"
 
+# 使う人が定義に書いたライセンスの説明に足す文 (配布元の記載と分けるため)
+USER_BASIS_TEXT = (
+    "使う人の記載による分類で、配布元の記載とは照合していない。"
+)
+
 # 重みの大きさを読むファイル (ライブラリが読む順. 分けたファイルは全ての
 # 合計)
 WEIGHT_FILES = (
@@ -1055,8 +1060,11 @@ def attribution_text(info: dict) -> str:
         配布元の説明で確かめられなかったものと表に無いものは, 原文で確かめる
         案内
     """
-    # 識別子ごとに頭の表から引き, 同じ文はまとめる
-    if not info["confirmed"] or not info["licenses"]:
+    # 識別子ごとに頭の表から引き, 同じ文はまとめる (使う人が書いた
+    # ライセンスも, 確認できたものと同じに引く)
+    if (not info["confirmed"] and not user_written(info)) or (
+        not info["licenses"]
+    ):
         text = ATTRIBUTION_UNKNOWN
         return text
     parts: list[str] = []
@@ -1107,6 +1115,26 @@ def credit_text(info: dict) -> Optional[str]:
     return credit
 
 
+def user_written(info: dict) -> bool:
+    """
+    使う人が書いたライセンスを持つ情報かを返す関数
+
+    Parameters
+    ----------
+    info: dict
+        basis と licenses を持つ情報
+
+    Returns
+    ----------
+    written: bool
+        分類の元が使う人の記載 (user) で, ライセンスがある場合は True
+    """
+    # 分類の元と, ライセンスの有無
+    written = info.get("basis") == "user" and bool(info["licenses"])
+
+    return written
+
+
 def unknown_reason(info: dict, status: str) -> Optional[str]:
     """
     「商用で使えるか分からない」の理由の印を決める関数
@@ -1126,10 +1154,11 @@ def unknown_reason(info: dict, status: str) -> Optional[str]:
         None
     """
     # 配布元の説明で確かめていないものは, 読めなかった所で決めた印 (無ければ
-    # 読めなかったもの). 確かめたものは, 申請制, ライセンスが無い, 表に無いの順
+    # 読めなかったもの). 確かめたものと使う人が書いたものは, 申請制,
+    # ライセンスが無い, 表に無いの順
     if status != "unknown":
         reason = None
-    elif not info["confirmed"]:
+    elif not info["confirmed"] and not user_written(info):
         reason = info.get("unknown_reason") or "not_read"
     elif info["gated"]:
         reason = "gated"
@@ -1157,18 +1186,25 @@ def finish_info(info: dict) -> dict:
         attribution, credit を埋めた情報
     """
     # 複数のライセンスは最も厳しいもの. 配布元の説明で確かめていないもの
-    # (読めなかった) と申請制の重みは, ライセンスに依らず分からないもの
+    # (読めなかった) と申請制の重みは, ライセンスに依らず分からないもの.
+    # ただし使う人が書いたライセンスは, その記載で分類
     status = classify_licenses(info["licenses"])
-    if status != "noncommercial" and (not info["confirmed"] or info["gated"]):
+    unconfirmed = not info["confirmed"] and not user_written(info)
+    if status != "noncommercial" and (unconfirmed or info["gated"]):
         status = "unknown"
     info["status"] = status
     info["unknown_reason"] = unknown_reason(info, status)
-    info["redistributable"] = status == "commercial"
+    # 使う人の記載は配布元で確認していないので, 再配布しない側
+    info["redistributable"] = (
+        status == "commercial" and info.get("basis") != "user"
+    )
     info["alert"] = status != "commercial"
 
     # 画面にそのまま出す説明 (ライセンス, 分類, 分からない理由と確認の手順)
     license_text = info["license"] or "不明"
     parts = [f"ライセンス: {license_text} ({LICENSE_STATUS_NAMES[status]})。"]
+    if user_written(info):
+        parts.append(USER_BASIS_TEXT)
     reason = info["unknown_reason"]
     if reason is not None:
         parts.append(f"{UNKNOWN_REASON_NAMES[reason]}。")
@@ -1281,30 +1317,51 @@ def hub_weights_info(
     return info
 
 
-def file_weights_info(written: str) -> dict:
+def file_weights_info(
+    written: str, license_text: Optional[str] = None
+) -> dict:
     """
     手元のファイルから読む外部の重みのライセンスの情報を返す関数
 
     定義の weights の path に書いたファイルは配布元が分からないので,
-    分類を unknown, 理由の印を local_file, 分類の元を使う人の記載 (user)
-    にした情報を作る
+    分類の元を使う人の記載 (user) にした情報を作る. weights の license に
+    書いたライセンスは classify_licenses で分類し, 書いていなければ分類を
+    unknown, 理由の印を local_file にする
 
     Parameters
     ----------
     written: str
         定義に書いたパス
+    license_text: Optional[str] = None
+        定義の weights の license に書いたライセンスの識別子 (複数は
+        カンマで区切る). 書いていなければ None
 
     Returns
     ----------
     info: dict
-        ライセンスの情報 (pretrained_info と同じ形. unit は None)
+        ライセンスの情報 (pretrained_info と同じ形. unit は None.
+        配布元で確認していないので confirmed は偽, 再配布は偽)
     """
-    # 配布元の情報が無いので読まずに分からないものとし, 分類と説明を付加
+    # 書いたライセンスの識別子を区切り, 空のものは除外
     info = make_info("file", written)
-    info["source"] = "読めなかった (手元のファイルで、配布元の情報が無い)"
-    info["unknown_reason"] = "local_file"
     info["basis"] = "user"
     info["unit"] = None
+    info["licenses"] = [
+        item.strip() for item in (license_text or "").split(",")
+        if item.strip()
+    ]
+    info["license"] = ", ".join(info["licenses"]) or None
+
+    # 書いていなければ配布元の情報が無いので分からないもの, 書いてあれば
+    # 使う人の記載として分類
+    if info["licenses"]:
+        info["source"] = (
+            "使う人が定義に書いた (手元のファイルで、配布元の記載とは"
+            "照合していない)"
+        )
+    else:
+        info["source"] = "読めなかった (手元のファイルで、配布元の情報が無い)"
+        info["unknown_reason"] = "local_file"
     info = finish_info(info)
 
     return info

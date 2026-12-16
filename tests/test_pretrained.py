@@ -1123,3 +1123,57 @@ def test_unknown_reasons(tmp_path: Path) -> None:
         assert info["status"] != "unknown"
         assert info["unknown_reason"] is None and info["basis"] == "source"
     assert "申請制" in hf_info("org/gated-nc")["message"]
+
+
+def test_file_weights_written_license() -> None:
+    """
+    手元のファイルの重みに書いたライセンスを, 使う人の記載として分類する
+    ことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 書いたライセンスの分類 (複数は最も厳しいもの), 分からない理由
+    cases = {
+        "apache-2.0": ("commercial", None),
+        "cc-by-nc-4.0": ("noncommercial", None),
+        "MIT, cc-by-nc-4.0": ("noncommercial", None),
+        "llama2": ("unknown", "not_in_table")
+    }
+    for written, (status, reason) in cases.items():
+        info = pretrained.file_weights_info("base.pt", written)
+        assert info["status"] == status, written
+        assert info["unknown_reason"] == reason, written
+        assert info["license"] == written
+        assert info["basis"] == "user"
+        assert info["confirmed"] is False
+        assert info["redistributable"] is False
+        assert info["alert"] is (status != "commercial")
+        assert "配布元の記載とは照合していない" in info["source"]
+        assert pretrained.USER_BASIS_TEXT in info["message"]
+        assert info["unit"] is None and info["credit"] is None
+        json.dumps(info)
+
+    # 書いたライセンスの表示の義務と, 分からない理由の手順
+    apache = pretrained.file_weights_info("base.pt", "apache-2.0")
+    assert apache["attribution"] != pretrained.ATTRIBUTION_UNKNOWN
+    assert apache["message"].startswith(
+        "ライセンス: apache-2.0 (商用で使える)。"
+    )
+    llama = pretrained.file_weights_info("base.pt", "llama2")
+    assert llama["message"].endswith(UNKNOWN_REASON_STEPS["not_in_table"])
+
+    # 書いていないものと, 識別子が空のものは出どころが分からないもの
+    for written in (None, "", " , "):
+        info = pretrained.file_weights_info("base.pt", written)
+        assert info["status"] == "unknown"
+        assert info["unknown_reason"] == "local_file"
+        assert info["license"] is None and info["licenses"] == []
+        assert info["basis"] == "user"
+        assert pretrained.USER_BASIS_TEXT not in info["message"]
+        assert info["attribution"] == pretrained.ATTRIBUTION_UNKNOWN
