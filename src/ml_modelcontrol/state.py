@@ -11,7 +11,9 @@ import torch
 from torch import nn
 
 from ml_modelcontrol.libraries import import_quietly
-from ml_modelcontrol.pretrained import hub_weights_info, pretrained_info
+from ml_modelcontrol.pretrained import (
+    file_weights_info, hub_weights_info, pretrained_info
+)
 from ml_modelcontrol.registry import get_unit
 
 # 報告に並べるキーの数の上限 (使わない重みは数千になることがあるため)
@@ -554,7 +556,8 @@ def read_source(
     source: str
         出どころの説明
     license_info: Optional[dict]
-        ライセンスの情報 (読めない出どころは None)
+        ライセンスの情報 (ファイルは出どころが分からないものとしての情報.
+        学習済みの重みを読まない部品は None)
 
     Raises
     ----------
@@ -562,7 +565,8 @@ def read_source(
         ファイルが無い場合, 読んでよいディレクトリの外の場合, 読めない
         場合, 部品が使えない場合
     """
-    # ファイル (相対のパスは元のディレクトリから. 読んでよい所だけ)
+    # ファイル (相対のパスは元のディレクトリから. 読んでよい所だけ.
+    # ライセンスは配布元が分からないもの)
     license_info: Optional[dict] = None
     state_key = weights.get("state_key")
     if "path" in weights:
@@ -571,6 +575,7 @@ def read_source(
             allowed_path(written, context), written, state_key, context
         )
         source = f"ファイル {written}"
+        license_info = file_weights_info(written)
 
     # Hugging Face の保存場所のファイル (ライセンスは配布元から)
     elif "hub" in weights:
