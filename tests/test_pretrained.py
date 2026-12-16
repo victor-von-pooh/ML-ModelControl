@@ -1154,7 +1154,7 @@ def test_file_weights_written_license() -> None:
         assert info["confirmed"] is False
         assert info["redistributable"] is False
         assert info["alert"] is (status != "commercial")
-        assert "配布元では確認していない" in info["source"]
+        assert "配布元の記載とは照合していない" in info["source"]
         assert pretrained.USER_BASIS_TEXT in info["message"]
         assert info["unit"] is None and info["credit"] is None
         json.dumps(info)

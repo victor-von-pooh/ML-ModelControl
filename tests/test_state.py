@@ -503,6 +503,8 @@ def test_weights_validation() -> None:
         {"unit": "nn.Missing"},
         {"hub": "../x", "file": "a.bin"},
         {"path": "a.pt", "license": ""},
+        {"path": "a.pt", "license": "  "},
+        {"path": "a.pt", "license": " , "},
         {"path": "a.pt", "license": ["mit"]},
         {"hub": "org/name", "file": "a.bin", "license": "mit"},
         {"unit": "nn.Linear", "license": "mit"},

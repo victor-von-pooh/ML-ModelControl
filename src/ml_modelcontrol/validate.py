@@ -1097,6 +1097,14 @@ def check_weights(name: str, weights: Any, issues: list[Issue]) -> None:
             for key, value in weights["params"].items()
             if isinstance(value, dict)
         ]
+    license_text = weights.get("license")
+    if isinstance(license_text, str) and license_text and not (
+        license_text.replace(",", "").strip()
+    ):
+        errors.append((
+            "weights.license", "license にはライセンスの識別子を書いて"
+            "ください (例: apache-2.0)。"
+        ))
     if "strict" in weights and not isinstance(weights["strict"], bool):
         errors.append(("weights.strict", "strict は true か false にして"
                        "ください。"))
