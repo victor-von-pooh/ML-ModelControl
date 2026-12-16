@@ -57,8 +57,10 @@ jobs:
           python-version: ${{ matrix.python-version }}
           cache: pip
           cache-dependency-path: pyproject.toml
-      # CUDA の無い軽い PyTorch を先に入れてから, パッケージとテストの依存を入れる
-      - run: pip install ${{ matrix.torch }} --index-url https://download.pytorch.org/whl/cpu
+      # CUDA の無い軽い PyTorch を先に入れてから, パッケージとテストの依存を入れる.
+      # torch は geometric と monai の extra と同じく 2.16 未満にする (先に 2.16 を
+      # 入れると, 次の pip が PyPI の CUDA 付きの torch に入れ替えるため)
+      - run: pip install ${{ matrix.torch }} "torch<2.16" --index-url https://download.pytorch.org/whl/cpu
       - run: pip install -e ".[${{ matrix.extras }}]"
       - run: pytest -q
       # 1 行 79 文字以内 (CODING_STYLE.md. 日本語も 1 文字と数える)
