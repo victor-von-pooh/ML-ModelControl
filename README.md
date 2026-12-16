@@ -36,7 +36,7 @@ pip install -e ".[dev,all]"      # 外部のライブラリの部品も全て使
 
 - PyPI には公開していないので, clone したディレクトリから入れる. 別の環境 (学習のプロジェクトの仮想環境など) に入れる場合は, `pip install -e <clone したディレクトリ>` か `pip install "ml-modelcontrol @ git+https://github.com/victor-von-pooh/ML-ModelControl.git"` を使う (追加の依存を付ける場合は `ml-modelcontrol[geometric] @ git+...`)
 - PyTorch は, 先に [PyTorch の手順](https://pytorch.org/get-started/locally/) に従って, 環境 (CPU, CUDA) に合うものを入れておく. そうすると, 容量の大きい PyTorch を入れ直さずに済む
-- CI で動作を確認しているのは, Python 3.10 (外部のライブラリの部品を入れない場合) と 3.13 (全て入れた場合) の 2 つ. 3.11 と 3.12 は確認していない. PyTorch Geometric は Python 3.15 では読み込めない (ライブラリ側の問題). グラフの部品を使う場合は 3.13 までを使う
+- CI (ubuntu の上で, CPU の PyTorch) で動作を確認しているのは, Python 3.10 (外部のライブラリの部品を入れない場合) と 3.13 (全て入れた場合) の 2 つ. 他の版は確認していない. PyTorch Geometric は Python 3.15 では読み込めない (ライブラリ側の問題). グラフの部品を使う場合は 3.13 までを使う
 
 ## 使い方
 
