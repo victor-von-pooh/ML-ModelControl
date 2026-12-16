@@ -540,6 +540,8 @@ def test_hub_source_reads_license(
     assert report["license"]["license"] == "cc-by-nc-4.0"
     assert report["license"]["status"] == "noncommercial"
     assert report["license"]["alert"]
+    assert report["license"]["unknown_reason"] is None
+    assert report["license"]["basis"] == "source"
     assert "Hugging Face" in report["source"]
 
 

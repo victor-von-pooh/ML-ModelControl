@@ -619,6 +619,7 @@ def test_timm(fake_hub: FakeHub, monkeypatch: pytest.MonkeyPatch) -> None:
     assert fake_hub.calls == [(hub_id, "main")]
     assert info["source"].startswith("timm のモデルの設定から読んだ")
     assert info["license"] and info["status"] == "unknown"
+    assert info["unknown_reason"] == "not_read"
     assert info["alert"] is True and info["pinned_revision"] is None
 
     # 保存場所が読めた場合は Hugging Face のライセンスとバージョン
@@ -635,6 +636,7 @@ def test_timm(fake_hub: FakeHub, monkeypatch: pytest.MonkeyPatch) -> None:
         "timm.Model", {"model_name": "no_such_model", "pretrained": True}
     )
     assert info is not None and info["status"] == "unknown"
+    assert info["unknown_reason"] == "not_read"
 
 
 def test_smp(fake_hub: FakeHub) -> None:
@@ -662,6 +664,12 @@ def test_smp(fake_hub: FakeHub) -> None:
     assert info["hub_id"] == setting["repo_id"]
     assert fake_hub.calls == [(setting["repo_id"], setting["revision"])]
     assert pretrained_info("smp.Unet", {"encoder_weights": None}) is None
+
+    # 符号化器と重みの組み合わせにリポジトリが無いものは読めなかったもの
+    info = pretrained_info("smp.Unet", {"encoder_weights": "no_such"})
+    assert info is not None and info["status"] == "unknown"
+    assert info["unknown_reason"] == "not_read"
+    assert info["basis"] == "source"
 
 
 def test_timm_pretrained_cfg(fake_hub: FakeHub) -> None:
@@ -699,6 +707,7 @@ def test_timm_pretrained_cfg(fake_hub: FakeHub) -> None:
     })
     assert info is not None and info["status"] == "unknown"
     assert "pretrained_cfg" in info["source"]
+    assert info["unknown_reason"] == "overridden"
     assert ("org/apache", "main") not in fake_hub.calls
 
     # 重みの設定の上書きは, 読めたライセンスに依らず確かめていないもの
@@ -708,6 +717,7 @@ def test_timm_pretrained_cfg(fake_hub: FakeHub) -> None:
     })
     assert info is not None and info["confirmed"] is False
     assert "pretrained_cfg_overlay" in info["source"]
+    assert info["unknown_reason"] == "overridden"
 
 
 def test_override_params() -> None:
@@ -1073,10 +1083,15 @@ def test_unknown_reasons(tmp_path: Path) -> None:
             types.SimpleNamespace(source="torchvision", name="tv.Model"),
             {"name": "resnet18", "weights": "DEFAULT"}
         ))],
-        "overridden": [hf_info("org/apache", pretrained_path="x.bin")],
+        "overridden": [
+            hf_info("org/apache", pretrained_path="x.bin"),
+            hf_info("org/gated", pretrained_path="x.bin")
+        ],
         "gated": [hf_info("org/gated")],
         "local_file": [
             hf_info(str(tmp_path)), hf_info("a b"),
+            hf_info("org/apache", revision=".."),
+            pretrained.hub_weights_info("org/apache", "."),
             pretrained.file_weights_info("base.pt")
         ]
     }
