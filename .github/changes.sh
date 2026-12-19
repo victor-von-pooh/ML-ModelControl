@@ -27,7 +27,7 @@ jobs_for() {
     # 文書
     docs/* | LICENSE) return ;;
   esac
-  # 上の階の md (TODO.md, CLAUDE.md など) は文書
+  # 上の階の md (CLAUDE.md など) は文書
   if [[ $1 != */* && $1 == *.md ]]; then
     return
   fi

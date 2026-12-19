@@ -1,6 +1,6 @@
 # 設計
 
-ML-ModelControl の今の設計と決まりをまとめる. まだやっていないことは [TODO.md](../TODO.md) にある.
+ML-ModelControl の今の設計と決まりをまとめる.
 
 ## 1. 役割と位置づけ
 
