@@ -201,14 +201,21 @@ def test_example_build_and_export(
     """
     from ml_modelcontrol import build_model, export_python
 
-    # 使うライブラリが無い例と, Hugging Face の例と既製の重みを読む例 (組み
-    # 立てにネットワークが要る) は飛ばし
+    # 使うライブラリが無い例と, Hugging Face の例 (組み立てにネットワークが
+    # 要る) は飛ばし
     spec = load_example(name)
     units = {node["unit"] for node in spec["nodes"].values()}
     skip_missing(units)
     if any(unit.startswith("hf.") for unit in units):
         pytest.skip("Hugging Face の例は組み立てにネットワークを使います")
-    # 部分モデル (sub.) は登録簿に無く, 引数では重みを読まない
+
+    # 書き出したコードがこのライブラリを読み込まないこと
+    code = export_python(spec)
+    assert "from ml_modelcontrol" not in code
+    assert "import ml_modelcontrol" not in code
+
+    # 既製の重みを読む例は, 組み立てにネットワークが要るので書き出しまで
+    # (部分モデル (sub.) は登録簿に無く, 引数では重みを読まない)
     if any(
         pretrained_info(node["unit"], node.get("params"), fetch=False)
         for node in spec["nodes"].values()
@@ -216,10 +223,6 @@ def test_example_build_and_export(
     ):
         pytest.skip("既製の重みを読む例は組み立てにネットワークを使います")
 
-    # 書き出したコードがこのライブラリを読み込まないことと, 組み立て
-    code = export_python(spec)
-    assert "from ml_modelcontrol" not in code
-    assert "import ml_modelcontrol" not in code
     model = build_model(spec, seed=0).eval()
 
     # このライブラリを読み込めない状態で書き出したコードを実行
