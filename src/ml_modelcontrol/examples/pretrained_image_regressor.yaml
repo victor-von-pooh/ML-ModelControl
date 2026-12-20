@@ -1,0 +1,21 @@
+format_version: 1
+name: pretrained_image_regressor
+description: ImageNet で学習した既製の重みの resnet18 (torchvision) で画像を読み, 後ろの全結合 (頭) で値を 1 つ出すモデル. 既製の重みを元に学ぶ作り方 (頭だけ, 一部, 全体の微調整) の画像の回帰の雛形. 頭の in_features は resnet18 が出す 1000 (torchvision が必要. 組み立てでは重みを取得するのでネットワークを使う)
+inputs:
+  image: {shape: [4, 3, 224, 224], ui: {x: 0, y: 100}}
+nodes:
+  backbone:
+    unit: tv.Model
+    params: {name: resnet18, weights: IMAGENET1K_V1}
+    inputs: image
+    ui: {x: 240, y: 80}
+  head:
+    unit: nn.Linear
+    params: {in_features: 1000, out_features: 1}
+    inputs: backbone
+    ui: {x: 520, y: 80}
+outputs:
+  value: head
+ui:
+  outputs:
+    value: {x: 780, y: 100}

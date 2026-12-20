@@ -239,30 +239,44 @@ def test_example_build_and_export(
     assert_same_output(expected, actual)
 
 
-def test_pretrained_image_classifier() -> None:
+@pytest.mark.parametrize(
+    ("name", "output", "width"),
+    [
+        ("pretrained_image_classifier", "logits", 10),
+        ("pretrained_image_regressor", "value", 1),
+    ],
+)
+def test_pretrained_image_examples(
+    name: str, output: str, width: int
+) -> None:
     """
-    既製の重みの画像の分類の例が, 既製の重みを読むノードを持ち, 頭が既製の
-    モデルの出力の幅を読むことを確かめる関数
+    既製の重みの画像の例 (分類と回帰) が, 既製の重みを読むノードを持ち, 頭が
+    既製のモデルの出力の幅を読むことを確かめる関数
 
     学習のスクリプト (ML-Quest の雛形) は, 部品の引数で学習済みの重みを読む
     ノードを既製の重みとみなし, 作り方に合わせて止めるため
 
     Parameters
     ----------
-    None
+    name: str
+        例の名前
+    output: str
+        出力の名前
+    width: int
+        出力の最後の次元の大きさ (クラス数か, 回帰なら 1)
 
     Returns
     ----------
     None
     """
     # 重みを読むのは backbone だけ (ネットワークを使わずに判定)
-    spec = load_example("pretrained_image_classifier")
+    spec = load_example(name)
     found = [
-        name for name, node in spec["nodes"].items()
+        node_name for node_name, node in spec["nodes"].items()
         if pretrained_info(node["unit"], node.get("params"), fetch=False)
     ]
     assert found == ["backbone"]
-    assert spec["outputs"] == {"logits": "head"}
+    assert spec["outputs"] == {output: "head"}
 
     # 頭の in_features は既製のモデルの出力の幅 (torchvision が無ければ
     # 形の推定を飛ばす)
@@ -270,8 +284,10 @@ def test_pretrained_image_classifier() -> None:
         pytest.skip("torchvision が入っていません")
     result = infer(spec)
     assert result["ok"], result
-    width = result["nodes"]["backbone"]["outputs"]["out"]["shape"][-1]
-    assert width == spec["nodes"]["head"]["params"]["in_features"]
+    backbone = result["nodes"]["backbone"]["outputs"]["out"]["shape"][-1]
+    assert backbone == spec["nodes"]["head"]["params"]["in_features"]
+    batch = spec["inputs"]["image"]["shape"][0]
+    assert result["outputs"][output]["shape"] == [batch, width]
 
 
 def test_role_templates() -> None:
