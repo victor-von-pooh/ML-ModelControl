@@ -1068,8 +1068,8 @@ def torchvision_info(spec: UnitSpec, params: dict) -> dict:
     Returns
     ----------
     info: dict
-        分からないものとしての情報に, url, size_bytes, num_params を足した
-        もの (分からないものは None)
+        ライセンスが分からない扱いの情報に url, size_bytes, num_params を
+        足したもの. 知らない名前なら None
     """
     # torchvision が無いか, 知らない名前なら library_info のまま
     info = library_info(spec, params)
@@ -1082,8 +1082,8 @@ def torchvision_info(spec: UnitSpec, params: dict) -> dict:
     except (KeyError, ValueError, AttributeError):
         return info
 
-    # 文書のページは, 作る関数のモジュール (detection などの下の階は
-    # その階まで) と関数の名前から作る (quantized_resnet18 の関数は
+    # 文書のページは, 作る関数のモジュール (detection などのサブパッケージ
+    # はそこまで) と関数の名前から作る (quantized_resnet18 の関数は
     # quantization の resnet18 なので, 一覧の名前でなく関数の名前)
     module = builder.__module__.split(".")
     page = ".".join(module[:3] if len(module) > 3 else module[:2])
