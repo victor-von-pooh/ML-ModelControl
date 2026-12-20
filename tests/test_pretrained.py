@@ -20,6 +20,7 @@ HUB = {
     "org/apache": {
         "sha": "a" * 40, "gated": False, "author": "Org",
         "cardData": {"license": "apache-2.0"},
+        "safetensors": {"parameters": {"F32": 110}, "total": 110},
         "tags": ["license:apache-2.0"],
         "siblings": [
             {"rfilename": "config.json", "size": 10},
@@ -30,6 +31,7 @@ HUB = {
     },
     "org/sharded": {
         "sha": "6" * 40, "cardData": {"license": "cc-by-4.0"},
+        "safetensors": {"total": True},
         "siblings": [
             {"rfilename": "model-00001-of-00002.safetensors", "size": 300},
             {"rfilename": "model-00002-of-00002.safetensors",
@@ -568,7 +570,8 @@ def test_token_not_in_info(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_torchvision_unknown(fake_hub: FakeHub) -> None:
     """
-    torchvision の重みは読まずに分からないものとすることを確かめる関数
+    torchvision の重みはライセンスを分からないものとし, 大きさ, パラメータの
+    数, 文書のページをネットワークを使わずに返すことを確かめる関数
 
     Parameters
     ----------
@@ -585,7 +588,44 @@ def test_torchvision_unknown(fake_hub: FakeHub) -> None:
     )
     assert info is not None and info["status"] == "unknown"
     assert info["source"].startswith("読めなかった")
+    assert info["unknown_reason"] == "no_metadata"
     assert pretrained_info("tv.Model", {"name": "resnet18"}) is None
+
+    # 大きさ (torchvision の重みの情報の MiB から), パラメータの数, 文書の
+    # ページ. 型の名前を付けた重みの名前でも同じ
+    docs = "https://docs.pytorch.org/vision/stable/models/generated/"
+    for weights in ("IMAGENET1K_V1", "ResNet18_Weights.IMAGENET1K_V1"):
+        info = pretrained_info(
+            "tv.Model", {"name": "resnet18", "weights": weights}
+        )
+        assert info is not None
+        assert info["num_params"] == 11689512
+        assert abs(info["size_bytes"] - 46830571) < 1024 * 1024 // 1000
+        assert info["url"] == f"{docs}torchvision.models.resnet18.html"
+        assert info["credit"] is None
+
+    # 下の階のモデル (detection) と, 一覧の名前と関数の名前が違うモデル
+    # (quantized_resnet18 は quantization の resnet18)
+    info = pretrained_info(
+        "tv.Model",
+        {"name": "fasterrcnn_resnet50_fpn", "weights": "DEFAULT"}
+    )
+    assert info is not None and info["url"] == (
+        f"{docs}torchvision.models.detection.fasterrcnn_resnet50_fpn.html"
+    )
+    info = pretrained_info(
+        "tv.Model", {"name": "quantized_resnet18", "weights": "DEFAULT"}
+    )
+    assert info is not None and info["url"] == (
+        f"{docs}torchvision.models.quantization.resnet18.html"
+    )
+
+    # 知らない重みの名前は大きさを返さず, 知らないモデルはページも返さない
+    info = pretrained_info("tv.Model", {"name": "resnet18", "weights": "x"})
+    assert info is not None and info["size_bytes"] is None
+    assert info["num_params"] is None and info["url"] is not None
+    info = pretrained_info("tv.Model", {"name": "nothing", "weights": "x"})
+    assert info is not None and info["url"] is None
     assert fake_hub.calls == []
 
 
@@ -950,6 +990,7 @@ def test_attribution_and_size() -> None:
     # ディレクトリのものは数えない)
     info = hf_info("org/apache")
     assert info["size_bytes"] == 440
+    assert info["num_params"] == 110
     assert info["author"] == "Org"
     assert "NOTICE" in info["attribution"]
     assert info["credit"] == (
@@ -960,6 +1001,7 @@ def test_attribution_and_size() -> None:
     # 分けたファイルは合計 (LFS の大きさも読む). 作者が無ければ組織の名前
     info = hf_info("org/sharded")
     assert info["size_bytes"] == 500
+    assert info["num_params"] is None
     assert "作者の名前" in info["attribution"]
     assert info["credit"].startswith("org の org/sharded")
 
@@ -1025,6 +1067,8 @@ def test_hub_weights_size() -> None:
         "org/apache", "main", filename="pytorch_model.bin"
     )
     assert info["size_bytes"] == 500
+    # パラメータの数は保存場所の safetensors の全てから数えた値なので返さない
+    assert info["num_params"] is None
     info = pretrained.hub_weights_info(
         "org/apache", "main", filename="none.bin"
     )

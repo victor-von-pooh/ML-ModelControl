@@ -177,6 +177,12 @@ UNKNOWN_REASON_STEPS = {
     "local_file": "ファイルの入手元を調べ、元の重みのライセンスを確認する。"
 }
 
+# torchvision のモデルの文書のページ (モデルを作る関数の名前ごと. 末尾に
+# 「<モジュール>.<関数の名前>.html」を付ける)
+TORCHVISION_DOCS = (
+    "https://docs.pytorch.org/vision/stable/models/generated/"
+)
+
 # 覚えた Hugging Face の結果を読み直さない秒数 (読めた結果は 1 日,
 # 読めなかった結果はつながった後に読み直せるように 10 分)
 CACHE_SECONDS = 24 * 60 * 60
@@ -562,6 +568,30 @@ def files_from_metadata(metadata: dict) -> dict[str, int]:
     return files
 
 
+def params_from_metadata(metadata: dict) -> Optional[int]:
+    """
+    Hugging Face のモデルの情報からパラメータの数を取り出す関数
+
+    Parameters
+    ----------
+    metadata: dict
+        API の JSON
+
+    Returns
+    ----------
+    count: Optional[int]
+        safetensors の重みのパラメータの数 (safetensors.total), 無ければ
+        None
+    """
+    # Hugging Face が safetensors のファイルから数えた値 (他の形式は無い)
+    tensors = metadata.get("safetensors")
+    count = tensors.get("total") if isinstance(tensors, dict) else None
+    if not isinstance(count, int) or isinstance(count, bool) or count < 0:
+        count = None
+
+    return count
+
+
 def weight_size(
     files: dict[str, int], filename: Optional[str] = None
 ) -> Optional[int]:
@@ -616,7 +646,8 @@ def read_hub(hub_id: str, revision: str, fetch: bool) -> dict:
     ----------
     result: dict
         ok (読めたか), licenses, sha, gated, author, files (重みの
-        ファイルの大きさ), error (読めなかった理由)
+        ファイルの大きさ), num_params (パラメータの数), error (読めなかった
+        理由)
     """
     # 期限の内の覚えた結果があれば使用 (保存場所の URL かトークンを変えたら
     # 読み直す. トークンそのものは覚えず hash だけ)
@@ -636,7 +667,8 @@ def read_hub(hub_id: str, revision: str, fetch: bool) -> dict:
     if not fetch or hub_offline():
         result = {
             "ok": False, "licenses": [], "sha": None, "gated": False,
-            "author": None, "files": {}, "error": "ネットワークを使わない設定"
+            "author": None, "files": {}, "num_params": None,
+            "error": "ネットワークを使わない設定"
         }
         return result
 
@@ -650,12 +682,14 @@ def read_hub(hub_id: str, revision: str, fetch: bool) -> dict:
             "sha": sha if isinstance(sha, str) else None,
             "gated": bool(metadata.get("gated")),
             "author": author if isinstance(author, str) and author else None,
-            "files": files_from_metadata(metadata), "error": ""
+            "files": files_from_metadata(metadata),
+            "num_params": params_from_metadata(metadata), "error": ""
         }
     except HubError as error:
         result = {
             "ok": False, "licenses": [], "sha": None, "gated": False,
-            "author": None, "files": {}, "error": str(error)
+            "author": None, "files": {}, "num_params": None,
+            "error": str(error)
         }
     with CACHE_LOCK:
         CACHE.pop(key, None)
@@ -741,6 +775,7 @@ def make_info(
         "redistributable": False, "gated": False,
         "alert": True, "message": "", "source": "", "author": None,
         "attribution": "", "credit": None, "size_bytes": None,
+        "num_params": None,
         "url": f"{hub_endpoint()}/{hub_id}" if hub_id else None,
         "unknown_reason": None, "basis": "source"
     }
@@ -752,8 +787,8 @@ def fill_from_hub(
     info: dict, fetch: bool, filename: Optional[str] = None
 ) -> bool:
     """
-    Hugging Face の情報でライセンス, バージョン, 申請制か, 作者, 重みの大きさを
-    埋める関数
+    Hugging Face の情報でライセンス, バージョン, 申請制か, 作者, 重みの大きさ,
+    パラメータの数を埋める関数
 
     Parameters
     ----------
@@ -790,6 +825,10 @@ def fill_from_hub(
         info["gated"] = result["gated"]
         info["author"] = result["author"]
         info["size_bytes"] = weight_size(result["files"], filename)
+        # パラメータの数は保存場所の safetensors の全てから数えた値なので,
+        # 読むファイルを決めた外部の重みには使わない
+        if filename is None:
+            info["num_params"] = result.get("num_params")
         info["source"] = (
             f"Hugging Face のモデルの説明から読んだ ({info['hub_id']})"
         )
@@ -1006,6 +1045,70 @@ def library_info(spec: UnitSpec, params: dict) -> dict:
         "情報が無い。配布元のページで確認する)"
     )
     info["unknown_reason"] = "no_metadata"
+
+    return info
+
+
+def torchvision_info(spec: UnitSpec, params: dict) -> dict:
+    """
+    torchvision の重みの情報 (大きさ, パラメータの数, 文書のページ) を作る
+    関数
+
+    ライセンスは読めないので library_info と同じく分からないものにし,
+    torchvision が持つ重みの情報 (ネットワークを使わずに読める) から, 選ぶ
+    前に判断する材料だけを足す
+
+    Parameters
+    ----------
+    spec: UnitSpec
+        部品 (tv.Model)
+    params: dict
+        ノードの引数の値 (name, weights)
+
+    Returns
+    ----------
+    info: dict
+        ライセンスが分からない扱いの情報に url, size_bytes, num_params を
+        足したもの. 知らない名前なら None
+    """
+    # torchvision が無いか, 知らない名前なら library_info のまま
+    info = library_info(spec, params)
+    models, _ = import_quietly("torchvision.models")
+    name = params.get("name")
+    if models is None or not isinstance(name, str):
+        return info
+    try:
+        builder = models.get_model_builder(name)
+    except (KeyError, ValueError, AttributeError):
+        return info
+
+    # 文書のページは, 作る関数のモジュール (detection などのサブパッケージ
+    # はそこまで) と関数の名前から作る (quantized_resnet18 の関数は
+    # quantization の resnet18 なので, 一覧の名前でなく関数の名前)
+    module = builder.__module__.split(".")
+    page = ".".join(module[:3] if len(module) > 3 else module[:2])
+    info["url"] = f"{TORCHVISION_DOCS}{page}.{builder.__name__}.html"
+
+    # 重みの情報の大きさ (MiB) とパラメータの数. weights は重みの名前
+    # (IMAGENET1K_V1, DEFAULT) か, 型の名前を付けた名前
+    weights = params.get("weights")
+    if not isinstance(weights, str):
+        return info
+    try:
+        if "." in weights:
+            meta = models.get_weight(weights).meta
+        else:
+            meta = models.get_model_weights(name)[weights].meta
+    except (KeyError, ValueError, AttributeError):
+        return info
+    size = meta.get("_file_size")
+    if isinstance(size, (int, float)) and not isinstance(size, bool) and (
+        size >= 0
+    ):
+        info["size_bytes"] = round(size * 1024 * 1024)
+    count = meta.get("num_params")
+    if isinstance(count, int) and not isinstance(count, bool) and count >= 0:
+        info["num_params"] = count
 
     return info
 
@@ -1248,8 +1351,8 @@ def pretrained_info(
         ライセンスの情報 (unit, library, model, hub_id, revision,
         pinned_revision, license, licenses, confirmed, status,
         unknown_reason, basis, redistributable, gated, alert, message,
-        source, url, author, attribution, credit, size_bytes), 重みを
-        読まない場合は None
+        source, url, author, attribution, credit, size_bytes,
+        num_params), 重みを読まない場合は None
     """
     # 重みを読まない部品と引数の値では情報なし
     if params is not None and not isinstance(params, dict):
@@ -1272,6 +1375,8 @@ def pretrained_info(
         values.get("encoder_weights") is not None
     ):
         info = smp_info(values, fetch)
+    elif spec.name == "tv.Model":
+        info = torchvision_info(spec, values)
     else:
         info = library_info(spec, values)
     info = check_overrides(info, values)
