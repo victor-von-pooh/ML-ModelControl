@@ -110,6 +110,7 @@ code = export_python("model.yaml")       # 同じ計算をする Python のコ�
 - 全結合, 残差, 部分モデル (残差のブロック) を重ねたもの (`stacked_blocks`)
 - CNN, LSTM, Transformer のエンコーダー, GCN
 - BERT の分類 (Hugging Face の BERT と, 部品から組んだ小さな BERT)
+- 既製の重みの画像の分類 (`pretrained_image_classifier`. ImageNet で学習した torchvision の resnet18 の後ろに, 分類する全結合の頭を置く)
 - 役割ごとの雛形: VAE, GAN の生成器と識別器, 拡散モデルのノイズの予測, 対照学習のエンコーダー, 推薦の 2 タワーモデル, 強化学習の方策と価値, 表データのオートエンコーダー (`tabular_autoencoder`), 表データの効果を見積もる T-learner (`tabular_uplift`), 処置を入力に入れて効果を見積もる S-learner (`tabular_uplift_s`), 値段を入力に入れて売れ行きを予測するもの (`tabular_price`), 将来の需要の分位点を予測するもの (`tabular_demand`)
 - 画像の領域分割 (U-Net), 点群の予測 (観測した点から決まった数の点を出す), 点群の分類 (PointNet の形で点群を読み, クラスごとのスコアを出す)
 

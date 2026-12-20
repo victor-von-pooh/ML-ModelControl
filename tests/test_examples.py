@@ -8,9 +8,34 @@ import torch
 from torch import nn
 
 from ml_modelcontrol import (
-    TEMPLATE_ARGS, infer, list_examples, load_example, validate
+    TEMPLATE_ARGS, infer, list_examples, load_example, pretrained_info,
+    validate
 )
 from ml_modelcontrol.infer import example_input
+
+
+def skip_missing(units: set[str]) -> None:
+    """
+    例の部品が使うライブラリが無ければ, テストを飛ばす関数
+
+    Parameters
+    ----------
+    units: set[str]
+        例のノードの部品の名前
+
+    Returns
+    ----------
+    None
+    """
+    # PyTorch Geometric と torchvision は任意の依存
+    if any(unit.startswith("pyg.") for unit in units) and (
+        importlib.util.find_spec("torch_geometric") is None
+    ):
+        pytest.skip("PyTorch Geometric が入っていません")
+    if any(unit.startswith("tv.") for unit in units) and (
+        importlib.util.find_spec("torchvision") is None
+    ):
+        pytest.skip("torchvision が入っていません")
 
 
 @pytest.mark.parametrize(
@@ -34,10 +59,7 @@ def test_example(name: str) -> None:
     # ではモデルの設定を取得するのでネットワークが要る)
     spec = load_example(name)
     units = {node["unit"] for node in spec["nodes"].values()}
-    if any(unit.startswith("pyg.") for unit in units) and (
-        importlib.util.find_spec("torch_geometric") is None
-    ):
-        pytest.skip("PyTorch Geometric が入っていません")
+    skip_missing(units)
     if any(unit.startswith("hf.") for unit in units):
         if importlib.util.find_spec("transformers") is None:
             pytest.skip("transformers が入っていません")
@@ -179,16 +201,20 @@ def test_example_build_and_export(
     """
     from ml_modelcontrol import build_model, export_python
 
-    # 使うライブラリが無い例と, Hugging Face の例 (組み立てにネットワークが
-    # 要る) は飛ばし
+    # 使うライブラリが無い例と, Hugging Face の例と既製の重みを読む例 (組み
+    # 立てにネットワークが要る) は飛ばし
     spec = load_example(name)
     units = {node["unit"] for node in spec["nodes"].values()}
-    if any(unit.startswith("pyg.") for unit in units) and (
-        importlib.util.find_spec("torch_geometric") is None
-    ):
-        pytest.skip("PyTorch Geometric が入っていません")
+    skip_missing(units)
     if any(unit.startswith("hf.") for unit in units):
         pytest.skip("Hugging Face の例は組み立てにネットワークを使います")
+    # 部分モデル (sub.) は登録簿に無く, 引数では重みを読まない
+    if any(
+        pretrained_info(node["unit"], node.get("params"), fetch=False)
+        for node in spec["nodes"].values()
+        if not node["unit"].startswith("sub.")
+    ):
+        pytest.skip("既製の重みを読む例は組み立てにネットワークを使います")
 
     # 書き出したコードがこのライブラリを読み込まないことと, 組み立て
     code = export_python(spec)
@@ -208,6 +234,41 @@ def test_example_build_and_export(
         expected = model(**inputs)
         actual = exported(**inputs)
     assert_same_output(expected, actual)
+
+
+def test_pretrained_image_classifier() -> None:
+    """
+    既製の重みの画像の分類の例が, 既製の重みを読むノードを持ち, 頭が既製の
+    モデルの出力の幅を読むことを確かめる関数
+
+    学習のスクリプト (ML-Quest の雛形) は, 部品の引数で学習済みの重みを読む
+    ノードを既製の重みとみなし, 作り方に合わせて止めるため
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 重みを読むのは backbone だけ (ネットワークを使わずに判定)
+    spec = load_example("pretrained_image_classifier")
+    found = [
+        name for name, node in spec["nodes"].items()
+        if pretrained_info(node["unit"], node.get("params"), fetch=False)
+    ]
+    assert found == ["backbone"]
+    assert spec["outputs"] == {"logits": "head"}
+
+    # 頭の in_features は既製のモデルの出力の幅 (torchvision が無ければ
+    # 形の推定を飛ばす)
+    if importlib.util.find_spec("torchvision") is None:
+        pytest.skip("torchvision が入っていません")
+    result = infer(spec)
+    assert result["ok"], result
+    width = result["nodes"]["backbone"]["outputs"]["out"]["shape"][-1]
+    assert width == spec["nodes"]["head"]["params"]["in_features"]
 
 
 def test_role_templates() -> None:
