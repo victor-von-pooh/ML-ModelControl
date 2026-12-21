@@ -1,12 +1,13 @@
 format_version: 1
 name: conditional_diffusion_denoiser
 description: >-
-  条件付きの拡散モデルのノイズの予測器: ノイズを加えたデータ x, 時刻 t,
+  条件付き拡散モデルのノイズの予測器: ノイズを加えたデータ x, 時刻 t,
   条件のベクトル cond (クラスの one-hot や文の埋め込みなど) から,
   加えたノイズを予測する. 条件の埋め込みは時刻の埋め込みに足す.
   学習の step で時刻を引いて x にノイズを加え, 決めた割合の行の cond を 0 の
   ベクトル (条件なし) に置き換えてから, 予測とノイズの二乗誤差を計算する.
-  生成では cond がある予測と 0 の予測を重みで混ぜる (classifier-free guidance.
+  生成では, cond を渡した予測と 0 のベクトルを渡した予測を, 重みで混ぜる
+  (classifier-free guidance.
   ノイズの加え方, 条件を落とす割合, 生成の繰り返しは学習のコードに書く)
 inputs:
   x: {shape: [8, 16], ui: {x: 0, y: 60}}
@@ -28,8 +29,8 @@ nodes:
     unit: nn.SiLU
     inputs: t_fc
     ui: {x: 720, y: 260}
-  # 条件の埋め込み (10 → 32 → SiLU). 偏りがあるので, 0 のベクトル (条件
-  # なし) も学習する埋め込みになる
+  # 条件の埋め込み (10 → 32 → SiLU). バイアス項があるので, 0 のベクトル
+  # (条件なし) も学習する埋め込みになる
   cond_fc:
     unit: nn.Linear
     params: {in_features: 10, out_features: 32}

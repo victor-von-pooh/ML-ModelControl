@@ -94,7 +94,7 @@ ARG_NAMES: dict[str, str] = {
     "features": "学習に使う列の数",
     "latent": "潜在の幅",
     "noise": "ノイズの幅",
-    "condition": "条件のベクトルの次元",
+    "condition": "条件の次元",
     "users": "学習用のユーザーの数",
     "items": "学習用のアイテムの数",
     "observations": "観測の要素の数",
