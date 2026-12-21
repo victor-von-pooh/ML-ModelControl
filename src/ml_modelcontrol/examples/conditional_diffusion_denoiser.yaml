@@ -1,0 +1,82 @@
+format_version: 1
+name: conditional_diffusion_denoiser
+description: >-
+  条件付き拡散モデルのノイズの予測器: ノイズを加えたデータ x, 時刻 t,
+  条件のベクトル cond (クラスの one-hot や文の埋め込みなど) から,
+  加えたノイズを予測する. 条件の埋め込みは時刻の埋め込みに足す.
+  学習の step で時刻を引いて x にノイズを加え, 決めた割合の行の cond を 0 の
+  ベクトル (条件なし) に置き換えてから, 予測とノイズの二乗誤差を計算する.
+  生成では, cond を渡した予測と 0 のベクトルを渡した予測を, 重みで混ぜる
+  (classifier-free guidance.
+  ノイズの加え方, 条件を落とす割合, 生成の繰り返しは学習のコードに書く)
+inputs:
+  x: {shape: [8, 16], ui: {x: 0, y: 60}}
+  t: {shape: [8], dtype: int64, fill: arange, ui: {x: 0, y: 260}}
+  cond: {shape: [8, 10], ui: {x: 0, y: 460}}
+nodes:
+  # 時刻の埋め込み (正弦波の 32 次元 → 全結合 → SiLU)
+  t_emb:
+    unit: op.SinusoidalEmbedding
+    params: {embedding_dim: 32}
+    inputs: t
+    ui: {x: 220, y: 260}
+  t_fc:
+    unit: nn.Linear
+    params: {in_features: 32, out_features: 32}
+    inputs: t_emb
+    ui: {x: 470, y: 260}
+  t_act:
+    unit: nn.SiLU
+    inputs: t_fc
+    ui: {x: 720, y: 260}
+  # 条件の埋め込み (10 → 32 → SiLU). バイアス項があるので, 0 のベクトル
+  # (条件なし) も学習する埋め込みになる
+  cond_fc:
+    unit: nn.Linear
+    params: {in_features: 10, out_features: 32}
+    inputs: cond
+    ui: {x: 470, y: 460}
+  cond_act:
+    unit: nn.SiLU
+    inputs: cond_fc
+    ui: {x: 720, y: 460}
+  # 時刻と条件の埋め込みの和
+  emb:
+    unit: op.Add
+    inputs: {xs: [t_act, cond_act]}
+    ui: {x: 970, y: 360}
+  # データの埋め込み (16 → 32)
+  x_fc:
+    unit: nn.Linear
+    params: {in_features: 16, out_features: 32}
+    inputs: x
+    ui: {x: 470, y: 60}
+  # データと, 時刻と条件の埋め込みの和
+  add:
+    unit: op.Add
+    inputs: {xs: [x_fc, emb]}
+    ui: {x: 1220, y: 160}
+  # ノイズを予測する全結合 (32 → 32 → 16)
+  act1:
+    unit: nn.SiLU
+    inputs: add
+    ui: {x: 1470, y: 160}
+  fc1:
+    unit: nn.Linear
+    params: {in_features: 32, out_features: 32}
+    inputs: act1
+    ui: {x: 1720, y: 160}
+  act2:
+    unit: nn.SiLU
+    inputs: fc1
+    ui: {x: 1970, y: 160}
+  head:
+    unit: nn.Linear
+    params: {in_features: 32, out_features: 16}
+    inputs: act2
+    ui: {x: 2220, y: 160}
+outputs:
+  noise: head
+ui:
+  outputs:
+    noise: {x: 2470, y: 180}
