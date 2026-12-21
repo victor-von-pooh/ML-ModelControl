@@ -26,6 +26,12 @@ TEMPLATE_ARGS: dict[str, dict[str, list[tuple[str, str, Any, int]]]] = {
         "features": [("input", "x", 1, 1), ("param", "x_fc", "in_features", 1),
                      ("param", "head", "out_features", 1)],
     },
+    "conditional_diffusion_denoiser": {
+        "features": [("input", "x", 1, 1), ("param", "x_fc", "in_features", 1),
+                     ("param", "head", "out_features", 1)],
+        "condition": [("input", "cond", 1, 1),
+                      ("param", "cond_fc", "in_features", 1)],
+    },
     "contrastive_encoder": {
         "features": [("input", "x", 1, 1),
                      ("param", "fc1", "in_features", 1)],
@@ -88,6 +94,7 @@ ARG_NAMES: dict[str, str] = {
     "features": "学習に使う列の数",
     "latent": "潜在の幅",
     "noise": "ノイズの幅",
+    "condition": "条件のベクトルの次元",
     "users": "学習用のユーザーの数",
     "items": "学習用のアイテムの数",
     "observations": "観測の要素の数",

@@ -16,6 +16,7 @@ OUTPUT_WIDTHS = {
     "vae": [("recon", 1, "features"), ("mu", 1, "latent")],
     "gan_generator": [("fake", 1, "features")],
     "diffusion_denoiser": [("noise", 1, "features")],
+    "conditional_diffusion_denoiser": [("noise", 1, "features")],
     "policy_value": [("logits", 1, "actions")],
     "tabular_autoencoder": [("recon", 1, "features")],
     "tabular_demand": [("quantiles", 1, "levels")],

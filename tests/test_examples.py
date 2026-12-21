@@ -8,8 +8,8 @@ import torch
 from torch import nn
 
 from ml_modelcontrol import (
-    TEMPLATE_ARGS, infer, list_examples, load_example, pretrained_info,
-    validate
+    TEMPLATE_ARGS, adapt_example, infer, list_examples, load_example,
+    pretrained_info, validate
 )
 from ml_modelcontrol.infer import example_input
 
@@ -101,9 +101,9 @@ def test_example_names() -> None:
 # 効果の見積もり, 価格の最適化, 需要の予測と発注)
 ROLE_TEMPLATES = [
     "vae", "gan_generator", "gan_discriminator", "diffusion_denoiser",
-    "contrastive_encoder", "two_tower_retrieval", "policy_value",
-    "tabular_autoencoder", "tabular_uplift", "tabular_uplift_s",
-    "tabular_price", "tabular_demand"
+    "conditional_diffusion_denoiser", "contrastive_encoder",
+    "two_tower_retrieval", "policy_value", "tabular_autoencoder",
+    "tabular_uplift", "tabular_uplift_s", "tabular_price", "tabular_demand"
 ]
 
 # 雛形の出力の名前ごとの形 (入力の例のバッチは 8)
@@ -112,6 +112,7 @@ ROLE_SHAPES = {
     "gan_generator": {"fake": [8, 24]},
     "gan_discriminator": {"logit": [8, 1]},
     "diffusion_denoiser": {"noise": [8, 16]},
+    "conditional_diffusion_denoiser": {"noise": [8, 16]},
     "contrastive_encoder": {"embedding": [8, 16], "similarity": [8, 8]},
     "two_tower_retrieval": {
         "score": [8, 8], "user_embedding": [8, 16],
@@ -320,6 +321,45 @@ def test_role_templates() -> None:
             key: output["shape"] for key, output in result["outputs"].items()
         }
         assert found == shapes, name
+
+
+def test_conditional_diffusion_denoiser() -> None:
+    """
+    条件付きの拡散の雛形が, 条件のベクトルと 0 のベクトル (条件なし) の
+    どちらでも予測したノイズを x と同じ形で返し, 条件で予測が変わることを
+    確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    from ml_modelcontrol import build_model
+
+    # 条件の次元を変えた定義を組み立てて, 1 回の順伝播
+    spec = adapt_example(
+        "conditional_diffusion_denoiser", {"features": 12, "condition": 5}
+    )
+    assert list(spec["inputs"]) == ["x", "t", "cond"]
+    result = infer(spec)
+    assert result["ok"], result
+    assert result["outputs"]["noise"]["shape"] == [8, 12]
+    model = build_model(spec, seed=0).eval()
+    generator = torch.Generator().manual_seed(0)
+    x = torch.randn(4, 12, generator=generator)
+    t = torch.arange(4)
+    cond = torch.randn(4, 5, generator=generator)
+    with torch.no_grad():
+        conditioned = model(x=x, t=t, cond=cond)
+        unconditioned = model(x=x, t=t, cond=torch.zeros(4, 5))
+    assert conditioned.shape == x.shape
+    assert unconditioned.shape == x.shape
+
+    # 条件のある予測と条件なしの予測は違う (guidance で混ぜる 2 つ)
+    assert not torch.allclose(conditioned, unconditioned)
 
 
 def test_vae_sampling(monkeypatch: pytest.MonkeyPatch) -> None:
