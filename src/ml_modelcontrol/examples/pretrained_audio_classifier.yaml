@@ -1,0 +1,26 @@
+format_version: 1
+name: pretrained_audio_classifier
+description: 既製の重みの Whisper の最も小さいモデル (openai/whisper-tiny) のエンコーダーで音声を読み, フレームで平均した表現を後ろの全結合 (頭) で分類するモデル. 既製の重みを元に学ぶ作り方 (頭だけ, 一部, 全体の微調整) の音声の分類の雛形. 入力は, ML-EDA で同じモデルの特徴を取り出して書き出した input_features (16 kHz の音声を 30 秒にそろえたメルスペクトログラム. メルの数 80, フレームの数 3000). 頭の in_features は whisper-tiny の隠れ層の 384 (transformers が必要. 組み立てでは重みを, 形の推定ではモデルの設定を取得するのでネットワークを使う)
+inputs:
+  input_features: {shape: [2, 80, 3000], ui: {x: 0, y: 100}}
+nodes:
+  backbone:
+    unit: hf.AutoAudioModel
+    params: {model_name: openai/whisper-tiny}
+    inputs: {input_features: input_features}
+    ui: {x: 260, y: 80}
+  pool:
+    unit: op.Mean
+    params: {dim: 1}
+    inputs: "backbone:last_hidden_state"
+    ui: {x: 540, y: 80}
+  head:
+    unit: nn.Linear
+    params: {in_features: 384, out_features: 10}
+    inputs: pool
+    ui: {x: 780, y: 80}
+outputs:
+  logits: head
+ui:
+  outputs:
+    logits: {x: 1020, y: 100}

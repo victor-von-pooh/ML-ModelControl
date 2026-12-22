@@ -1,6 +1,6 @@
 import warnings
 from pathlib import Path
-from typing import Callable, Optional, Union
+from typing import Any, Callable, Optional, Union
 
 import pytest
 import torch
@@ -334,6 +334,194 @@ outputs:
     assert result["ok"], result
     assert result["outputs"]["logits"]["shape"] == [2, 4]
     assert result["outputs"]["hidden"]["shape"] == [2, 5, 8]
+
+
+def save_audio_models(transformers: Any, root: Path) -> tuple[Path, Path]:
+    """
+    小さな Whisper と wav2vec 2.0 を手元に保存する関数
+
+    Parameters
+    ----------
+    transformers: Any
+        transformers のモジュール
+    root: Path
+        保存する親のディレクトリ
+
+    Returns
+    ----------
+    paths: tuple[Path, Path]
+        Whisper (エンコーダーとデコーダーを持つ形) と wav2vec 2.0 (本体だけ) の保存先
+    """
+    # Whisper は文字起こしの形 (エンコーダーとデコーダー) で保存. 入力の
+    # フレームの数は max_source_positions の 2 倍
+    whisper = root / "whisper"
+    config = transformers.WhisperConfig(
+        d_model=8, encoder_layers=1, decoder_layers=1,
+        encoder_attention_heads=2, decoder_attention_heads=2,
+        encoder_ffn_dim=16, decoder_ffn_dim=16, num_mel_bins=4,
+        max_source_positions=6, max_target_positions=6, vocab_size=20,
+        pad_token_id=1, bos_token_id=2, eos_token_id=3,
+        decoder_start_token_id=2
+    )
+    transformers.WhisperForConditionalGeneration(config).save_pretrained(
+        whisper
+    )
+
+    # wav2vec 2.0 は事前学習の本体 (分類の頭が無い) で保存
+    wav2vec = root / "wav2vec"
+    config = transformers.Wav2Vec2Config(
+        hidden_size=8, num_hidden_layers=1, num_attention_heads=2,
+        intermediate_size=16, conv_dim=(4, 4), conv_stride=(5, 2),
+        conv_kernel=(10, 3), num_conv_pos_embeddings=4,
+        num_conv_pos_embedding_groups=2, classifier_proj_size=4
+    )
+    transformers.Wav2Vec2Model(config).save_pretrained(wav2vec)
+    paths = (whisper, wav2vec)
+
+    return paths
+
+
+def test_huggingface_audio_units(tmp_path: Path) -> None:
+    """
+    手元に保存した小さな Whisper と wav2vec 2.0 を音声の部品として読み込み,
+    形を推定でき, 入力の名前の誤りを分かる文で止めることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # Whisper の本体はエンコーダーだけを残し, 分類はロジットを出す
+    transformers = pytest.importorskip("transformers")
+    whisper, wav2vec = save_audio_models(transformers, tmp_path)
+    spec = make_spec(f"""
+inputs:
+  input_features: {{shape: [2, 4, 12]}}
+nodes:
+  body:
+    unit: hf.AutoAudioModel
+    params: {{model_name: "{whisper}", local_files_only: true}}
+    inputs: {{input_features: input_features}}
+  cls:
+    unit: hf.AutoModelForAudioClassification
+    params: {{model_name: "{whisper}", local_files_only: true,
+             num_labels: 3}}
+    inputs: {{input_features: input_features}}
+outputs:
+  hidden: "body:last_hidden_state"
+  logits: "cls:logits"
+""")
+    result = infer(spec)
+    assert result["ok"], result
+    assert result["outputs"]["hidden"]["shape"] == [2, 6, 8]
+    assert result["outputs"]["logits"]["shape"] == [2, 3]
+    model = build_model(spec, seed=0)
+    assert not [
+        key for key in model.state_dict()
+        if key.startswith("nodes.body.") and "decoder" in key
+    ]
+
+    # 書き出したコードも, エンコーダーだけを残して同じ値を出す
+    namespace: dict = {}
+    exec(compile(export_python(spec), "<exported>", "exec"), namespace)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        exported = namespace["Model"]().eval()
+    exported.load_state_dict(model.state_dict())
+    features = torch.randn(2, 4, 12)
+    with torch.no_grad():
+        expected = model.eval()(input_features=features)
+        actual = exported(input_features=features)
+    assert torch.allclose(expected["hidden"], actual["hidden"])
+    assert torch.allclose(expected["logits"], actual["logits"])
+
+    # wav2vec 2.0 は波形とマスクを受け取り, 分類の頭は新しく作る
+    spec = make_spec(f"""
+inputs:
+  input_values: {{shape: [2, 400]}}
+  attention_mask: {{shape: [2, 400], dtype: int64, fill: ones}}
+nodes:
+  cls:
+    unit: hf.AutoModelForAudioClassification
+    params: {{model_name: "{wav2vec}", local_files_only: true,
+             num_labels: 5}}
+    inputs: {{input_values: input_values, attention_mask: attention_mask}}
+outputs:
+  logits: "cls:logits"
+""")
+    result = infer(spec)
+    assert result["ok"], result
+    assert result["outputs"]["logits"]["shape"] == [2, 5]
+
+    # 受け取る名前と違う入力と, 入力の無いノードはそのノードのエラー
+    spec["inputs"] = {"input_features": {"shape": [2, 4, 12]}}
+    spec["nodes"]["cls"]["inputs"] = {"input_features": "input_features"}
+    result = infer(spec)
+    assert result["nodes"]["cls"]["status"] == "error"
+    assert "input_values で受け取ります" in result["nodes"]["cls"]["error"]
+    assert "input_features がつながっています" in (
+        result["nodes"]["cls"]["error"]
+    )
+    spec["inputs"] = {"mask": {"shape": [2, 400], "dtype": "int64"}}
+    spec["nodes"]["cls"]["inputs"] = {"attention_mask": "mask"}
+    result = infer(spec)
+    assert "どちらもつながっていません" in result["nodes"]["cls"]["error"]
+
+    # 文の部品で音声のモデルを読むと, 音声の部品を使うよう案内
+    spec["nodes"]["cls"] = {
+        "unit": "hf.AutoModel",
+        "params": {"model_name": str(wav2vec), "local_files_only": True},
+        "inputs": {"input_ids": "mask"}
+    }
+    result = infer(spec)
+    error = result["nodes"]["cls"]["error"]
+    assert "hf.AutoAudioModel" in error
+    assert "hf.AutoModelForAudioClassification" in error
+
+
+def test_huggingface_audio_registry() -> None:
+    """
+    音声の Hugging Face の部品が, 省略できる 2 つの入力のポートと分類の
+    引数を持ち, transformers が無い環境でも理由付きで一覧に出ることを
+    確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 入力のポートは ML-EDA が書き出す配列と同じ名前で, どれも省略できる
+    for name in ["hf.AutoAudioModel", "hf.AutoModelForAudioClassification"]:
+        unit = get_unit(name)
+        assert [port.name for port in unit.inputs] == [
+            "input_values", "input_features", "attention_mask"
+        ]
+        assert all(port.optional for port in unit.inputs)
+        assert unit.offline == {"pretrained": False}
+        assert "trust_remote_code" not in [
+            param.name for param in unit.params
+        ]
+        if not has_module("transformers"):
+            assert not unit.available
+            assert "pip install -e \".[huggingface]\"" in unit.reason
+    params = {
+        param.name
+        for param in get_unit("hf.AutoModelForAudioClassification").params
+    }
+    assert {"num_labels", "ignore_mismatched_sizes", "revision"} <= params
+    assert "num_labels" not in {
+        param.name for param in get_unit("hf.AutoAudioModel").params
+    }
+    assert [
+        port.name for port in get_unit("hf.AutoAudioModel").outputs
+    ] == ["last_hidden_state"]
 
 
 def test_param_types_of_libraries() -> None:

@@ -55,7 +55,10 @@ GEOMETRIC_NOTES = {
 }
 
 # Hugging Face のモデルの種類 (部品の名前, transformers のクラス, 入力
-# (text は文, image は画像), 説明, 出力ポート, 分類のクラスの数を持つか)
+# (text は文, image は画像, audio は音声), 説明, 出力ポート, 分類のクラスの
+# 数を持つか). 音声のモデルの本体の AutoAudioModel は transformers の
+# クラスの名前ではない. AutoModel で読み, 設定の is_encoder_decoder が真の
+# モデル (Whisper など) ではエンコーダーだけを残す
 HUGGINGFACE_MODELS = [
     (
         "AutoModel", "AutoModel", "text",
@@ -112,6 +115,24 @@ HUGGINGFACE_MODELS = [
         "image",
         "Hugging Face の画像の分類のモデル。出力は分類のロジット",
         [("logits", "分類のロジット (バッチ, num_labels)")], True
+    ),
+    (
+        "AutoAudioModel", "AutoAudioModel", "audio",
+        (
+            "Hugging Face の音声のモデルの本体 (wav2vec 2.0、Whisper など。"
+            "transformers の AutoModel で読み、Whisper のようにエンコーダーと"
+            "デコーダーを持つモデルはエンコーダーだけを残す)。出力は最後の層の"
+            "隠れ状態"
+        ),
+        [("last_hidden_state",
+          "最後の層の隠れ状態 (バッチ, フレーム, 隠れ層)")],
+        False
+    ),
+    (
+        "AutoModelForAudioClassification", "AutoModelForAudioClassification",
+        "audio",
+        "Hugging Face の音声の分類のモデル。出力は分類のロジット",
+        [("logits", "分類のロジット (バッチ, num_labels)")], True
     )
 ]
 
@@ -125,6 +146,27 @@ HUGGINGFACE_INPUTS = {
     ],
     "image": [
         PortSpec("pixel_values", "画像 (バッチ, 3, 高さ, 幅)")
+    ],
+    "audio": [
+        PortSpec(
+            "input_values",
+            (
+                "波形 (バッチ, 標本の数)。wav2vec 2.0 などが受け取る。ML-EDA "
+                "で特徴を取り出して書き出した input_values をつなぐ"
+            ),
+            optional=True
+        ),
+        PortSpec(
+            "input_features",
+            (
+                "メルスペクトログラム (バッチ, メルの数, フレームの数)。Whisper "
+                "などが受け取る。ML-EDA で特徴を取り出して書き出した "
+                "input_features をつなぐ"
+            ),
+            optional=True
+        ),
+        PortSpec("attention_mask", "注意のマスク (1 の位置を使う)",
+                 optional=True)
     ]
 }
 
@@ -152,9 +194,16 @@ class HuggingFaceModel(nn.Module):
         super(HuggingFaceModel, self).__init__()
 
         # transformers のクラスで, 重みを読むか設定だけから作成
-        # 外部のコード (trust_remote_code) は使わない
+        # 外部のコード (trust_remote_code) は不使用. 音声のモデルの本体
+        # (AutoAudioModel) は AutoModel で読み込み
         transformers = importlib.import_module("transformers")
-        model_cls = getattr(transformers, kind)
+        encoder_only = kind == "AutoAudioModel"
+        self.audio = kind in (
+            "AutoAudioModel", "AutoModelForAudioClassification"
+        )
+        model_cls = getattr(
+            transformers, "AutoModel" if encoder_only else kind
+        )
         options: dict[str, Any] = {
             "revision": revision, "local_files_only": local_files_only,
             "trust_remote_code": False
@@ -171,14 +220,24 @@ class HuggingFaceModel(nn.Module):
             )
             self.model = model_cls.from_config(config)
 
+        # エンコーダーとデコーダーを持つ音声のモデル (Whisper など) は
+        # エンコーダーだけを保持
+        # (デコーダーの入力が無いと呼べないため)
+        if encoder_only and getattr(
+            self.model.config, "is_encoder_decoder", False
+        ):
+            self.model = self.model.get_encoder()
+
     def forward(
         self, input_ids: Optional[torch.Tensor] = None,
         attention_mask: Optional[torch.Tensor] = None,
         token_type_ids: Optional[torch.Tensor] = None,
-        pixel_values: Optional[torch.Tensor] = None
+        pixel_values: Optional[torch.Tensor] = None,
+        input_values: Optional[torch.Tensor] = None,
+        input_features: Optional[torch.Tensor] = None
     ) -> Any:
         """
-        単語の番号か画像から, モデルの出力を求める関数
+        単語の番号, 画像, 音声のどれかから, モデルの出力を求める関数
 
         Parameters
         ----------
@@ -190,16 +249,54 @@ class HuggingFaceModel(nn.Module):
             文の区別の番号, None の場合は渡さない
         pixel_values: Optional[torch.Tensor] = None
             画像 (バッチ, 3, 高さ, 幅) (画像のモデルの場合)
+        input_values: Optional[torch.Tensor] = None
+            波形 (バッチ, 標本の数) (wav2vec 2.0 などの音声のモデルの場合)
+        input_features: Optional[torch.Tensor] = None
+            メルスペクトログラム (バッチ, メルの数, フレームの数) (Whisper
+            などの音声のモデルの場合)
 
         Returns
         ----------
         outputs: Any
             transformers のモデルの出力 (last_hidden_state などを持つ)
+
+        Raises
+        ----------
+        ValueError
+            文か画像の部品で音声のモデルを読んだ場合と, 音声のモデルに
+            受け取る名前 (input_values か input_features) の入力だけが
+            つながっていない場合
         """
+        # 音声のモデルを読んだ文か画像の部品は, 音声の部品への案内
+        audio = {"input_values": input_values,
+                 "input_features": input_features}
+        main = getattr(self.model, "main_input_name", None)
+        if main in audio and not self.audio:
+            raise ValueError(
+                f"このモデルは音声を {main} で受け取るので、この部品では"
+                "使えません。音声のモデルには hf.AutoAudioModel か "
+                "hf.AutoModelForAudioClassification を使ってください。"
+            )
+
+        # 入力の名前の確認 (名前が違えば特徴の抽出も違うので, 付け替えずに
+        # エラー)
+        given = [key for key, value in audio.items() if value is not None]
+        if main in audio and given != [main]:
+            found = (
+                f"{' と '.join(given)} がつながっています"
+                if given else "どちらもつながっていません"
+            )
+            raise ValueError(
+                f"このモデルは音声を {main} で受け取りますが、{found}。"
+                "データの分析の段階で、同じモデルの特徴の抽出の手順が"
+                f"書き出した {main} をつないでください。"
+            )
+
         # 渡した値だけをキーワードで受け渡し
         values = {
             "input_ids": input_ids, "attention_mask": attention_mask,
-            "token_type_ids": token_type_ids, "pixel_values": pixel_values
+            "token_type_ids": token_type_ids, "pixel_values": pixel_values,
+            **audio
         }
         kwargs = {
             key: value for key, value in values.items() if value is not None
@@ -363,7 +460,9 @@ def make_huggingface_builder(kind: str) -> Any:
     Parameters
     ----------
     kind: str
-        transformers のクラスの名前 (AutoModel など)
+        transformers のクラスの名前 (AutoModel など). 音声のモデルの本体は
+        AutoAudioModel (AutoModel で読み, エンコーダーとデコーダーを持つ
+        モデルではエンコーダーだけを残す)
 
     Returns
     ----------
