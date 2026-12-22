@@ -957,3 +957,37 @@ def test_role_contract_table() -> None:
         assert outputs == list(infer(spec)["outputs"]), name
         if name in ROLE_SHAPES:
             assert outputs == list(ROLE_SHAPES[name]), name
+
+
+def test_pretrained_audio_example() -> None:
+    """
+    既製の重みの音声の分類の例が, 特徴の抽出の手順が書き出す名前で入力を
+    受け取り, 既製の重みを読むノードの外に頭を持つことを確かめる関数
+
+    頭だけ学習する作り方 (ML-Quest の雛形) は, 既製の重みを読むノードを
+    全て止めるので, 頭が外に無いと学習するものが残らないため
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 重みを読むのは backbone だけ (ネットワークを使わずに判定)
+    spec = load_example("pretrained_audio_classifier")
+    found = [
+        node_name for node_name, node in spec["nodes"].items()
+        if pretrained_info(node["unit"], node.get("params"), fetch=False)
+    ]
+    assert found == ["backbone"]
+    backbone = spec["nodes"]["backbone"]
+    assert backbone["unit"] == "hf.AutoAudioModel"
+    assert backbone["params"] == {"model_name": "openai/whisper-tiny"}
+    assert backbone["inputs"] == {"input_features": "input_features"}
+    assert spec["inputs"]["input_features"]["shape"] == [2, 80, 3000]
+
+    # 頭は whisper-tiny の隠れ層の幅 (384) を読んでクラスごとのスコアを出す
+    assert spec["nodes"]["head"]["params"]["in_features"] == 384
+    assert spec["outputs"] == {"logits": "head"}
