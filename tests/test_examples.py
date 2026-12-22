@@ -8,8 +8,8 @@ import torch
 from torch import nn
 
 from ml_modelcontrol import (
-    TEMPLATE_ARGS, adapt_example, infer, list_examples, load_example,
-    pretrained_info, validate
+    TEMPLATE_ARGS, adapt_example, build_model, infer, list_examples,
+    load_example, pretrained_info, validate
 )
 from ml_modelcontrol.infer import example_input
 
@@ -959,17 +959,20 @@ def test_role_contract_table() -> None:
             assert outputs == list(ROLE_SHAPES[name]), name
 
 
-def test_pretrained_audio_example() -> None:
+def test_pretrained_audio_example(tmp_path: Path) -> None:
     """
-    既製の重みの音声の分類の例が, 特徴の抽出の手順が書き出す名前で入力を
+    既製の重みの音声の分類の例が, ML-EDA が書き出す配列と同じ名前で入力を
     受け取り, 既製の重みを読むノードの外に頭を持つことを確かめる関数
 
     頭だけ学習する作り方 (ML-Quest の雛形) は, 既製の重みを読むノードを
-    全て止めるので, 頭が外に無いと学習するものが残らないため
+    全て止めるので, 頭が外に無いと学習するものが残らないため. 頭の幅と
+    入力の形は, whisper-tiny と同じ次元の小さな設定を手元に保存して, 形の
+    推定と組み立てで確かめる (ネットワークを使わない)
 
     Parameters
     ----------
-    None
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
 
     Returns
     ----------
@@ -988,6 +991,33 @@ def test_pretrained_audio_example() -> None:
     assert backbone["inputs"] == {"input_features": "input_features"}
     assert spec["inputs"]["input_features"]["shape"] == [2, 80, 3000]
 
-    # 頭は whisper-tiny の隠れ層の幅 (384) を読んでクラスごとのスコアを出す
-    assert spec["nodes"]["head"]["params"]["in_features"] == 384
     assert spec["outputs"] == {"logits": "head"}
+
+    # whisper-tiny と同じ次元 (隠れ層 384, メルの数 80, フレームの数 3000)
+    # で層を 1 つにした設定を保存し, 例のモデルの名前を差し替え
+    transformers = pytest.importorskip("transformers")
+    config = transformers.WhisperConfig(
+        d_model=384, num_mel_bins=80, max_source_positions=1500,
+        encoder_layers=1, decoder_layers=1, encoder_attention_heads=6,
+        decoder_attention_heads=6, encoder_ffn_dim=64, decoder_ffn_dim=64,
+        max_target_positions=8, vocab_size=20, pad_token_id=1,
+        bos_token_id=2, eos_token_id=3, decoder_start_token_id=2
+    )
+    transformers.WhisperForConditionalGeneration(config).save_pretrained(
+        tmp_path
+    )
+    backbone["params"] = {
+        "model_name": str(tmp_path), "local_files_only": True
+    }
+
+    # 形の推定と組み立てで, 頭が隠れ層の幅を読み, クラスごとのスコアを出す
+    result = infer(spec)
+    assert result["ok"], result
+    assert result["nodes"]["backbone"]["outputs"]["last_hidden_state"][
+        "shape"
+    ] == [2, 1500, 384]
+    assert result["outputs"]["logits"]["shape"] == [2, 10]
+    model = build_model(spec, seed=0).eval()
+    with torch.no_grad():
+        logits = model(input_features=torch.randn(2, 80, 3000))
+    assert logits.shape == (2, 10)

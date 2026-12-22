@@ -336,7 +336,6 @@ outputs:
     assert result["outputs"]["hidden"]["shape"] == [2, 5, 8]
 
 
-
 def save_audio_models(transformers: Any, root: Path) -> tuple[Path, Path]:
     """
     小さな Whisper と wav2vec 2.0 を手元に保存する関数
@@ -351,7 +350,7 @@ def save_audio_models(transformers: Any, root: Path) -> tuple[Path, Path]:
     Returns
     ----------
     paths: tuple[Path, Path]
-        Whisper (文と組で読む形) と wav2vec 2.0 (本体だけ) の保存先
+        Whisper (エンコーダーとデコーダーを持つ形) と wav2vec 2.0 (本体だけ) の保存先
     """
     # Whisper は文字起こしの形 (エンコーダーとデコーダー) で保存. 入力の
     # フレームの数は max_source_positions の 2 倍
@@ -472,6 +471,17 @@ outputs:
     result = infer(spec)
     assert "どちらもつながっていません" in result["nodes"]["cls"]["error"]
 
+    # 文の部品で音声のモデルを読むと, 音声の部品を使うよう案内
+    spec["nodes"]["cls"] = {
+        "unit": "hf.AutoModel",
+        "params": {"model_name": str(wav2vec), "local_files_only": True},
+        "inputs": {"input_ids": "mask"}
+    }
+    result = infer(spec)
+    error = result["nodes"]["cls"]["error"]
+    assert "hf.AutoAudioModel" in error
+    assert "hf.AutoModelForAudioClassification" in error
+
 
 def test_huggingface_audio_registry() -> None:
     """
@@ -487,7 +497,7 @@ def test_huggingface_audio_registry() -> None:
     ----------
     None
     """
-    # 入力のポートは特徴の抽出の手順が書き出す名前で, どれも省略できる
+    # 入力のポートは ML-EDA が書き出す配列と同じ名前で, どれも省略できる
     for name in ["hf.AutoAudioModel", "hf.AutoModelForAudioClassification"]:
         unit = get_unit(name)
         assert [port.name for port in unit.inputs] == [
@@ -512,6 +522,7 @@ def test_huggingface_audio_registry() -> None:
     assert [
         port.name for port in get_unit("hf.AutoAudioModel").outputs
     ] == ["last_hidden_state"]
+
 
 def test_param_types_of_libraries() -> None:
     """

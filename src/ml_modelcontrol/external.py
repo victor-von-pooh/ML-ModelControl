@@ -56,8 +56,9 @@ GEOMETRIC_NOTES = {
 
 # Hugging Face のモデルの種類 (部品の名前, transformers のクラス, 入力
 # (text は文, image は画像, audio は音声), 説明, 出力ポート, 分類のクラスの
-# 数を持つか). AutoAudioModel は transformers のクラスではなく, AutoModel で
-# 読んでエンコーダーだけを残す印
+# 数を持つか). 音声のモデルの本体の AutoAudioModel は transformers の
+# クラスの名前ではない. AutoModel で読み, 設定の is_encoder_decoder が真の
+# モデル (Whisper など) ではエンコーダーだけを残す
 HUGGINGFACE_MODELS = [
     (
         "AutoModel", "AutoModel", "text",
@@ -119,8 +120,9 @@ HUGGINGFACE_MODELS = [
         "AutoAudioModel", "AutoAudioModel", "audio",
         (
             "Hugging Face の音声のモデルの本体 (wav2vec 2.0、Whisper など。"
-            "transformers の AutoModel で読み、Whisper のように文と組で読む"
-            "モデルはエンコーダーだけを残す)。出力は最後の層の隠れ状態"
+            "transformers の AutoModel で読み、Whisper のようにエンコーダーと"
+            "デコーダーを持つモデルはエンコーダーだけを残す)。出力は最後の層の"
+            "隠れ状態"
         ),
         [("last_hidden_state",
           "最後の層の隠れ状態 (バッチ, フレーム, 隠れ層)")],
@@ -149,8 +151,8 @@ HUGGINGFACE_INPUTS = {
         PortSpec(
             "input_values",
             (
-                "波形 (バッチ, 標本の数)。wav2vec 2.0 などが受け取る。データの"
-                "分析の段階の特徴の抽出の手順が書き出す input_values をつなぐ"
+                "波形 (バッチ, 標本の数)。wav2vec 2.0 などが受け取る。ML-EDA "
+                "で特徴を取り出して書き出した input_values をつなぐ"
             ),
             optional=True
         ),
@@ -158,7 +160,7 @@ HUGGINGFACE_INPUTS = {
             "input_features",
             (
                 "メルスペクトログラム (バッチ, メルの数, フレームの数)。Whisper "
-                "などが受け取る。データの分析の段階の特徴の抽出の手順が書き出す "
+                "などが受け取る。ML-EDA で特徴を取り出して書き出した "
                 "input_features をつなぐ"
             ),
             optional=True
@@ -196,6 +198,9 @@ class HuggingFaceModel(nn.Module):
         # (AutoAudioModel) は AutoModel で読み込み
         transformers = importlib.import_module("transformers")
         encoder_only = kind == "AutoAudioModel"
+        self.audio = kind in (
+            "AutoAudioModel", "AutoModelForAudioClassification"
+        )
         model_cls = getattr(
             transformers, "AutoModel" if encoder_only else kind
         )
@@ -215,7 +220,8 @@ class HuggingFaceModel(nn.Module):
             )
             self.model = model_cls.from_config(config)
 
-        # 文と組で読む音声のモデル (Whisper など) はエンコーダーだけを保持
+        # エンコーダーとデコーダーを持つ音声のモデル (Whisper など) は
+        # エンコーダーだけを保持
         # (デコーダーの入力が無いと呼べないため)
         if encoder_only and getattr(
             self.model.config, "is_encoder_decoder", False
@@ -257,18 +263,27 @@ class HuggingFaceModel(nn.Module):
         Raises
         ----------
         ValueError
-            音声のモデルに, モデルが受け取る名前 (input_values か
-            input_features) の入力だけがつながっていない場合
+            文か画像の部品で音声のモデルを読んだ場合と, 音声のモデルに
+            受け取る名前 (input_values か input_features) の入力だけが
+            つながっていない場合
         """
-        # 音声のモデルが受け取る名前の入力だけがあることの確認
-        # (名前が違えば特徴の抽出も違うので, 付け替えずにエラー)
+        # 音声のモデルを読んだ文か画像の部品は, 音声の部品への案内
         audio = {"input_values": input_values,
                  "input_features": input_features}
         main = getattr(self.model, "main_input_name", None)
+        if main in audio and not self.audio:
+            raise ValueError(
+                f"このモデルは音声を {main} で受け取るので、この部品では"
+                "使えません。音声のモデルには hf.AutoAudioModel か "
+                "hf.AutoModelForAudioClassification を使ってください。"
+            )
+
+        # 入力の名前の確認 (名前が違えば特徴の抽出も違うので, 付け替えずに
+        # エラー)
         given = [key for key, value in audio.items() if value is not None]
         if main in audio and given != [main]:
             found = (
-                f"{'と'.join(given)} がつながっています"
+                f"{' と '.join(given)} がつながっています"
                 if given else "どちらもつながっていません"
             )
             raise ValueError(
@@ -445,7 +460,9 @@ def make_huggingface_builder(kind: str) -> Any:
     Parameters
     ----------
     kind: str
-        transformers のクラスの名前 (AutoModel など)
+        transformers のクラスの名前 (AutoModel など). 音声のモデルの本体は
+        AutoAudioModel (AutoModel で読み, エンコーダーとデコーダーを持つ
+        モデルではエンコーダーだけを残す)
 
     Returns
     ----------
