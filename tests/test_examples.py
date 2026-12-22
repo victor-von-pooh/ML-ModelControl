@@ -992,6 +992,11 @@ def test_pretrained_audio_example(tmp_path: Path) -> None:
     assert spec["inputs"]["input_features"]["shape"] == [2, 80, 3000]
 
     assert spec["outputs"] == {"logits": "head"}
+    # 頭の前で, 本体の出力の全ての件に共通のずれをバッチ正規化で消す
+    assert spec["nodes"]["norm"]["unit"] == "nn.BatchNorm1d"
+    assert spec["nodes"]["norm"]["params"] == {"num_features": 384}
+    assert spec["nodes"]["norm"]["inputs"] == "pool"
+    assert spec["nodes"]["head"]["inputs"] == "norm"
 
     # whisper-tiny と同じ次元 (隠れ層 384, メルの数 80, フレームの数 3000)
     # で層を 1 つにした設定を保存し, 例のモデルの名前を差し替え
