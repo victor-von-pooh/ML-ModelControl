@@ -282,19 +282,21 @@ class HuggingFaceModel(nn.Module):
         extra = {} if num_labels is None else {"num_labels": num_labels}
         if pretrained:
             # 古い形式 (zip でない pickle) の重みしか無いモデルは, 安全な
-            # 読み方 (weights_only) で止まる. その場合は配布元の変換の
-            # ブランチの safetensors で読み直す (安全でない読み方はしない)
-            pickle = importlib.import_module("pickle")
+            # 読み方 (weights_only) で止まる. その場合は, Hub のボットが
+            # safetensors に変換した重みで読み直す (安全でない読み方はしない)
             try:
                 self.model = model_cls.from_pretrained(
                     model_name, **options, **extra,
                     ignore_mismatched_sizes=ignore_mismatched_sizes
                 )
-            except pickle.UnpicklingError:
-                self.model = model_cls.from_pretrained(
-                    model_name, **options, **extra,
-                    ignore_mismatched_sizes=ignore_mismatched_sizes,
-                    use_safetensors=True
+            except Exception as error:
+                if not self.legacy_weights(error):
+                    raise
+                self.model = self.converted_model(
+                    model_cls, model_name, revision, local_files_only,
+                    {**extra,
+                     "ignore_mismatched_sizes": ignore_mismatched_sizes},
+                    error
                 )
         else:
             config = transformers.AutoConfig.from_pretrained(
@@ -329,6 +331,178 @@ class HuggingFaceModel(nn.Module):
             "AutoModelForImageTextToText"
         )
         self.encoded: Optional[tuple] = None
+
+    @staticmethod
+    def legacy_weights(error: BaseException) -> bool:
+        """
+        読み込みのエラーが, 古い形式の重みを安全な読み方で開けなかった
+        ためかを返す関数
+
+        transformers 5 は pickle.UnpicklingError をそのまま出し, 4 は
+        OSError に包んで出す (元の例外は __context__ に残る) ので, 例外の
+        つながりをたどって探す
+
+        Parameters
+        ----------
+        error: BaseException
+            読み込みで出た例外
+
+        Returns
+        ----------
+        legacy: bool
+            つながりに pickle.UnpicklingError があれば True
+        """
+        pickle = importlib.import_module("pickle")
+        seen: set = set()
+        current: Optional[BaseException] = error
+        legacy = False
+        while current is not None and id(current) not in seen:
+            seen.add(id(current))
+            if isinstance(current, pickle.UnpicklingError):
+                legacy = True
+                break
+            current = current.__cause__ or current.__context__
+
+        return legacy
+
+    @staticmethod
+    def converted_weights(
+        model_name: str, local_files_only: bool
+    ) -> Optional[str]:
+        """
+        Hub のボット (SFconvertbot) が safetensors に変換して PR に置いた
+        重みのファイルを探す関数
+
+        先にキャッシュを探し, 無ければ, ネットワークを使ってよいときだけ
+        Hub で探して取る. ボットに変換を頼むこと (第三者のリポジトリに PR
+        を作らせること) はしない. 分けて保存した重みは扱わない
+
+        Parameters
+        ----------
+        model_name: str
+            モデルの名前 (保存場所の名前)
+        local_files_only: bool
+            手元のファイルだけを使うか
+
+        Returns
+        ----------
+        path: Optional[str]
+            変換した model.safetensors の場所 (見つからなければ None)
+        """
+        hub = importlib.import_module("huggingface_hub")
+        constants = importlib.import_module("huggingface_hub.constants")
+        pathlib = importlib.import_module("pathlib")
+
+        # キャッシュの refs/refs/pr の下にある PR を番号の順に見る
+        config = hub.try_to_load_from_cache(model_name, "config.json")
+        if isinstance(config, str):
+            folder = pathlib.Path(config).parents[2] / "refs" / "refs" / "pr"
+            numbers = sorted(
+                int(item.name) for item in (
+                    folder.iterdir() if folder.is_dir() else []
+                ) if item.name.isdigit()
+            )
+            for number in numbers:
+                cached = hub.try_to_load_from_cache(
+                    model_name, "model.safetensors",
+                    revision=f"refs/pr/{number}"
+                )
+                if isinstance(cached, str):
+                    return cached
+        if local_files_only or constants.HF_HUB_OFFLINE:
+            return None
+
+        # transformers と同じ見分け方で, 今の main から作ったボットの PR
+        # を探す (他の利用者の PR は使わない)
+        api = hub.HfApi()
+        main = api.list_repo_commits(model_name)[0].commit_id
+        for discussion in hub.get_repo_discussions(repo_id=model_name):
+            if not (
+                discussion.is_pull_request and discussion.status == "open"
+                and discussion.author == "SFconvertbot"
+                and discussion.title
+                == "Adding `safetensors` variant of this model"
+            ):
+                continue
+            commits = api.list_repo_commits(
+                model_name, revision=discussion.git_reference
+            )
+            if len(commits) > 1 and commits[1].commit_id == main:
+                return hub.hf_hub_download(
+                    model_name, "model.safetensors",
+                    revision=discussion.git_reference
+                )
+
+        return None
+
+    def converted_model(
+        self, model_cls: Any, model_name: str, revision: str,
+        local_files_only: bool, options: dict, error: BaseException
+    ) -> Any:
+        """
+        古い形式の重みしか無いモデルを, 変換した safetensors で読む関数
+
+        main の設定のファイルと変換した重みを一時ディレクトリに並べ,
+        そこから読む (PR の版には設定のファイルが無く, ネットワークが無い
+        と版を指定して読めないため)
+
+        Parameters
+        ----------
+        model_cls: Any
+            transformers のクラス
+        model_name: str
+            モデルの名前
+        revision: str
+            モデルのリビジョン (main のときだけ変換した重みを探す)
+        local_files_only: bool
+            手元のファイルだけを使うか
+        options: dict
+            from_pretrained に渡す残りの引数
+        error: BaseException
+            最初の読み込みで出た例外 (見つからないときにつなぐ)
+
+        Returns
+        ----------
+        model: Any
+            読んだ transformers のモデル
+
+        Raises
+        ----------
+        ValueError
+            変換した重みが見つからない場合
+        """
+        hub = importlib.import_module("huggingface_hub")
+        pathlib = importlib.import_module("pathlib")
+        tempfile = importlib.import_module("tempfile")
+        local = pathlib.Path(model_name).expanduser().is_dir()
+        weights = None
+        if revision == "main" and not local:
+            weights = self.converted_weights(model_name, local_files_only)
+        if weights is None:
+            hint = (
+                "ネットワークにつながった所で一度読むと、Hub で変換した重みを"
+                "手元に置けます。" if local_files_only and not local else ""
+            )
+            raise ValueError(
+                "このモデルの重みは古い形式の pytorch_model.bin しか無く、"
+                "この PyTorch では安全に読めません。safetensors の重みを"
+                f"用意してください。{hint}"
+            ) from error
+
+        # 設定のファイル (読めたものだけ) と変換した重みを並べて読む
+        with tempfile.TemporaryDirectory() as place:
+            folder = pathlib.Path(place)
+            for name in ("config.json", "generation_config.json"):
+                found = hub.try_to_load_from_cache(model_name, name)
+                if isinstance(found, str):
+                    (folder / name).symlink_to(found)
+            (folder / "model.safetensors").symlink_to(weights)
+            model = model_cls.from_pretrained(
+                str(folder), local_files_only=True, trust_remote_code=False,
+                **options
+            )
+
+        return model
 
     def encoder_outputs(
         self, name: str, source: torch.Tensor, mask: Optional[torch.Tensor]
