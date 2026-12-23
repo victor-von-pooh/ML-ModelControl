@@ -575,6 +575,242 @@ def test_huggingface_image_seq2seq_registry() -> None:
         assert not unit.available
 
 
+def legacy_cache(tmp_path: Path, numbers: tuple) -> tuple:
+    """
+    main に設定だけ, 変換の PR (refs/pr/番号) に重みを置いた Hub のキャッシュ
+    を作る関数 (層を 1 つにした Marian を使う)
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+    numbers: tuple
+        重みを置く PR の番号
+
+    Returns
+    ----------
+    found: tuple
+        キャッシュのディレクトリ, モデルの保存場所, 保存した Marian の
+        ディレクトリ
+    """
+    transformers = pytest.importorskip("transformers")
+    saved = tmp_path / "saved"
+    config = transformers.MarianConfig(
+        vocab_size=20, d_model=16, encoder_layers=1, decoder_layers=1,
+        encoder_attention_heads=2, decoder_attention_heads=2,
+        encoder_ffn_dim=32, decoder_ffn_dim=32, max_position_embeddings=32,
+        pad_token_id=19, eos_token_id=0, decoder_start_token_id=19
+    )
+    transformers.MarianMTModel(config).save_pretrained(saved)
+    cache = tmp_path / "hub"
+    repo = cache / "models--org--old"
+    places = [("main", "a" * 40, "config.json")] + [
+        (f"refs/pr/{number}", str(number) * 40, "model.safetensors")
+        for number in numbers
+    ]
+    for revision, commit, file in places:
+        (repo / "refs" / revision).parent.mkdir(parents=True, exist_ok=True)
+        (repo / "refs" / revision).write_text(commit)
+        (repo / "snapshots" / commit).mkdir(parents=True)
+        (repo / "snapshots" / commit / file).write_bytes(
+            (saved / file).read_bytes()
+        )
+    found = (cache, repo, saved)
+
+    return found
+
+
+def test_huggingface_legacy_weights(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    古い形式の重みで安全な読み方が止まったとき, Hub のボットが変換した
+    safetensors で読み直し, それ以外のエラーと見つからないときは読み直さず
+    に止まることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        transformers の読み込み, Hub の問い合わせ, キャッシュの場所を
+        差し替えるもの
+
+    Returns
+    ----------
+    None
+    """
+    import pickle
+
+    transformers = pytest.importorskip("transformers")
+    hub = pytest.importorskip("huggingface_hub")
+    constants = pytest.importorskip("huggingface_hub.constants")
+    from ml_modelcontrol.external import HuggingFaceModel
+
+    cache, repo, saved = legacy_cache(tmp_path, (3,))
+    monkeypatch.setattr(constants, "HF_HUB_CACHE", str(cache))
+    monkeypatch.setattr(constants, "HF_HUB_OFFLINE", False)
+
+    # Hub の名前で読むと古い形式のエラーで止まる (wrapped は transformers 4
+    # と同じく OSError に包み, bare は 5 と同じくそのまま出す). 手元の
+    # ディレクトリからは読める
+    original = transformers.AutoModelForSeq2SeqLM.from_pretrained
+    calls: list = []
+
+    def wrapped(name: str, *args: Any, **kwargs: Any) -> Any:
+        calls.append((name, kwargs))
+        if name == "org/old":
+            try:
+                raise pickle.UnpicklingError("not in the zipfile format")
+            except pickle.UnpicklingError:
+                raise OSError("Unable to load weights")
+        return original(name, *args, **kwargs)
+
+    def bare(name: str, *args: Any, **kwargs: Any) -> Any:
+        calls.append((name, kwargs))
+        if name == "org/old":
+            raise pickle.UnpicklingError("not in the zipfile format")
+        return original(name, *args, **kwargs)
+
+    def network(*args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("ネットワークを使った")
+
+    for name in ("HfApi", "get_repo_discussions", "hf_hub_download"):
+        monkeypatch.setattr(hub, name, network)
+
+    # 手元だけでは, キャッシュの 1 つだけの変換した重みでネットワークを
+    # 使わずに読み直す. 引数はそのまま渡し, 外部のコードは使わない. 読んだ
+    # ファイルを残し, モデルの名前は元の名前に戻す
+    for loader in (wrapped, bare):
+        calls.clear()
+        monkeypatch.setattr(
+            transformers.AutoModelForSeq2SeqLM, "from_pretrained", loader
+        )
+        model = HuggingFaceModel(
+            "AutoModelForSeq2SeqLM", "org/old", local_files_only=True
+        )
+        assert model.model.config.d_model == 16
+        assert len(calls) == 2 and calls[0][0] == "org/old"
+        assert calls[1][1]["trust_remote_code"] is False
+        assert calls[1][1]["ignore_mismatched_sizes"] is False
+        assert calls[1][1]["local_files_only"] is True
+        assert model.weights_file == str(
+            (repo / "snapshots" / ("3" * 40) / "model.safetensors").resolve()
+        )
+        assert model.model.config._name_or_path == "org/old"
+
+    # オフラインの指定でも, 手元だけと同じく Hub を探さない
+    monkeypatch.setattr(constants, "HF_HUB_OFFLINE", True)
+    model = HuggingFaceModel("AutoModelForSeq2SeqLM", "org/old")
+    assert model.weights_file is not None
+    monkeypatch.setattr(constants, "HF_HUB_OFFLINE", False)
+
+    # 読み直さなかったモデルは, 読んだファイルを残さない
+    assert HuggingFaceModel(
+        "AutoModelForSeq2SeqLM", str(saved)
+    ).weights_file is None
+
+    # main 以外のリビジョンでは, キャッシュにあっても探さない
+    with pytest.raises(ValueError, match="safetensors の重みを"):
+        HuggingFaceModel(
+            "AutoModelForSeq2SeqLM", "org/old", revision="v1",
+            local_files_only=True
+        )
+
+    # 手元に 2 つ以上あると, どれがボットのものか分からないので止める
+    second = repo / "snapshots" / ("4" * 40)
+    second.mkdir()
+    (second / "model.safetensors").write_bytes(
+        (saved / "model.safetensors").read_bytes()
+    )
+    (repo / "refs" / "refs" / "pr" / "4").write_text("4" * 40)
+    with pytest.raises(ValueError, match="2 つ以上"):
+        HuggingFaceModel(
+            "AutoModelForSeq2SeqLM", "org/old", local_files_only=True
+        )
+
+    # 手元に無ければ, ネットワークにつないで読むよう添えて止める. 4 は
+    # ボットのものでない PR として, ネットワークの段で残す
+    (repo / "refs" / "refs" / "pr" / "3").unlink()
+    (repo / "refs" / "refs" / "pr" / "4").unlink()
+    with pytest.raises(ValueError, match="ネットワークにつないだ状態で一度"):
+        HuggingFaceModel(
+            "AutoModelForSeq2SeqLM", "org/old", local_files_only=True
+        )
+
+    # ネットワークを使ってよいときは, 今の main から作ったボットの PR を
+    # Hub で探す (他の利用者の PR と, 古い main から作った PR は使わない)
+    class Pull:
+        def __init__(self, author: str, number: int) -> None:
+            self.is_pull_request = True
+            self.status = "open"
+            self.author = author
+            self.title = "Adding `safetensors` variant of this model"
+            self.git_reference = f"refs/pr/{number}"
+
+    class Commit:
+        def __init__(self, commit_id: str) -> None:
+            self.commit_id = commit_id
+
+    class Api:
+        def list_repo_commits(
+            self, name: str, revision: str = "main"
+        ) -> list:
+            parents = {"refs/pr/2": "0" * 40}
+            if revision == "main":
+                return [Commit("a" * 40)]
+            return [Commit("c" * 40), Commit(parents.get(revision, "a" * 40))]
+
+    fetched: list = []
+
+    def download(name: str, file: str, revision: str) -> str:
+        fetched.append(revision)
+        return str(saved / file)
+
+    monkeypatch.setattr(
+        hub, "get_repo_discussions",
+        lambda repo_id: [
+            Pull("someone", 1), Pull("SFconvertbot", 2),
+            Pull("SFconvertbot", 5)
+        ]
+    )
+    monkeypatch.setattr(hub, "HfApi", Api)
+    monkeypatch.setattr(hub, "hf_hub_download", download)
+
+    # キャッシュにボットのものでない PR が 1 つだけあっても, ネットワーク
+    # を使えるときは Hub で確かめたボットの PR を読む
+    (repo / "refs" / "refs" / "pr" / "4").write_text("4" * 40)
+    model = HuggingFaceModel("AutoModelForSeq2SeqLM", "org/old")
+    assert fetched == ["refs/pr/5"]
+    assert model.weights_file == str((saved / "model.safetensors").resolve())
+
+    class Broken:
+        def list_repo_commits(self, *args: Any, **kwargs: Any) -> list:
+            raise ConnectionError("no route")
+
+    # Hub につながらないときは, キャッシュの 1 つだけの変換した重みを使う
+    monkeypatch.setattr(hub, "HfApi", Broken)
+    model = HuggingFaceModel("AutoModelForSeq2SeqLM", "org/old")
+    assert model.weights_file == str(
+        (repo / "snapshots" / ("4" * 40) / "model.safetensors").resolve()
+    )
+
+    # キャッシュにも無ければ, 生のエラーでなく案内して止める
+    (repo / "refs" / "refs" / "pr" / "4").unlink()
+    with pytest.raises(ValueError, match="Hub に問い合わせられません"):
+        HuggingFaceModel("AutoModelForSeq2SeqLM", "org/old")
+
+    # 古い形式でないエラーは読み直さない
+    def missing(name: str, *args: Any, **kwargs: Any) -> Any:
+        raise OSError("no such model")
+
+    monkeypatch.setattr(
+        transformers.AutoModelForSeq2SeqLM, "from_pretrained", missing
+    )
+    with pytest.raises(OSError, match="no such model"):
+        HuggingFaceModel("AutoModelForSeq2SeqLM", "org/old")
+
+
 def test_huggingface_text_seq2seq_registry() -> None:
     """
     文から文への部品が, 元の文の番号とマスクに文の側の入力を足した
