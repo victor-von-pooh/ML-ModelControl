@@ -1100,3 +1100,32 @@ def test_pretrained_speech_to_text_example(tmp_path: Path) -> None:
         mine = model(input_features=features, decoder_input_ids=ids)
         theirs = direct(input_features=features, decoder_input_ids=ids).logits
     assert torch.allclose(mine, theirs, atol=1e-5)
+
+    # 生成のように同じ音声で並びを伸ばして呼ぶと, エンコーダーは 1 回だけ
+    # 計算し, 使い回しても直接呼んだときと同じロジット
+    node = next(
+        module for module in model.modules()
+        if getattr(module, "seq2seq", False)
+    )
+    encoder = node.model.get_encoder()
+    calls = []
+    hook = encoder.register_forward_hook(lambda *args: calls.append(1))
+    features = torch.randn(2, 80, 3000)
+    with torch.no_grad():
+        for length in (1, 2, 3):
+            mine = model(
+                input_features=features, decoder_input_ids=ids[:, :length]
+            )
+            theirs = direct(
+                input_features=features, decoder_input_ids=ids[:, :length]
+            ).logits
+            assert torch.allclose(mine, theirs, atol=1e-5)
+        assert len(calls) == 1
+        # 別の音声では計算し直す
+        model(input_features=features.clone(), decoder_input_ids=ids)
+        assert len(calls) == 2
+    # 学習の状態では使い回さず, 控えも捨てる
+    model.train()
+    model(input_features=features, decoder_input_ids=ids)
+    assert len(calls) == 3 and node.encoded is None
+    hook.remove()

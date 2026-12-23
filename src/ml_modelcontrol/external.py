@@ -252,6 +252,43 @@ class HuggingFaceModel(nn.Module):
         ):
             self.model = self.model.get_encoder()
 
+        # 文を 1 語ずつ生成するとき, 同じ音声のエンコーダーの出力を使い回す
+        # ための控え (音声の tensor, その版, エンコーダーの出力)
+        self.seq2seq = kind == "AutoModelForSpeechSeq2Seq"
+        self.encoded: Optional[tuple] = None
+
+    def encoder_outputs(self, features: torch.Tensor) -> Any:
+        """
+        音声から文へのモデルで, 同じ音声のエンコーダーの出力を使い回す関数
+
+        生成の手順は 1 語ごとにモデル全体を呼ぶので, 使い回さないと毎回
+        エンコーダーを計算し直す. 使い回すのは, 評価の状態で勾配を計算
+        しないときに, 前の呼び出しと同じ tensor (同じ版) を受けたときだけ
+
+        Parameters
+        ----------
+        features: torch.Tensor
+            メルスペクトログラム (バッチ, メルの数, フレームの数)
+
+        Returns
+        ----------
+        outputs: Any
+            エンコーダーの出力 (使い回せないときは None)
+        """
+        # 学習の間と勾配を計算するときは控えを捨てる (重みが変わるため)
+        if self.training or torch.is_grad_enabled():
+            self.encoded = None
+            return None
+        cached = self.encoded
+        if cached is not None and cached[0] is features and (
+            cached[1] == features._version
+        ):
+            return cached[2]
+        outputs = self.model.get_encoder()(input_features=features)
+        self.encoded = (features, features._version, outputs)
+
+        return outputs
+
     def forward(
         self, input_ids: Optional[torch.Tensor] = None,
         attention_mask: Optional[torch.Tensor] = None,
@@ -306,7 +343,8 @@ class HuggingFaceModel(nn.Module):
             raise ValueError(
                 f"このモデルは音声を {main} で受け取るので、この部品では"
                 "使えません。音声のモデルには hf.AutoAudioModel か "
-                "hf.AutoModelForAudioClassification を使ってください。"
+                "hf.AutoModelForAudioClassification を、音声を文に起こす"
+                "には hf.AutoModelForSpeechSeq2Seq を使ってください。"
             )
 
         # 入力の名前の確認 (名前が違えば特徴の抽出も違うので, 付け替えずに
@@ -333,6 +371,13 @@ class HuggingFaceModel(nn.Module):
         kwargs = {
             key: value for key, value in values.items() if value is not None
         }
+        if self.seq2seq and input_features is not None and (
+            decoder_input_ids is not None
+        ):
+            encoded = self.encoder_outputs(input_features)
+            if encoded is not None:
+                kwargs.pop("input_features")
+                kwargs["encoder_outputs"] = encoded
         outputs = self.model(**kwargs)
 
         return outputs
