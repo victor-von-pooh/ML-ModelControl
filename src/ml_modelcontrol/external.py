@@ -55,8 +55,9 @@ GEOMETRIC_NOTES = {
 }
 
 # Hugging Face のモデルの種類 (部品の名前, transformers のクラス, 入力
-# (text は文, image は画像, audio は音声), 説明, 出力ポート, 分類のクラスの
-# 数を持つか). 音声のモデルの本体の AutoAudioModel は transformers の
+# (text は文, image は画像, audio は音声, text_seq2seq は文から文,
+# speech_seq2seq は音声から文), 説明, 出力ポート, 分類のクラスの数を
+# 持つか). 音声のモデルの本体の AutoAudioModel は transformers の
 # クラスの名前ではない. AutoModel で読み, 設定の is_encoder_decoder が真の
 # モデル (Whisper など) ではエンコーダーだけを残す
 HUGGINGFACE_MODELS = [
@@ -421,8 +422,8 @@ class HuggingFaceModel(nn.Module):
             key: value for key, value in values.items() if value is not None
         }
         # エンコーダーとデコーダーを持つモデルでは, エンコーダーに渡す入力
-        # (元の文の番号の並びか音声の特徴) が 1 つのとき, 控えた出力を
-        # 使い回す
+        # (元の文の番号の並びか音声の特徴) が 1 つのとき, 控えた出力の
+        # 使い回し
         sources = [
             key for key in ("input_ids", "input_values", "input_features")
             if key in kwargs

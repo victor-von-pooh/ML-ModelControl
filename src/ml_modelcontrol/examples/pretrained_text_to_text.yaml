@@ -1,6 +1,6 @@
 format_version: 1
 name: pretrained_text_to_text
-description: 既製の重みの日本語から英語への翻訳のモデル (Helsinki-NLP/opus-mt-ja-en. Marian) で, 元の文から出す文を 1 語ずつ出すモデル. 既製の重みを元に学ぶ作り方 (一部, 全体の微調整) の文から文への雛形. 頭を作り直さないので, 微調整の前のモデルとも比べられる. 入力は, ML-EDA で同じモデルの tokenizer で元の文を番号にした input_ids と attention_mask, 正解の文を同じ tokenizer で番号にした並びを 1 つずらした教師の並び decoder_input_ids. 出力は次の番号の語彙ごとのロジット (語彙は 60716) (transformers が必要. 組み立てでは重みを, 形の推定ではモデルの設定を取得するのでネットワークを使う)
+description: 既製の重みで日本語を英語に訳すモデル (Helsinki-NLP/opus-mt-ja-en. Marian). 元の文を受け, 訳文を 1 語ずつ出す. 既製の重みを元に学ぶ作り方 (一部, 全体の微調整) の文から文への雛形. 頭を作り直さないので, 微調整の前のモデルとも比べられる. 入力は, ML-EDA で同じモデルの tokenizer で元の文を番号にした input_ids と attention_mask, 正解の文を同じ tokenizer で番号にした並びを 1 つずらした教師の並び decoder_input_ids. 出力は次の番号の語彙ごとのロジット (語彙は 60716) (transformers が必要. 組み立てでは重みを, 形の推定ではモデルの設定を取得するのでネットワークを使う)
 inputs:
   input_ids: {shape: [2, 16], dtype: int64, ui: {x: 0, y: 40}}
   attention_mask: {shape: [2, 16], dtype: int64, fill: ones, ui: {x: 0, y: 160}}
