@@ -550,6 +550,31 @@ def test_huggingface_speech_seq2seq_registry() -> None:
         assert not unit.available
 
 
+def test_huggingface_text_seq2seq_registry() -> None:
+    """
+    文から文への部品が, 元の文の番号とマスクに文の側の入力を足した
+    ポートを持ち, 語彙ごとのロジットを出すことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    unit = get_unit("hf.AutoModelForSeq2SeqLM")
+    assert [(port.name, port.optional) for port in unit.inputs] == [
+        ("input_ids", False), ("attention_mask", True),
+        ("decoder_input_ids", False), ("decoder_attention_mask", True),
+    ]
+    assert [port.name for port in unit.outputs] == ["logits"]
+    assert "num_labels" not in {param.name for param in unit.params}
+    assert unit.offline == {"pretrained": False}
+    if not has_module("transformers"):
+        assert not unit.available
+
+
 def test_param_types_of_libraries() -> None:
     """
     数の選択肢 (Literal[8, 16]) と Kornia の数の組の引数が, 正しい値を確認で

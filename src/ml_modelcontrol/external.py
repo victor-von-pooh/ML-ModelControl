@@ -143,6 +143,15 @@ HUGGINGFACE_MODELS = [
             "ロジットを返す"
         ),
         [("logits", "語彙ごとのロジット (バッチ, 系列, 語彙)")], False
+    ),
+    (
+        "AutoModelForSeq2SeqLM", "AutoModelForSeq2SeqLM", "text_seq2seq",
+        (
+            "Hugging Face の文から文へのモデル (翻訳の Marian、BART、T5 など)"
+            "。元の文の番号の並びと、出す文の番号の並び (教師の並び) を受け、"
+            "次の番号の語彙ごとのロジットを返す"
+        ),
+        [("logits", "語彙ごとのロジット (バッチ, 系列, 語彙)")], False
     )
 ]
 
@@ -180,9 +189,8 @@ HUGGINGFACE_INPUTS = {
     ]
 }
 
-# 音声から文へのモデルのポート (音声の入力に, 文の側の入力を足す)
-HUGGINGFACE_INPUTS["speech_seq2seq"] = [
-    *HUGGINGFACE_INPUTS["audio"],
+# エンコーダーとデコーダーを持つモデルで, デコーダーに渡すポート
+DECODER_INPUTS = [
     PortSpec(
         "decoder_input_ids",
         (
@@ -191,6 +199,17 @@ HUGGINGFACE_INPUTS["speech_seq2seq"] = [
         )
     ),
     PortSpec("decoder_attention_mask", "文の側の注意のマスク", optional=True)
+]
+
+# 音声から文へのモデルのポート (音声の入力に, 文の側の入力を足す)
+HUGGINGFACE_INPUTS["speech_seq2seq"] = [
+    *HUGGINGFACE_INPUTS["audio"], *DECODER_INPUTS
+]
+
+# 文から文へのモデルのポート (元の文の番号とマスクに, 出す文の側の入力を
+# 足す. Marian や BART は token_type_ids を受け取らないので置かない)
+HUGGINGFACE_INPUTS["text_seq2seq"] = [
+    *HUGGINGFACE_INPUTS["text"][:2], *DECODER_INPUTS
 ]
 
 # Hugging Face のモデルの共通の引数
@@ -252,28 +271,33 @@ class HuggingFaceModel(nn.Module):
         ):
             self.model = self.model.get_encoder()
 
-        # 文を 1 語ずつ生成するとき, 同じ音声のエンコーダーの出力を使い回す
-        # ための控え (音声の tensor, その版, エンコーダーの出力)
-        self.seq2seq = kind == "AutoModelForSpeechSeq2Seq"
+        # 文を 1 語ずつ生成するとき, 同じ入力のエンコーダーの出力を使い回す
+        # ための控え (入力の tensor, その版, エンコーダーの出力)
+        self.seq2seq = kind in (
+            "AutoModelForSpeechSeq2Seq", "AutoModelForSeq2SeqLM"
+        )
         self.encoded: Optional[tuple] = None
 
     def encoder_outputs(
-        self, features: torch.Tensor, mask: Optional[torch.Tensor]
+        self, name: str, source: torch.Tensor, mask: Optional[torch.Tensor]
     ) -> Any:
         """
-        音声から文へのモデルで, 同じ音声のエンコーダーの出力を使い回す関数
+        エンコーダーとデコーダーを持つモデルで, 同じ入力のエンコーダーの
+        出力を使い回す関数
 
         生成の手順は 1 語ごとにモデル全体を呼ぶので, 使い回さないと毎回
         エンコーダーを計算し直す. 使い回すのは, 評価の状態で勾配を計算
-        しないときに, 前の呼び出しと同じ音声とマスクの tensor (同じ版) を
+        しないときに, 前の呼び出しと同じ入力とマスクの tensor (同じ版) を
         受け, エンコーダーの重みも書き換わっていないときだけ
 
         Parameters
         ----------
-        features: torch.Tensor
-            メルスペクトログラム (バッチ, メルの数, フレームの数)
+        name: str
+            エンコーダーに渡す入力の名前 (input_ids, input_features など)
+        source: torch.Tensor
+            エンコーダーに渡す入力 (元の文の番号の並びか音声の特徴)
         mask: Optional[torch.Tensor]
-            音声の注意のマスク (無ければ None)
+            入力の注意のマスク (無ければ None)
 
         Returns
         ----------
@@ -282,7 +306,7 @@ class HuggingFaceModel(nn.Module):
         """
         # 学習の間と勾配を計算するときは控えを捨てる. inference_mode の
         # tensor は版を持たないので控えない
-        given = [features] + ([] if mask is None else [mask])
+        given = [source] + ([] if mask is None else [mask])
         if self.training or torch.is_grad_enabled() or (
             torch.is_inference_mode_enabled()
             or any(value.is_inference() for value in given)
@@ -306,7 +330,7 @@ class HuggingFaceModel(nn.Module):
         ) and cached[1] == key:
             return cached[2]
         options = {} if mask is None else {"attention_mask": mask}
-        outputs = encoder(input_features=features, **options)
+        outputs = encoder(**{name: source}, **options)
         self.encoded = (given, key, outputs)
 
         return outputs
@@ -324,6 +348,9 @@ class HuggingFaceModel(nn.Module):
         """
         単語の番号, 画像, 音声のどれかから, モデルの出力を求める関数
 
+        エンコーダーとデコーダーを持つモデル (文から文, 音声から文) では,
+        文の側の番号の並びも受け取る
+
         Parameters
         ----------
         input_ids: Optional[torch.Tensor] = None
@@ -340,8 +367,8 @@ class HuggingFaceModel(nn.Module):
             メルスペクトログラム (バッチ, メルの数, フレームの数) (Whisper
             などの音声のモデルの場合)
         decoder_input_ids: Optional[torch.Tensor] = None
-            文の側に渡す番号の並び (バッチ, 系列) (音声から文へのモデルの
-            場合)
+            文の側に渡す番号の並び (バッチ, 系列) (文から文, 音声から文への
+            モデルの場合)
         decoder_attention_mask: Optional[torch.Tensor] = None
             文の側の注意のマスク, None の場合は渡さない
 
@@ -393,12 +420,21 @@ class HuggingFaceModel(nn.Module):
         kwargs = {
             key: value for key, value in values.items() if value is not None
         }
-        if self.seq2seq and input_features is not None and (
+        # エンコーダーとデコーダーを持つモデルでは, エンコーダーに渡す入力
+        # (元の文の番号の並びか音声の特徴) が 1 つのとき, 控えた出力を
+        # 使い回す
+        sources = [
+            key for key in ("input_ids", "input_values", "input_features")
+            if key in kwargs
+        ]
+        if self.seq2seq and len(sources) == 1 and (
             decoder_input_ids is not None
         ):
-            encoded = self.encoder_outputs(input_features, attention_mask)
+            encoded = self.encoder_outputs(
+                sources[0], kwargs[sources[0]], attention_mask
+            )
             if encoded is not None:
-                kwargs.pop("input_features")
+                kwargs.pop(sources[0])
                 kwargs["encoder_outputs"] = encoded
         outputs = self.model(**kwargs)
 
