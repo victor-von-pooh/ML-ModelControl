@@ -160,7 +160,7 @@ HUGGINGFACE_MODELS = [
         "image_seq2seq",
         (
             "Hugging Face の画像から文へのモデル (画像の説明文や文字の読み取り"
-            "の、ViT と GPT-2 などを組んだ VisionEncoderDecoder など)。画像と、"
+            "に使う、ViT と GPT-2 を組んだ VisionEncoderDecoder など)。画像と、"
             "出す文の番号の並び (教師の並び) を受け、次の番号の語彙ごとの"
             "ロジットを返す"
         ),
@@ -299,6 +299,18 @@ class HuggingFaceModel(nn.Module):
         ):
             self.model = self.model.get_encoder()
 
+        # 画像から文への部品で, 文の側を decoder_input_ids で受けないモデル
+        # (BLIP や LLaVA などエンコーダーとデコーダーに分かれていないもの)
+        # を読んだら, 呼んだときに分かりにくいエラーになる前に案内して止める
+        if kind == "AutoModelForImageTextToText" and not getattr(
+            self.model.config, "is_encoder_decoder", False
+        ):
+            raise ValueError(
+                "このモデルは文の側を decoder_input_ids で受け取らないので、"
+                "この部品では使えません。ViT と GPT-2 などを組んだ "
+                "VisionEncoderDecoder のモデルを選んでください。"
+            )
+
         # 文を 1 語ずつ生成するとき, 同じ入力のエンコーダーの出力を使い回す
         # ための控え (入力の tensor, その版, エンコーダーの出力)
         self.seq2seq = kind in (
@@ -325,7 +337,8 @@ class HuggingFaceModel(nn.Module):
             エンコーダーに渡す入力の名前 (input_ids, pixel_values,
             input_features など)
         source: torch.Tensor
-            エンコーダーに渡す入力 (元の文の番号の並び, 画像か音声の特徴)
+            エンコーダーに渡す入力 (元の文の番号の並び, 画像, 音声の特徴の
+            どれか)
         mask: Optional[torch.Tensor]
             入力の注意のマスク (無ければ None)
 
@@ -451,8 +464,8 @@ class HuggingFaceModel(nn.Module):
             key: value for key, value in values.items() if value is not None
         }
         # エンコーダーとデコーダーを持つモデルでは, エンコーダーに渡す入力
-        # (元の文の番号の並び, 画像か音声の特徴) が 1 つのとき, 控えた出力の
-        # 使い回し
+        # (元の文の番号の並び, 画像, 音声の特徴のどれか) が 1 つのとき,
+        # 控えた出力の使い回し
         sources = [
             key for key in (
                 "input_ids", "pixel_values", "input_values", "input_features"

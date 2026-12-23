@@ -1266,7 +1266,9 @@ def test_pretrained_text_to_text_example(tmp_path: Path) -> None:
     hook.remove()
 
 
-def test_pretrained_image_to_text_example(tmp_path: Path) -> None:
+def test_pretrained_image_to_text_example(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """
     既製の重みの画像から文への例が, ML-EDA が書き出す画像と教師の並びを
     受け, 既製のモデルの頭をそのまま使って語彙ごとのロジットを出すことを
@@ -1279,6 +1281,8 @@ def test_pretrained_image_to_text_example(tmp_path: Path) -> None:
     ----------
     tmp_path: Path
         pytest が用意する一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        transformers のクラスの名前を差し替えるもの
 
     Returns
     ----------
@@ -1312,7 +1316,7 @@ def test_pretrained_image_to_text_example(tmp_path: Path) -> None:
         num_attention_heads=2, intermediate_size=32
     )
     decoder = transformers.GPT2Config(
-        vocab_size=20, n_positions=32, n_embd=16, n_layer=1, n_head=2,
+        vocab_size=20, n_positions=32, n_embd=24, n_layer=1, n_head=2,
         add_cross_attention=True, bos_token_id=19, eos_token_id=19
     )
     configs = transformers.VisionEncoderDecoderConfig
@@ -1371,3 +1375,41 @@ def test_pretrained_image_to_text_example(tmp_path: Path) -> None:
         model(pixel_values=pixels.clone(), decoder_input_ids=ids)
         assert len(calls) == 2
     hook.remove()
+
+    # transformers の版に AutoModelForImageTextToText が無ければ, 古い名前
+    # AutoModelForVision2Seq で読む
+    from ml_modelcontrol.external import HuggingFaceModel
+
+    newer = transformers.AutoModelForImageTextToText
+    monkeypatch.delattr(transformers, "AutoModelForImageTextToText")
+    monkeypatch.setattr(
+        transformers, "AutoModelForVision2Seq", newer, raising=False
+    )
+    older = HuggingFaceModel(
+        "AutoModelForImageTextToText", str(tmp_path), local_files_only=True
+    ).eval()
+    with torch.no_grad():
+        assert torch.allclose(
+            older(pixel_values=pixels, decoder_input_ids=ids).logits,
+            direct(pixel_values=pixels, decoder_input_ids=ids).logits,
+            atol=1e-5
+        )
+    monkeypatch.undo()
+
+    # エンコーダーとデコーダーに分かれていないモデル (BLIP など) は, 案内
+    # して止める
+    blip = tmp_path / "blip"
+    transformers.BlipForConditionalGeneration(transformers.BlipConfig(
+        vision_config={"hidden_size": 16, "num_hidden_layers": 1,
+                       "num_attention_heads": 2, "intermediate_size": 32,
+                       "image_size": 32, "patch_size": 8},
+        text_config={"vocab_size": 20, "hidden_size": 16,
+                     "num_hidden_layers": 1, "num_attention_heads": 2,
+                     "intermediate_size": 32,
+                     "max_position_embeddings": 32},
+        projection_dim=16
+    )).save_pretrained(blip)
+    with pytest.raises(ValueError, match="decoder_input_ids で受け取らない"):
+        HuggingFaceModel(
+            "AutoModelForImageTextToText", str(blip), local_files_only=True
+        )
