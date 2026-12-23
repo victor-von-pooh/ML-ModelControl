@@ -1144,3 +1144,123 @@ def test_pretrained_speech_to_text_example(tmp_path: Path) -> None:
     model(input_features=features, decoder_input_ids=ids)
     assert len(calls) == 1 and node.encoded is None
     hook.remove()
+
+
+def test_pretrained_text_to_text_example(tmp_path: Path) -> None:
+    """
+    既製の重みの文から文への例が, ML-EDA が書き出す元の文の番号と教師の
+    並びを受け, 既製のモデルの頭をそのまま使って語彙ごとのロジットを出す
+    ことを確かめる関数
+
+    層を 1 つにした小さな Marian を手元に保存して, 形の推定と組み立てで
+    確かめる (ネットワークを使わない)
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 重みを読むのは marian だけで, その外にパラメータを持つノードは無い
+    spec = load_example("pretrained_text_to_text")
+    found = [
+        node_name for node_name, node in spec["nodes"].items()
+        if pretrained_info(node["unit"], node.get("params"), fetch=False)
+    ]
+    assert found == ["marian"] == list(spec["nodes"])
+    marian = spec["nodes"]["marian"]
+    assert marian["unit"] == "hf.AutoModelForSeq2SeqLM"
+    assert marian["params"] == {"model_name": "Helsinki-NLP/opus-mt-ja-en"}
+    assert marian["inputs"] == {
+        "input_ids": "input_ids", "attention_mask": "attention_mask",
+        "decoder_input_ids": "decoder_input_ids",
+    }
+    assert all(
+        spec["inputs"][name]["dtype"] == "int64"
+        for name in ("input_ids", "attention_mask", "decoder_input_ids")
+    )
+    assert spec["outputs"] == {"logits": "marian:logits"}
+
+    # 層を 1 つにした設定を保存し, 例のモデルの名前を差し替え
+    transformers = pytest.importorskip("transformers")
+    config = transformers.MarianConfig(
+        vocab_size=20, d_model=16, encoder_layers=1, decoder_layers=1,
+        encoder_attention_heads=2, decoder_attention_heads=2,
+        encoder_ffn_dim=32, decoder_ffn_dim=32, max_position_embeddings=32,
+        pad_token_id=19, eos_token_id=0, decoder_start_token_id=19
+    )
+    transformers.MarianMTModel(config).save_pretrained(tmp_path)
+    marian["params"] = {"model_name": str(tmp_path), "local_files_only": True}
+
+    # 形の推定と組み立てで, 教師の並びの位置ごとに語彙のロジットを出す
+    result = infer(spec)
+    assert result["ok"], result
+    assert result["outputs"]["logits"]["shape"] == [2, 16, 20]
+    model = build_model(spec, seed=0).eval()
+    source = torch.tensor([[5, 6, 7, 0], [8, 0, 19, 19]])
+    mask = torch.tensor([[1, 1, 1, 1], [1, 1, 0, 0]])
+    ids = torch.tensor([[19, 5, 6], [19, 7, 0]])
+    direct = transformers.MarianMTModel.from_pretrained(tmp_path).eval()
+
+    # 既製のモデルを直接呼んだときと同じロジット (頭を作り直していない)
+    with torch.no_grad():
+        mine = model(
+            input_ids=source, attention_mask=mask, decoder_input_ids=ids
+        )
+        theirs = direct(
+            input_ids=source, attention_mask=mask, decoder_input_ids=ids
+        ).logits
+    assert mine.shape == (2, 3, 20)
+    assert torch.allclose(mine, theirs, atol=1e-5)
+
+    # 生成のように同じ元の文で並びを伸ばして呼ぶと, エンコーダーは 1 回
+    # だけ計算し, 使い回しても直接呼んだときと同じロジット
+    node = next(
+        module for module in model.modules()
+        if getattr(module, "seq2seq", False)
+    )
+    encoder = node.model.get_encoder()
+    calls = []
+    hook = encoder.register_forward_hook(lambda *args: calls.append(1))
+    source, mask = source.clone(), mask.clone()
+    with torch.no_grad():
+        for length in (1, 2, 3):
+            mine = model(
+                input_ids=source, attention_mask=mask,
+                decoder_input_ids=ids[:, :length]
+            )
+            theirs = direct(
+                input_ids=source, attention_mask=mask,
+                decoder_input_ids=ids[:, :length]
+            ).logits
+            assert torch.allclose(mine, theirs, atol=1e-5)
+        assert len(calls) == 1
+        # 別の元の文か, 別のマスクでは計算し直す
+        model(
+            input_ids=source.clone(), attention_mask=mask,
+            decoder_input_ids=ids
+        )
+        assert len(calls) == 2
+        model(
+            input_ids=source, attention_mask=mask.clone(),
+            decoder_input_ids=ids
+        )
+        assert len(calls) == 3
+        # 同じ tensor の中身を書き換えると (版が上がるので) 計算し直す
+        source[1, 1] = 9
+        mine = model(
+            input_ids=source, attention_mask=mask, decoder_input_ids=ids
+        )
+        theirs = direct(
+            input_ids=source, attention_mask=mask, decoder_input_ids=ids
+        ).logits
+        assert len(calls) == 4
+        assert torch.allclose(mine, theirs, atol=1e-5)
+    # 学習の状態では使い回さず, 控えも捨てる
+    model.train()
+    model(input_ids=source, attention_mask=mask, decoder_input_ids=ids)
+    assert len(calls) == 5 and node.encoded is None
+    hook.remove()

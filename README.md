@@ -94,7 +94,7 @@ code = export_python("model.yaml")       # 同じ計算をする Python のコ�
 | 追加の依存 | 部品 |
 | --- | --- |
 | `geometric` | PyTorch Geometric のグラフの層 (`pyg.GCNConv`, `pyg.MeanAggregation` など) |
-| `huggingface` | Hugging Face のモデル (`hf.AutoModel`, `hf.AutoModelForSequenceClassification`, `hf.AutoModelForImageClassification`, 画像モデルの本体の `hf.AutoVisionModel`, 音声の `hf.AutoAudioModel` と `hf.AutoModelForAudioClassification` など) |
+| `huggingface` | Hugging Face のモデル (`hf.AutoModel`, `hf.AutoModelForSequenceClassification`, `hf.AutoModelForImageClassification`, 画像モデルの本体の `hf.AutoVisionModel`, 音声の `hf.AutoAudioModel` と `hf.AutoModelForAudioClassification`, 文から文への `hf.AutoModelForSeq2SeqLM` など) |
 | `torchvision` | torchvision の層 (`tv.DeformConv2d`, `tv.SqueezeExcitation` など) と, 名前で作るモデル (`tv.Model`: `name: resnet18`) |
 | `timm` | timm の層 (`timm.Mlp`, `timm.Attention`, `timm.DropPath` など) と, 名前で作るモデル (`timm.Model`: `model_name: vit_base_patch16_224`) |
 | `torchaudio` | 音声の変換 (`audio.MelSpectrogram`, `audio.MFCC` など) とモデル (`audio.Conformer` など) |
@@ -114,6 +114,7 @@ code = export_python("model.yaml")       # 同じ計算をする Python のコ�
 - 既製の重みの画像の回帰 (`pretrained_image_regressor`. 画像の分類の例と同じ resnet18 の後ろに, 値を 1 つ出す全結合の頭を置く)
 - 既製の重みの音声の分類 (`pretrained_audio_classifier`. Hugging Face の Whisper の最も小さいモデルのエンコーダーの後ろに, フレームで平均し, バッチ正規化でそろえてから分類する全結合の頭を置く. 入力は, ML-EDA で同じモデルの特徴を取り出して書き出した `input_features`)
 - 既製の重みの文字起こし (`pretrained_speech_to_text`. Hugging Face の Whisper の最も小さいモデルを頭ごとそのまま使い, 音声と教師の並び `decoder_input_ids` から次の番号の語彙ごとのロジットを出す. 頭を作り直さないので, 微調整の前のモデルとも比べられる)
+- 既製の重みの翻訳 (`pretrained_text_to_text`. Hugging Face の日本語から英語への翻訳のモデル Helsinki-NLP/opus-mt-ja-en (Marian) を頭ごとそのまま使い, 元の文の番号の並びと教師の並び `decoder_input_ids` から次の番号の語彙ごとのロジットを出す. 文字起こしの例と同じく, 微調整の前のモデルとも比べられる)
 - 役割ごとの雛形: VAE, GAN の生成器と識別器, 拡散モデルのノイズの予測, 対照学習のエンコーダー, 推薦の 2 タワーモデル, 強化学習の方策と価値, 表データのオートエンコーダー (`tabular_autoencoder`), 表データの効果を見積もる T-learner (`tabular_uplift`), 処置を入力に入れて効果を見積もる S-learner (`tabular_uplift_s`), 値段を入力に入れて売れ行きを予測するもの (`tabular_price`), 将来の需要の分位点を予測するもの (`tabular_demand`)
 - 画像の領域分割 (U-Net), 点群の予測 (観測した点から決まった数の点を出す), 点群の分類 (PointNet の形で点群を読み, クラスごとのスコアを出す)
 
