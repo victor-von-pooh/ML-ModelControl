@@ -1,0 +1,17 @@
+format_version: 1
+name: pretrained_image_to_text
+description: 既製の重みで画像の説明文を英語で出すモデル (nlpconnect/vit-gpt2-image-captioning. ViT と GPT-2 を組んだ VisionEncoderDecoder). 画像を受け, 説明文を 1 語ずつ出す. 既製の重みを元に学ぶ作り方 (一部, 全体の微調整) の画像から文への雛形. 頭を作り直さないので, 微調整の前のモデルとも比べられる. 入力は, ML-EDA で同じモデルの画像の前処理器で画像を変換した pixel_values と, 正解の文を同じモデルの tokenizer で番号にした並びを 1 つずらした教師の並び decoder_input_ids. 出力は次の番号の語彙ごとのロジット (語彙は 50257) (transformers が必要. 組み立てでは重みを, 形の推定ではモデルの設定を取得するのでネットワークを使う)
+inputs:
+  pixel_values: {shape: [2, 3, 224, 224], ui: {x: 0, y: 60}}
+  decoder_input_ids: {shape: [2, 16], dtype: int64, ui: {x: 0, y: 200}}
+nodes:
+  vit_gpt2:
+    unit: hf.AutoModelForImageTextToText
+    params: {model_name: nlpconnect/vit-gpt2-image-captioning}
+    inputs: {pixel_values: pixel_values, decoder_input_ids: decoder_input_ids}
+    ui: {x: 300, y: 120}
+outputs:
+  logits: "vit_gpt2:logits"
+ui:
+  outputs:
+    logits: {x: 620, y: 140}

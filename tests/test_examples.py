@@ -1264,3 +1264,110 @@ def test_pretrained_text_to_text_example(tmp_path: Path) -> None:
     model(input_ids=source, attention_mask=mask, decoder_input_ids=ids)
     assert len(calls) == 5 and node.encoded is None
     hook.remove()
+
+
+def test_pretrained_image_to_text_example(tmp_path: Path) -> None:
+    """
+    既製の重みの画像から文への例が, ML-EDA が書き出す画像と教師の並びを
+    受け, 既製のモデルの頭をそのまま使って語彙ごとのロジットを出すことを
+    確かめる関数
+
+    層を 1 つにした小さな ViT と GPT-2 の VisionEncoderDecoder を手元に
+    保存して, 形の推定と組み立てで確かめる (ネットワークを使わない)
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 重みを読むのは vit_gpt2 だけで, その外にパラメータを持つノードは無い
+    spec = load_example("pretrained_image_to_text")
+    found = [
+        node_name for node_name, node in spec["nodes"].items()
+        if pretrained_info(node["unit"], node.get("params"), fetch=False)
+    ]
+    assert found == ["vit_gpt2"] == list(spec["nodes"])
+    node_spec = spec["nodes"]["vit_gpt2"]
+    assert node_spec["unit"] == "hf.AutoModelForImageTextToText"
+    assert node_spec["params"] == {
+        "model_name": "nlpconnect/vit-gpt2-image-captioning"
+    }
+    assert node_spec["inputs"] == {
+        "pixel_values": "pixel_values",
+        "decoder_input_ids": "decoder_input_ids",
+    }
+    assert spec["inputs"]["pixel_values"]["shape"] == [2, 3, 224, 224]
+    assert spec["inputs"]["decoder_input_ids"]["dtype"] == "int64"
+    assert spec["outputs"] == {"logits": "vit_gpt2:logits"}
+
+    # 層を 1 つにした ViT と GPT-2 を組んで保存し, 例のモデルの名前と画像の
+    # 大きさを差し替え
+    transformers = pytest.importorskip("transformers")
+    encoder = transformers.ViTConfig(
+        image_size=32, patch_size=8, hidden_size=16, num_hidden_layers=1,
+        num_attention_heads=2, intermediate_size=32
+    )
+    decoder = transformers.GPT2Config(
+        vocab_size=20, n_positions=32, n_embd=16, n_layer=1, n_head=2,
+        add_cross_attention=True, bos_token_id=19, eos_token_id=19
+    )
+    configs = transformers.VisionEncoderDecoderConfig
+    config = configs.from_encoder_decoder_configs(encoder, decoder)
+    config.decoder_start_token_id = 19
+    config.pad_token_id = 19
+    transformers.VisionEncoderDecoderModel(config=config).save_pretrained(
+        tmp_path
+    )
+    node_spec["params"] = {
+        "model_name": str(tmp_path), "local_files_only": True
+    }
+    spec["inputs"]["pixel_values"]["shape"] = [2, 3, 32, 32]
+
+    # 形の推定と組み立てで, 教師の並びの位置ごとに語彙のロジットを出す
+    result = infer(spec)
+    assert result["ok"], result
+    assert result["outputs"]["logits"]["shape"] == [2, 16, 20]
+    model = build_model(spec, seed=0).eval()
+    torch.manual_seed(0)
+    pixels = torch.randn(2, 3, 32, 32)
+    ids = torch.tensor([[19, 5, 6], [19, 7, 0]])
+    direct = transformers.VisionEncoderDecoderModel.from_pretrained(
+        tmp_path
+    ).eval()
+
+    # 既製のモデルを直接呼んだときと同じロジット (頭を作り直していない)
+    with torch.no_grad():
+        mine = model(pixel_values=pixels, decoder_input_ids=ids)
+        theirs = direct(pixel_values=pixels, decoder_input_ids=ids).logits
+    assert mine.shape == (2, 3, 20)
+    assert torch.allclose(mine, theirs, atol=1e-5)
+
+    # 生成のように同じ画像で並びを伸ばして呼ぶと, エンコーダーは 1 回だけ
+    # 計算し, 使い回しても直接呼んだときと同じロジット
+    node = next(
+        module for module in model.modules()
+        if getattr(module, "seq2seq", False)
+    )
+    calls = []
+    hook = node.model.get_encoder().register_forward_hook(
+        lambda *args: calls.append(1)
+    )
+    pixels = pixels.clone()
+    with torch.no_grad():
+        for length in (1, 2, 3):
+            mine = model(
+                pixel_values=pixels, decoder_input_ids=ids[:, :length]
+            )
+            theirs = direct(
+                pixel_values=pixels, decoder_input_ids=ids[:, :length]
+            ).logits
+            assert torch.allclose(mine, theirs, atol=1e-5)
+        assert len(calls) == 1
+        # 別の画像では計算し直す
+        model(pixel_values=pixels.clone(), decoder_input_ids=ids)
+        assert len(calls) == 2
+    hook.remove()
