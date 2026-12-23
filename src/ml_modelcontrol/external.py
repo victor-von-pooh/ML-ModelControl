@@ -280,6 +280,9 @@ class HuggingFaceModel(nn.Module):
             "trust_remote_code": False
         }
         extra = {} if num_labels is None else {"num_labels": num_labels}
+        # 変換した重みで読み直したときの, そのファイルの場所 (読み直して
+        # いなければ None)
+        self.weights_file: Optional[str] = None
         if pretrained:
             # 古い形式 (zip でない pickle) の重みしか無いモデルは, 安全な
             # 読み方 (weights_only) で止まる. その場合は, Hub のボットが
@@ -368,14 +371,17 @@ class HuggingFaceModel(nn.Module):
     @staticmethod
     def converted_weights(
         model_name: str, local_files_only: bool
-    ) -> Optional[str]:
+    ) -> tuple[Optional[str], str]:
         """
         Hub のボット (SFconvertbot) が safetensors に変換して PR に置いた
         重みのファイルを探す関数
 
-        先にキャッシュを探し, 無ければ, ネットワークを使ってよいときだけ
-        Hub で探して取る. ボットに変換を頼むこと (第三者のリポジトリに PR
-        を作らせること) はしない. 分けて保存した重みは扱わない
+        ネットワークを使ってよいときは, キャッシュにあっても Hub で確かめる
+        (transformers の見分け方に, ボットが開いたことを足す). 手元だけの
+        ときは, キャッシュの PR のうち model.safetensors を持つものが 1 つ
+        だけなら使う (2 つ以上あると, どれがボットのものか分からないため).
+        ボットに変換を頼むこと (第三者のリポジトリに PR を作らせること) は
+        しない. 分けて保存した重みは扱わない
 
         Parameters
         ----------
@@ -386,54 +392,71 @@ class HuggingFaceModel(nn.Module):
 
         Returns
         ----------
-        path: Optional[str]
-            変換した model.safetensors の場所 (見つからなければ None)
+        found: tuple[Optional[str], str]
+            変換した model.safetensors の場所 (見つからなければ None) と,
+            見つからない理由の添え書き (画面に出す文. 無ければ空)
         """
         hub = importlib.import_module("huggingface_hub")
         constants = importlib.import_module("huggingface_hub.constants")
         pathlib = importlib.import_module("pathlib")
 
-        # キャッシュの refs/refs/pr の下にある PR を番号の順に見る
-        config = hub.try_to_load_from_cache(model_name, "config.json")
-        if isinstance(config, str):
-            folder = pathlib.Path(config).parents[2] / "refs" / "refs" / "pr"
-            numbers = sorted(
-                int(item.name) for item in (
-                    folder.iterdir() if folder.is_dir() else []
-                ) if item.name.isdigit()
-            )
-            for number in numbers:
-                cached = hub.try_to_load_from_cache(
-                    model_name, "model.safetensors",
-                    revision=f"refs/pr/{number}"
-                )
-                if isinstance(cached, str):
-                    return cached
+        # 手元だけのときは, キャッシュの PR (refs/refs/pr/番号) を見る
         if local_files_only or constants.HF_HUB_OFFLINE:
-            return None
-
-        # transformers と同じ見分け方で, 今の main から作ったボットの PR
-        # を探す (他の利用者の PR は使わない)
-        api = hub.HfApi()
-        main = api.list_repo_commits(model_name)[0].commit_id
-        for discussion in hub.get_repo_discussions(repo_id=model_name):
-            if not (
-                discussion.is_pull_request and discussion.status == "open"
-                and discussion.author == "SFconvertbot"
-                and discussion.title
-                == "Adding `safetensors` variant of this model"
-            ):
-                continue
-            commits = api.list_repo_commits(
-                model_name, revision=discussion.git_reference
+            config = hub.try_to_load_from_cache(model_name, "config.json")
+            cached = []
+            if isinstance(config, str):
+                folder = (pathlib.Path(config).parents[2] / "refs" / "refs"
+                          / "pr")
+                for item in sorted(
+                    folder.iterdir() if folder.is_dir() else []
+                ):
+                    found = hub.try_to_load_from_cache(
+                        model_name, "model.safetensors",
+                        revision=f"refs/pr/{item.name}"
+                    )
+                    if item.name.isdigit() and isinstance(found, str):
+                        cached.append(found)
+            if len(cached) == 1:
+                return cached[0], ""
+            hint = (
+                "手元に変換した重みが 2 つ以上あり、どれを使うか決められ"
+                "ません。ネットワークにつないだ状態で読み直してください。"
+                if cached else
+                "ネットワークにつないだ状態で一度読むと、Hub で変換した重み"
+                "が手元に入ります。"
             )
-            if len(commits) > 1 and commits[1].commit_id == main:
-                return hub.hf_hub_download(
-                    model_name, "model.safetensors",
-                    revision=discussion.git_reference
-                )
+            return None, hint
 
-        return None
+        # 今の main から作ったボットの PR を探す. つながらないときと Hub の
+        # エラーは見つからないとする
+        try:
+            api = hub.HfApi()
+            main = api.list_repo_commits(model_name)[0].commit_id
+            for discussion in hub.get_repo_discussions(repo_id=model_name):
+                if not (
+                    discussion.is_pull_request
+                    and discussion.status == "open"
+                    and discussion.author == "SFconvertbot"
+                    and discussion.title
+                    == "Adding `safetensors` variant of this model"
+                ):
+                    continue
+                commits = api.list_repo_commits(
+                    model_name, revision=discussion.git_reference
+                )
+                if len(commits) > 1 and commits[1].commit_id == main:
+                    path = hub.hf_hub_download(
+                        model_name, "model.safetensors",
+                        revision=discussion.git_reference
+                    )
+                    return path, ""
+        except Exception:
+            return None, (
+                "Hub に問い合わせられませんでした。ネットワークにつないだ"
+                "状態で読み直してください。"
+            )
+
+        return None, ""
 
     def converted_model(
         self, model_cls: Any, model_name: str, revision: str,
@@ -475,14 +498,12 @@ class HuggingFaceModel(nn.Module):
         pathlib = importlib.import_module("pathlib")
         tempfile = importlib.import_module("tempfile")
         local = pathlib.Path(model_name).expanduser().is_dir()
-        weights = None
+        weights, hint = None, ""
         if revision == "main" and not local:
-            weights = self.converted_weights(model_name, local_files_only)
-        if weights is None:
-            hint = (
-                "ネットワークにつながった所で一度読むと、Hub で変換した重みを"
-                "手元に置けます。" if local_files_only and not local else ""
+            weights, hint = self.converted_weights(
+                model_name, local_files_only
             )
+        if weights is None:
             raise ValueError(
                 "このモデルの重みは古い形式の pytorch_model.bin しか無く、"
                 "この PyTorch では安全に読めません。safetensors の重みを"
@@ -501,6 +522,14 @@ class HuggingFaceModel(nn.Module):
                 str(folder), local_files_only=True, trust_remote_code=False,
                 **options
             )
+
+        # 読んだ重みのファイルを残し (学習のスクリプトが作り直した層を
+        # 数えるときに同じファイルを見る), 消した一時ディレクトリを指す
+        # モデルの名前を元に戻す
+        self.weights_file = weights
+        model.config._name_or_path = model_name
+        if hasattr(model, "name_or_path"):
+            model.name_or_path = model_name
 
         return model
 
