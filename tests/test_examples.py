@@ -1124,8 +1124,23 @@ def test_pretrained_speech_to_text_example(tmp_path: Path) -> None:
         # 別の音声では計算し直す
         model(input_features=features.clone(), decoder_input_ids=ids)
         assert len(calls) == 2
+    # 重みを読み直すと計算し直す
+    with torch.no_grad():
+        model(input_features=features, decoder_input_ids=ids)
+        model.load_state_dict(model.state_dict())
+        model(input_features=features, decoder_input_ids=ids)
+    assert len(calls) == 4
+    # inference_mode の中では控えずに計算する
+    with torch.inference_mode():
+        inside = torch.randn(2, 80, 3000)
+        for _ in range(2):
+            model(input_features=inside, decoder_input_ids=ids)
+    assert len(calls) == 6 and node.encoded is None
     # 学習の状態では使い回さず, 控えも捨てる
+    with torch.no_grad():
+        model(input_features=features, decoder_input_ids=ids)
+    calls.clear()
     model.train()
     model(input_features=features, decoder_input_ids=ids)
-    assert len(calls) == 3 and node.encoded is None
+    assert len(calls) == 1 and node.encoded is None
     hook.remove()

@@ -257,35 +257,54 @@ class HuggingFaceModel(nn.Module):
         self.seq2seq = kind == "AutoModelForSpeechSeq2Seq"
         self.encoded: Optional[tuple] = None
 
-    def encoder_outputs(self, features: torch.Tensor) -> Any:
+    def encoder_outputs(
+        self, features: torch.Tensor, mask: Optional[torch.Tensor]
+    ) -> Any:
         """
         音声から文へのモデルで, 同じ音声のエンコーダーの出力を使い回す関数
 
         生成の手順は 1 語ごとにモデル全体を呼ぶので, 使い回さないと毎回
         エンコーダーを計算し直す. 使い回すのは, 評価の状態で勾配を計算
-        しないときに, 前の呼び出しと同じ tensor (同じ版) を受けたときだけ
+        しないときに, 前の呼び出しと同じ音声とマスクの tensor (同じ版) を
+        受け, エンコーダーの重みも書き換わっていないときだけ
 
         Parameters
         ----------
         features: torch.Tensor
             メルスペクトログラム (バッチ, メルの数, フレームの数)
+        mask: Optional[torch.Tensor]
+            音声の注意のマスク (無ければ None)
 
         Returns
         ----------
         outputs: Any
             エンコーダーの出力 (使い回せないときは None)
         """
-        # 学習の間と勾配を計算するときは控えを捨てる (重みが変わるため)
-        if self.training or torch.is_grad_enabled():
+        # 学習の間と勾配を計算するときは控えを捨てる. inference_mode の
+        # tensor は版を持たないので控えない
+        given = [features] + ([] if mask is None else [mask])
+        if self.training or torch.is_grad_enabled() or (
+            torch.is_inference_mode_enabled()
+            or any(value.is_inference() for value in given)
+        ):
             self.encoded = None
             return None
+
+        # 入力の tensor とその版, エンコーダーの重みの版 (load_state_dict
+        # や重みの入れ替えで上がる) が全て同じなら使い回す
+        encoder = self.model.get_encoder()
+        key = (
+            tuple(value._version for value in given),
+            tuple(param._version for param in encoder.parameters())
+        )
         cached = self.encoded
-        if cached is not None and cached[0] is features and (
-            cached[1] == features._version
-        ):
+        if cached is not None and len(cached[0]) == len(given) and all(
+            old is new for old, new in zip(cached[0], given)
+        ) and cached[1] == key:
             return cached[2]
-        outputs = self.model.get_encoder()(input_features=features)
-        self.encoded = (features, features._version, outputs)
+        options = {} if mask is None else {"attention_mask": mask}
+        outputs = encoder(input_features=features, **options)
+        self.encoded = (given, key, outputs)
 
         return outputs
 
@@ -374,7 +393,7 @@ class HuggingFaceModel(nn.Module):
         if self.seq2seq and input_features is not None and (
             decoder_input_ids is not None
         ):
-            encoded = self.encoder_outputs(input_features)
+            encoded = self.encoder_outputs(input_features, attention_mask)
             if encoded is not None:
                 kwargs.pop("input_features")
                 kwargs["encoder_outputs"] = encoded
