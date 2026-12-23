@@ -133,6 +133,16 @@ HUGGINGFACE_MODELS = [
         "audio",
         "Hugging Face の音声の分類のモデル。出力は分類のロジット",
         [("logits", "分類のロジット (バッチ, num_labels)")], True
+    ),
+    (
+        "AutoModelForSpeechSeq2Seq", "AutoModelForSpeechSeq2Seq",
+        "speech_seq2seq",
+        (
+            "Hugging Face の音声から文へのモデル (Whisper など)。音声と、"
+            "文の番号の並び (教師の並び) を受け、次の番号の語彙ごとの"
+            "ロジットを返す"
+        ),
+        [("logits", "語彙ごとのロジット (バッチ, 系列, 語彙)")], False
     )
 ]
 
@@ -170,6 +180,19 @@ HUGGINGFACE_INPUTS = {
     ]
 }
 
+# 音声から文へのモデルのポート (音声の入力に, 文の側の入力を足す)
+HUGGINGFACE_INPUTS["speech_seq2seq"] = [
+    *HUGGINGFACE_INPUTS["audio"],
+    PortSpec(
+        "decoder_input_ids",
+        (
+            "文の側に渡す番号の並び (バッチ, 系列) の int64。学習では正解の"
+            "並びを 1 つずらした教師の並び、生成ではそれまでに出した並び"
+        )
+    ),
+    PortSpec("decoder_attention_mask", "文の側の注意のマスク", optional=True)
+]
+
 # Hugging Face のモデルの共通の引数
 HUGGINGFACE_PARAMS = [
     ParamSpec("model_name", "str", required=True,
@@ -199,7 +222,8 @@ class HuggingFaceModel(nn.Module):
         transformers = importlib.import_module("transformers")
         encoder_only = kind == "AutoAudioModel"
         self.audio = kind in (
-            "AutoAudioModel", "AutoModelForAudioClassification"
+            "AutoAudioModel", "AutoModelForAudioClassification",
+            "AutoModelForSpeechSeq2Seq"
         )
         model_cls = getattr(
             transformers, "AutoModel" if encoder_only else kind
@@ -234,7 +258,9 @@ class HuggingFaceModel(nn.Module):
         token_type_ids: Optional[torch.Tensor] = None,
         pixel_values: Optional[torch.Tensor] = None,
         input_values: Optional[torch.Tensor] = None,
-        input_features: Optional[torch.Tensor] = None
+        input_features: Optional[torch.Tensor] = None,
+        decoder_input_ids: Optional[torch.Tensor] = None,
+        decoder_attention_mask: Optional[torch.Tensor] = None
     ) -> Any:
         """
         単語の番号, 画像, 音声のどれかから, モデルの出力を求める関数
@@ -254,6 +280,11 @@ class HuggingFaceModel(nn.Module):
         input_features: Optional[torch.Tensor] = None
             メルスペクトログラム (バッチ, メルの数, フレームの数) (Whisper
             などの音声のモデルの場合)
+        decoder_input_ids: Optional[torch.Tensor] = None
+            文の側に渡す番号の並び (バッチ, 系列) (音声から文へのモデルの
+            場合)
+        decoder_attention_mask: Optional[torch.Tensor] = None
+            文の側の注意のマスク, None の場合は渡さない
 
         Returns
         ----------
@@ -296,7 +327,8 @@ class HuggingFaceModel(nn.Module):
         values = {
             "input_ids": input_ids, "attention_mask": attention_mask,
             "token_type_ids": token_type_ids, "pixel_values": pixel_values,
-            **audio
+            "decoder_input_ids": decoder_input_ids,
+            "decoder_attention_mask": decoder_attention_mask, **audio
         }
         kwargs = {
             key: value for key, value in values.items() if value is not None
