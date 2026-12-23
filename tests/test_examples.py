@@ -1026,3 +1026,121 @@ def test_pretrained_audio_example(tmp_path: Path) -> None:
     with torch.no_grad():
         logits = model(input_features=torch.randn(2, 80, 3000))
     assert logits.shape == (2, 10)
+
+
+def test_pretrained_speech_to_text_example(tmp_path: Path) -> None:
+    """
+    既製の重みの文字起こしの例が, ML-EDA が書き出す音声の特徴と教師の並び
+    を受け, 既製のモデルの頭をそのまま使って語彙ごとのロジットを出すことを
+    確かめる関数
+
+    頭を作り直さないので, 学習の前のモデル (微調整の前の既製のモデル) と
+    比べられる. whisper-tiny と同じ次元の小さな設定を手元に保存して, 形の
+    推定と組み立てで確かめる (ネットワークを使わない)
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 重みを読むのは whisper だけで, その外にパラメータを持つノードは無い
+    spec = load_example("pretrained_speech_to_text")
+    found = [
+        node_name for node_name, node in spec["nodes"].items()
+        if pretrained_info(node["unit"], node.get("params"), fetch=False)
+    ]
+    assert found == ["whisper"] == list(spec["nodes"])
+    whisper = spec["nodes"]["whisper"]
+    assert whisper["unit"] == "hf.AutoModelForSpeechSeq2Seq"
+    assert whisper["params"] == {"model_name": "openai/whisper-tiny"}
+    assert whisper["inputs"] == {
+        "input_features": "input_features",
+        "decoder_input_ids": "decoder_input_ids",
+    }
+    assert spec["inputs"]["decoder_input_ids"]["dtype"] == "int64"
+    assert spec["outputs"] == {"logits": "whisper:logits"}
+
+    # 層を 1 つにした設定を保存し, 例のモデルの名前を差し替え
+    transformers = pytest.importorskip("transformers")
+    config = transformers.WhisperConfig(
+        d_model=384, num_mel_bins=80, max_source_positions=1500,
+        encoder_layers=1, decoder_layers=1, encoder_attention_heads=6,
+        decoder_attention_heads=6, encoder_ffn_dim=64, decoder_ffn_dim=64,
+        max_target_positions=32, vocab_size=20, pad_token_id=1,
+        bos_token_id=2, eos_token_id=3, decoder_start_token_id=2
+    )
+    transformers.WhisperForConditionalGeneration(config).save_pretrained(
+        tmp_path
+    )
+    whisper["params"] = {
+        "model_name": str(tmp_path), "local_files_only": True
+    }
+
+    # 形の推定と組み立てで, 教師の並びの位置ごとに語彙のロジットを出す
+    result = infer(spec)
+    assert result["ok"], result
+    assert result["outputs"]["logits"]["shape"] == [2, 16, 20]
+    model = build_model(spec, seed=0).eval()
+    ids = torch.tensor([[2, 5, 6], [2, 7, 3]])
+    with torch.no_grad():
+        logits = model(
+            input_features=torch.randn(2, 80, 3000), decoder_input_ids=ids
+        )
+    assert logits.shape == (2, 3, 20)
+    # 既製のモデルを直接呼んだときと同じロジット (頭を作り直していない)
+    direct = transformers.WhisperForConditionalGeneration.from_pretrained(
+        tmp_path
+    ).eval()
+    features = torch.randn(2, 80, 3000)
+    with torch.no_grad():
+        mine = model(input_features=features, decoder_input_ids=ids)
+        theirs = direct(input_features=features, decoder_input_ids=ids).logits
+    assert torch.allclose(mine, theirs, atol=1e-5)
+
+    # 生成のように同じ音声で並びを伸ばして呼ぶと, エンコーダーは 1 回だけ
+    # 計算し, 使い回しても直接呼んだときと同じロジット
+    node = next(
+        module for module in model.modules()
+        if getattr(module, "seq2seq", False)
+    )
+    encoder = node.model.get_encoder()
+    calls = []
+    hook = encoder.register_forward_hook(lambda *args: calls.append(1))
+    features = torch.randn(2, 80, 3000)
+    with torch.no_grad():
+        for length in (1, 2, 3):
+            mine = model(
+                input_features=features, decoder_input_ids=ids[:, :length]
+            )
+            theirs = direct(
+                input_features=features, decoder_input_ids=ids[:, :length]
+            ).logits
+            assert torch.allclose(mine, theirs, atol=1e-5)
+        assert len(calls) == 1
+        # 別の音声では計算し直す
+        model(input_features=features.clone(), decoder_input_ids=ids)
+        assert len(calls) == 2
+    # 重みを読み直すと計算し直す
+    with torch.no_grad():
+        model(input_features=features, decoder_input_ids=ids)
+        model.load_state_dict(model.state_dict())
+        model(input_features=features, decoder_input_ids=ids)
+    assert len(calls) == 4
+    # inference_mode の中では控えずに計算する
+    with torch.inference_mode():
+        inside = torch.randn(2, 80, 3000)
+        for _ in range(2):
+            model(input_features=inside, decoder_input_ids=ids)
+    assert len(calls) == 6 and node.encoded is None
+    # 学習の状態では使い回さず, 控えも捨てる
+    with torch.no_grad():
+        model(input_features=features, decoder_input_ids=ids)
+    calls.clear()
+    model.train()
+    model(input_features=features, decoder_input_ids=ids)
+    assert len(calls) == 1 and node.encoded is None
+    hook.remove()

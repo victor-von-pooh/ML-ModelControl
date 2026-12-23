@@ -133,6 +133,16 @@ HUGGINGFACE_MODELS = [
         "audio",
         "Hugging Face の音声の分類のモデル。出力は分類のロジット",
         [("logits", "分類のロジット (バッチ, num_labels)")], True
+    ),
+    (
+        "AutoModelForSpeechSeq2Seq", "AutoModelForSpeechSeq2Seq",
+        "speech_seq2seq",
+        (
+            "Hugging Face の音声から文へのモデル (Whisper など)。音声と、"
+            "文の番号の並び (教師の並び) を受け、次の番号の語彙ごとの"
+            "ロジットを返す"
+        ),
+        [("logits", "語彙ごとのロジット (バッチ, 系列, 語彙)")], False
     )
 ]
 
@@ -170,6 +180,19 @@ HUGGINGFACE_INPUTS = {
     ]
 }
 
+# 音声から文へのモデルのポート (音声の入力に, 文の側の入力を足す)
+HUGGINGFACE_INPUTS["speech_seq2seq"] = [
+    *HUGGINGFACE_INPUTS["audio"],
+    PortSpec(
+        "decoder_input_ids",
+        (
+            "文の側に渡す番号の並び (バッチ, 系列) の int64。学習では正解の"
+            "並びを 1 つずらした教師の並び、生成ではそれまでに出した並び"
+        )
+    ),
+    PortSpec("decoder_attention_mask", "文の側の注意のマスク", optional=True)
+]
+
 # Hugging Face のモデルの共通の引数
 HUGGINGFACE_PARAMS = [
     ParamSpec("model_name", "str", required=True,
@@ -199,7 +222,8 @@ class HuggingFaceModel(nn.Module):
         transformers = importlib.import_module("transformers")
         encoder_only = kind == "AutoAudioModel"
         self.audio = kind in (
-            "AutoAudioModel", "AutoModelForAudioClassification"
+            "AutoAudioModel", "AutoModelForAudioClassification",
+            "AutoModelForSpeechSeq2Seq"
         )
         model_cls = getattr(
             transformers, "AutoModel" if encoder_only else kind
@@ -228,13 +252,74 @@ class HuggingFaceModel(nn.Module):
         ):
             self.model = self.model.get_encoder()
 
+        # 文を 1 語ずつ生成するとき, 同じ音声のエンコーダーの出力を使い回す
+        # ための控え (音声の tensor, その版, エンコーダーの出力)
+        self.seq2seq = kind == "AutoModelForSpeechSeq2Seq"
+        self.encoded: Optional[tuple] = None
+
+    def encoder_outputs(
+        self, features: torch.Tensor, mask: Optional[torch.Tensor]
+    ) -> Any:
+        """
+        音声から文へのモデルで, 同じ音声のエンコーダーの出力を使い回す関数
+
+        生成の手順は 1 語ごとにモデル全体を呼ぶので, 使い回さないと毎回
+        エンコーダーを計算し直す. 使い回すのは, 評価の状態で勾配を計算
+        しないときに, 前の呼び出しと同じ音声とマスクの tensor (同じ版) を
+        受け, エンコーダーの重みも書き換わっていないときだけ
+
+        Parameters
+        ----------
+        features: torch.Tensor
+            メルスペクトログラム (バッチ, メルの数, フレームの数)
+        mask: Optional[torch.Tensor]
+            音声の注意のマスク (無ければ None)
+
+        Returns
+        ----------
+        outputs: Any
+            エンコーダーの出力 (使い回せないときは None)
+        """
+        # 学習の間と勾配を計算するときは控えを捨てる. inference_mode の
+        # tensor は版を持たないので控えない
+        given = [features] + ([] if mask is None else [mask])
+        if self.training or torch.is_grad_enabled() or (
+            torch.is_inference_mode_enabled()
+            or any(value.is_inference() for value in given)
+        ):
+            self.encoded = None
+            return None
+
+        # 入力の tensor とその版, エンコーダーの重みとバッファの版
+        # (load_state_dict や copy_ で上がる) が全て同じなら使い回す
+        encoder = self.model.get_encoder()
+        key = (
+            tuple(value._version for value in given),
+            tuple(
+                value._version for value in
+                [*encoder.parameters(), *encoder.buffers()]
+            )
+        )
+        cached = self.encoded
+        if cached is not None and len(cached[0]) == len(given) and all(
+            old is new for old, new in zip(cached[0], given)
+        ) and cached[1] == key:
+            return cached[2]
+        options = {} if mask is None else {"attention_mask": mask}
+        outputs = encoder(input_features=features, **options)
+        self.encoded = (given, key, outputs)
+
+        return outputs
+
     def forward(
         self, input_ids: Optional[torch.Tensor] = None,
         attention_mask: Optional[torch.Tensor] = None,
         token_type_ids: Optional[torch.Tensor] = None,
         pixel_values: Optional[torch.Tensor] = None,
         input_values: Optional[torch.Tensor] = None,
-        input_features: Optional[torch.Tensor] = None
+        input_features: Optional[torch.Tensor] = None,
+        decoder_input_ids: Optional[torch.Tensor] = None,
+        decoder_attention_mask: Optional[torch.Tensor] = None
     ) -> Any:
         """
         単語の番号, 画像, 音声のどれかから, モデルの出力を求める関数
@@ -254,6 +339,11 @@ class HuggingFaceModel(nn.Module):
         input_features: Optional[torch.Tensor] = None
             メルスペクトログラム (バッチ, メルの数, フレームの数) (Whisper
             などの音声のモデルの場合)
+        decoder_input_ids: Optional[torch.Tensor] = None
+            文の側に渡す番号の並び (バッチ, 系列) (音声から文へのモデルの
+            場合)
+        decoder_attention_mask: Optional[torch.Tensor] = None
+            文の側の注意のマスク, None の場合は渡さない
 
         Returns
         ----------
@@ -275,7 +365,8 @@ class HuggingFaceModel(nn.Module):
             raise ValueError(
                 f"このモデルは音声を {main} で受け取るので、この部品では"
                 "使えません。音声のモデルには hf.AutoAudioModel か "
-                "hf.AutoModelForAudioClassification を使ってください。"
+                "hf.AutoModelForAudioClassification を、音声を文に起こす"
+                "には hf.AutoModelForSpeechSeq2Seq を使ってください。"
             )
 
         # 入力の名前の確認 (名前が違えば特徴の抽出も違うので, 付け替えずに
@@ -296,11 +387,19 @@ class HuggingFaceModel(nn.Module):
         values = {
             "input_ids": input_ids, "attention_mask": attention_mask,
             "token_type_ids": token_type_ids, "pixel_values": pixel_values,
-            **audio
+            "decoder_input_ids": decoder_input_ids,
+            "decoder_attention_mask": decoder_attention_mask, **audio
         }
         kwargs = {
             key: value for key, value in values.items() if value is not None
         }
+        if self.seq2seq and input_features is not None and (
+            decoder_input_ids is not None
+        ):
+            encoded = self.encoder_outputs(input_features, attention_mask)
+            if encoded is not None:
+                kwargs.pop("input_features")
+                kwargs["encoder_outputs"] = encoded
         outputs = self.model(**kwargs)
 
         return outputs
