@@ -290,12 +290,15 @@ class HuggingFaceModel(nn.Module):
             self.encoded = None
             return None
 
-        # 入力の tensor とその版, エンコーダーの重みの版 (load_state_dict
-        # や重みの入れ替えで上がる) が全て同じなら使い回す
+        # 入力の tensor とその版, エンコーダーの重みとバッファの版
+        # (load_state_dict や copy_ で上がる) が全て同じなら使い回す
         encoder = self.model.get_encoder()
         key = (
             tuple(value._version for value in given),
-            tuple(param._version for param in encoder.parameters())
+            tuple(
+                value._version for value in
+                [*encoder.parameters(), *encoder.buffers()]
+            )
         )
         cached = self.encoded
         if cached is not None and len(cached[0]) == len(given) and all(
