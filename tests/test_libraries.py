@@ -695,7 +695,7 @@ def test_huggingface_legacy_weights(
         assert calls[1][1]["ignore_mismatched_sizes"] is False
         assert calls[1][1]["local_files_only"] is True
         assert model.weights_file == str(
-            repo / "snapshots" / ("3" * 40) / "model.safetensors"
+            (repo / "snapshots" / ("3" * 40) / "model.safetensors").resolve()
         )
         assert model.model.config._name_or_path == "org/old"
 
@@ -729,9 +729,10 @@ def test_huggingface_legacy_weights(
             "AutoModelForSeq2SeqLM", "org/old", local_files_only=True
         )
 
-    # 手元に無ければ, ネットワークにつないで読むよう添えて止める
-    for number in ("3", "4"):
-        (repo / "refs" / "refs" / "pr" / number).unlink()
+    # 手元に無ければ, ネットワークにつないで読むよう添えて止める. 4 は
+    # ボットのものでない PR として, ネットワークの段で残す
+    (repo / "refs" / "refs" / "pr" / "3").unlink()
+    (repo / "refs" / "refs" / "pr" / "4").unlink()
     with pytest.raises(ValueError, match="ネットワークにつないだ状態で一度"):
         HuggingFaceModel(
             "AutoModelForSeq2SeqLM", "org/old", local_files_only=True
@@ -775,16 +776,27 @@ def test_huggingface_legacy_weights(
     )
     monkeypatch.setattr(hub, "HfApi", Api)
     monkeypatch.setattr(hub, "hf_hub_download", download)
+
+    # キャッシュにボットのものでない PR が 1 つだけあっても, ネットワーク
+    # を使えるときは Hub で確かめたボットの PR を読む
+    (repo / "refs" / "refs" / "pr" / "4").write_text("4" * 40)
     model = HuggingFaceModel("AutoModelForSeq2SeqLM", "org/old")
     assert fetched == ["refs/pr/5"]
-    assert model.weights_file == str(saved / "model.safetensors")
+    assert model.weights_file == str((saved / "model.safetensors").resolve())
 
-    # Hub につながらないときは, 生のエラーでなく案内して止める
     class Broken:
         def list_repo_commits(self, *args: Any, **kwargs: Any) -> list:
             raise ConnectionError("no route")
 
+    # Hub につながらないときは, キャッシュの 1 つだけの変換した重みを使う
     monkeypatch.setattr(hub, "HfApi", Broken)
+    model = HuggingFaceModel("AutoModelForSeq2SeqLM", "org/old")
+    assert model.weights_file == str(
+        (repo / "snapshots" / ("4" * 40) / "model.safetensors").resolve()
+    )
+
+    # キャッシュにも無ければ, 生のエラーでなく案内して止める
+    (repo / "refs" / "refs" / "pr" / "4").unlink()
     with pytest.raises(ValueError, match="Hub に問い合わせられません"):
         HuggingFaceModel("AutoModelForSeq2SeqLM", "org/old")
 

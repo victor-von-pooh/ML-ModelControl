@@ -400,32 +400,31 @@ class HuggingFaceModel(nn.Module):
         constants = importlib.import_module("huggingface_hub.constants")
         pathlib = importlib.import_module("pathlib")
 
-        # 手元だけのときは, キャッシュの PR (refs/refs/pr/番号) を見る
+        # キャッシュの PR (refs/refs/pr/番号) のうち, 変換した重みを持つもの
+        cached = []
+        config = hub.try_to_load_from_cache(model_name, "config.json")
+        if isinstance(config, str):
+            folder = (pathlib.Path(config).parents[2] / "refs" / "refs"
+                      / "pr")
+            for item in sorted(folder.iterdir() if folder.is_dir() else []):
+                found = hub.try_to_load_from_cache(
+                    model_name, "model.safetensors",
+                    revision=f"refs/pr/{item.name}"
+                )
+                if item.name.isdigit() and isinstance(found, str):
+                    cached.append(str(pathlib.Path(found).resolve()))
+        only = cached[0] if len(cached) == 1 else None
+        hint = (
+            "手元に変換した重みが 2 つ以上あり、どれを使うか決められ"
+            "ません。ネットワークにつないだ状態で読み直してください。"
+            if cached else
+            "ネットワークにつないだ状態で一度読むと、Hub で変換した重み"
+            "が手元に入ります。"
+        )
+
+        # 手元だけのときは, キャッシュの 1 つだけの変換した重みを使う
         if local_files_only or constants.HF_HUB_OFFLINE:
-            config = hub.try_to_load_from_cache(model_name, "config.json")
-            cached = []
-            if isinstance(config, str):
-                folder = (pathlib.Path(config).parents[2] / "refs" / "refs"
-                          / "pr")
-                for item in sorted(
-                    folder.iterdir() if folder.is_dir() else []
-                ):
-                    found = hub.try_to_load_from_cache(
-                        model_name, "model.safetensors",
-                        revision=f"refs/pr/{item.name}"
-                    )
-                    if item.name.isdigit() and isinstance(found, str):
-                        cached.append(found)
-            if len(cached) == 1:
-                return cached[0], ""
-            hint = (
-                "手元に変換した重みが 2 つ以上あり、どれを使うか決められ"
-                "ません。ネットワークにつないだ状態で読み直してください。"
-                if cached else
-                "ネットワークにつないだ状態で一度読むと、Hub で変換した重み"
-                "が手元に入ります。"
-            )
-            return None, hint
+            return only, "" if only else hint
 
         # 今の main から作ったボットの PR を探す. つながらないときと Hub の
         # エラーは見つからないとする
@@ -449,8 +448,12 @@ class HuggingFaceModel(nn.Module):
                         model_name, "model.safetensors",
                         revision=discussion.git_reference
                     )
-                    return path, ""
+                    return str(pathlib.Path(path).resolve()), ""
         except Exception:
+            # つながらなければ, 手元だけのときと同じくキャッシュの 1 つだけ
+            # の変換した重みを使う
+            if only:
+                return only, ""
             return None, (
                 "Hub に問い合わせられませんでした。ネットワークにつないだ"
                 "状態で読み直してください。"
@@ -516,7 +519,7 @@ class HuggingFaceModel(nn.Module):
             for name in ("config.json", "generation_config.json"):
                 found = hub.try_to_load_from_cache(model_name, name)
                 if isinstance(found, str):
-                    (folder / name).symlink_to(found)
+                    (folder / name).symlink_to(pathlib.Path(found).resolve())
             (folder / "model.safetensors").symlink_to(weights)
             model = model_cls.from_pretrained(
                 str(folder), local_files_only=True, trust_remote_code=False,
