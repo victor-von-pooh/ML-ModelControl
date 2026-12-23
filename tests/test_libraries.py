@@ -575,6 +575,72 @@ def test_huggingface_image_seq2seq_registry() -> None:
         assert not unit.available
 
 
+def test_huggingface_legacy_weights(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    古い形式の重みで安全な読み方が止まったとき, safetensors を求めて読み
+    直し, それ以外のエラーは読み直さずにそのまま出すことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        transformers の読み込みを差し替えるもの
+
+    Returns
+    ----------
+    None
+    """
+    # 層を 1 つにした Marian を保存し, 読み込みの呼び方を記録する
+    import pickle
+
+    transformers = pytest.importorskip("transformers")
+    from ml_modelcontrol.external import HuggingFaceModel
+
+    config = transformers.MarianConfig(
+        vocab_size=20, d_model=16, encoder_layers=1, decoder_layers=1,
+        encoder_attention_heads=2, decoder_attention_heads=2,
+        encoder_ffn_dim=32, decoder_ffn_dim=32, max_position_embeddings=32,
+        pad_token_id=19, eos_token_id=0, decoder_start_token_id=19
+    )
+    transformers.MarianMTModel(config).save_pretrained(tmp_path)
+    original = transformers.AutoModelForSeq2SeqLM.from_pretrained
+    calls = []
+
+    def legacy(*args: Any, **kwargs: Any) -> Any:
+        calls.append(kwargs.get("use_safetensors"))
+        if not kwargs.get("use_safetensors"):
+            raise pickle.UnpicklingError("not in the zipfile format")
+        return original(*args, **kwargs)
+
+    # 古い形式で止まると, safetensors を求めて 1 度だけ読み直す
+    monkeypatch.setattr(
+        transformers.AutoModelForSeq2SeqLM, "from_pretrained", legacy
+    )
+    model = HuggingFaceModel(
+        "AutoModelForSeq2SeqLM", str(tmp_path), local_files_only=True
+    )
+    assert calls == [None, True]
+    assert model.model.config.d_model == 16
+
+    # ほかのエラーは読み直さない
+    def missing(*args: Any, **kwargs: Any) -> Any:
+        calls.append(kwargs.get("use_safetensors"))
+        raise OSError("no such model")
+
+    calls.clear()
+    monkeypatch.setattr(
+        transformers.AutoModelForSeq2SeqLM, "from_pretrained", missing
+    )
+    with pytest.raises(OSError, match="no such model"):
+        HuggingFaceModel(
+            "AutoModelForSeq2SeqLM", str(tmp_path), local_files_only=True
+        )
+    assert calls == [None]
+
+
 def test_huggingface_text_seq2seq_registry() -> None:
     """
     文から文への部品が, 元の文の番号とマスクに文の側の入力を足した

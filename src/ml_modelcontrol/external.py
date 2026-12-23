@@ -281,10 +281,21 @@ class HuggingFaceModel(nn.Module):
         }
         extra = {} if num_labels is None else {"num_labels": num_labels}
         if pretrained:
-            self.model = model_cls.from_pretrained(
-                model_name, **options, **extra,
-                ignore_mismatched_sizes=ignore_mismatched_sizes
-            )
+            # 古い形式 (zip でない pickle) の重みしか無いモデルは, 安全な
+            # 読み方 (weights_only) で止まる. その場合は配布元の変換の
+            # ブランチの safetensors で読み直す (安全でない読み方はしない)
+            pickle = importlib.import_module("pickle")
+            try:
+                self.model = model_cls.from_pretrained(
+                    model_name, **options, **extra,
+                    ignore_mismatched_sizes=ignore_mismatched_sizes
+                )
+            except pickle.UnpicklingError:
+                self.model = model_cls.from_pretrained(
+                    model_name, **options, **extra,
+                    ignore_mismatched_sizes=ignore_mismatched_sizes,
+                    use_safetensors=True
+                )
         else:
             config = transformers.AutoConfig.from_pretrained(
                 model_name, **options, **extra
