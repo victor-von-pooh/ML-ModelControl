@@ -550,6 +550,31 @@ def test_huggingface_speech_seq2seq_registry() -> None:
         assert not unit.available
 
 
+def test_huggingface_image_seq2seq_registry() -> None:
+    """
+    画像から文への部品が, 画像に文の側の入力を足したポートを持ち, 語彙
+    ごとのロジットを出すことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    unit = get_unit("hf.AutoModelForImageTextToText")
+    assert [(port.name, port.optional) for port in unit.inputs] == [
+        ("pixel_values", False), ("decoder_input_ids", False),
+        ("decoder_attention_mask", True),
+    ]
+    assert [port.name for port in unit.outputs] == ["logits"]
+    assert "num_labels" not in {param.name for param in unit.params}
+    assert unit.offline == {"pretrained": False}
+    if not has_module("transformers"):
+        assert not unit.available
+
+
 def test_huggingface_text_seq2seq_registry() -> None:
     """
     文から文への部品が, 元の文の番号とマスクに文の側の入力を足した

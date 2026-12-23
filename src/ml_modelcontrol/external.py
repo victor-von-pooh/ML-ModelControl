@@ -56,10 +56,11 @@ GEOMETRIC_NOTES = {
 
 # Hugging Face のモデルの種類 (部品の名前, transformers のクラス, 入力
 # (text は文, image は画像, audio は音声, text_seq2seq は文から文,
-# speech_seq2seq は音声から文), 説明, 出力ポート, 分類のクラスの数を
-# 持つか). 音声のモデルの本体の AutoAudioModel は transformers の
-# クラスの名前ではない. AutoModel で読み, 設定の is_encoder_decoder が真の
-# モデル (Whisper など) ではエンコーダーだけを残す
+# speech_seq2seq は音声から文, image_seq2seq は画像から文), 説明,
+# 出力ポート, 分類のクラスの数を持つか). 音声のモデルの本体の
+# AutoAudioModel は transformers のクラスの名前ではない. AutoModel で読み,
+# 設定の is_encoder_decoder が真のモデル (Whisper など) ではエンコーダー
+# だけを残す
 HUGGINGFACE_MODELS = [
     (
         "AutoModel", "AutoModel", "text",
@@ -153,6 +154,17 @@ HUGGINGFACE_MODELS = [
             "次の番号の語彙ごとのロジットを返す"
         ),
         [("logits", "語彙ごとのロジット (バッチ, 系列, 語彙)")], False
+    ),
+    (
+        "AutoModelForImageTextToText", "AutoModelForImageTextToText",
+        "image_seq2seq",
+        (
+            "Hugging Face の画像から文へのモデル (画像の説明文や文字の読み取り"
+            "に使う、ViT と GPT-2 を組んだ VisionEncoderDecoder など)。画像と、"
+            "出す文の番号の並び (教師の並び) を受け、次の番号の語彙ごとの"
+            "ロジットを返す"
+        ),
+        [("logits", "語彙ごとのロジット (バッチ, 系列, 語彙)")], False
     )
 ]
 
@@ -213,6 +225,11 @@ HUGGINGFACE_INPUTS["text_seq2seq"] = [
     *HUGGINGFACE_INPUTS["text"][:2], *DECODER_INPUTS
 ]
 
+# 画像から文へのモデルのポート (画像に, 出す文の側の入力を足す)
+HUGGINGFACE_INPUTS["image_seq2seq"] = [
+    *HUGGINGFACE_INPUTS["image"], *DECODER_INPUTS
+]
+
 # Hugging Face のモデルの共通の引数
 HUGGINGFACE_PARAMS = [
     ParamSpec("model_name", "str", required=True,
@@ -245,8 +262,18 @@ class HuggingFaceModel(nn.Module):
             "AutoAudioModel", "AutoModelForAudioClassification",
             "AutoModelForSpeechSeq2Seq"
         )
-        model_cls = getattr(
-            transformers, "AutoModel" if encoder_only else kind
+        # transformers の版によって名前が違うクラスは, 先に見つかった名前で
+        # 読む (AutoModelForImageTextToText が無い版では
+        # AutoModelForVision2Seq). 書き出したコードでも動くように, 対応は
+        # クラスの中に置く
+        names = {
+            "AutoModelForImageTextToText": (
+                "AutoModelForImageTextToText", "AutoModelForVision2Seq"
+            )
+        }.get(kind, ("AutoModel" if encoder_only else kind,))
+        model_cls = next(
+            getattr(transformers, name) for name in names
+            if hasattr(transformers, name)
         )
         options: dict[str, Any] = {
             "revision": revision, "local_files_only": local_files_only,
@@ -272,10 +299,23 @@ class HuggingFaceModel(nn.Module):
         ):
             self.model = self.model.get_encoder()
 
+        # 画像から文への部品で, 文の側を decoder_input_ids で受けないモデル
+        # (BLIP や LLaVA などエンコーダーとデコーダーに分かれていないもの)
+        # を読んだら, 呼んだときに分かりにくいエラーになる前に案内して止める
+        if kind == "AutoModelForImageTextToText" and not getattr(
+            self.model.config, "is_encoder_decoder", False
+        ):
+            raise ValueError(
+                "このモデルは文の側を decoder_input_ids で受け取らないので、"
+                "この部品では使えません。ViT と GPT-2 などを組んだ "
+                "VisionEncoderDecoder のモデルを選んでください。"
+            )
+
         # 文を 1 語ずつ生成するとき, 同じ入力のエンコーダーの出力を使い回す
         # ための控え (入力の tensor, その版, エンコーダーの出力)
         self.seq2seq = kind in (
-            "AutoModelForSpeechSeq2Seq", "AutoModelForSeq2SeqLM"
+            "AutoModelForSpeechSeq2Seq", "AutoModelForSeq2SeqLM",
+            "AutoModelForImageTextToText"
         )
         self.encoded: Optional[tuple] = None
 
@@ -294,9 +334,11 @@ class HuggingFaceModel(nn.Module):
         Parameters
         ----------
         name: str
-            エンコーダーに渡す入力の名前 (input_ids, input_features など)
+            エンコーダーに渡す入力の名前 (input_ids, pixel_values,
+            input_features など)
         source: torch.Tensor
-            エンコーダーに渡す入力 (元の文の番号の並びか音声の特徴)
+            エンコーダーに渡す入力 (元の文の番号の並び, 画像, 音声の特徴の
+            どれか)
         mask: Optional[torch.Tensor]
             入力の注意のマスク (無ければ None)
 
@@ -349,8 +391,8 @@ class HuggingFaceModel(nn.Module):
         """
         単語の番号, 画像, 音声のどれかから, モデルの出力を求める関数
 
-        エンコーダーとデコーダーを持つモデル (文から文, 音声から文) では,
-        文の側の番号の並びも受け取る
+        エンコーダーとデコーダーを持つモデル (文から文, 画像から文, 音声から
+        文) では, 文の側の番号の並びも受け取る
 
         Parameters
         ----------
@@ -368,8 +410,8 @@ class HuggingFaceModel(nn.Module):
             メルスペクトログラム (バッチ, メルの数, フレームの数) (Whisper
             などの音声のモデルの場合)
         decoder_input_ids: Optional[torch.Tensor] = None
-            文の側に渡す番号の並び (バッチ, 系列) (文から文, 音声から文への
-            モデルの場合)
+            文の側に渡す番号の並び (バッチ, 系列) (文から文, 画像から文,
+            音声から文へのモデルの場合)
         decoder_attention_mask: Optional[torch.Tensor] = None
             文の側の注意のマスク, None の場合は渡さない
 
@@ -422,10 +464,12 @@ class HuggingFaceModel(nn.Module):
             key: value for key, value in values.items() if value is not None
         }
         # エンコーダーとデコーダーを持つモデルでは, エンコーダーに渡す入力
-        # (元の文の番号の並びか音声の特徴) が 1 つのとき, 控えた出力の
-        # 使い回し
+        # (元の文の番号の並び, 画像, 音声の特徴のどれか) が 1 つのとき,
+        # 控えた出力の使い回し
         sources = [
-            key for key in ("input_ids", "input_values", "input_features")
+            key for key in (
+                "input_ids", "pixel_values", "input_values", "input_features"
+            )
             if key in kwargs
         ]
         if self.seq2seq and len(sources) == 1 and (
