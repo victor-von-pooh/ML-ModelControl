@@ -1,16 +1,36 @@
 format_version: 1
 name: pretrained_audio_segments
-description: 既製の重みの wav2vec 2.0 の事前学習のモデル (facebook/wav2vec2-base. 頭が無い) を読み, 刻みごとに分類する頭を新しく作って, 音声の中の時間の区間 (話している区間など) を時間の刻みごとのクラスのロジットで出すモデル. 既製の重みを元に学ぶ作り方 (一部, 全体の微調整) の時間の区間の雛形. 頭は既製の重みを読むノードの中に作るので, 頭だけを学ぶ作り方では学ぶものが残らない. 入力は, ML-EDA で同じモデルの特徴を取り出して書き出した input_values (16 kHz の波形を決まった秒数にそろえたもの. 例の長さは 10 秒の 160000). このモデルは注意のマスクを使わないので attention_mask は置かない. 出力は時間の刻みごとのクラスのロジット (10 秒で刻みは 499. 1 刻みはおよそ 0.02 秒). クラスの数 (num_labels) はデータセットのクラスの数に書き換える (transformers が必要. 組み立てでは重みを, 形の推定ではモデルの設定を取得するのでネットワークを使う)
+description: 既製の重みの wav2vec 2.0 の事前学習のモデル (facebook/wav2vec2-base. 頭が無い) で音声を読み, 刻みごとの隠れ状態を特徴ごとのバッチ正規化でそろえ, 後ろの全結合 (頭) で刻みごとにクラスのロジットを出して, 音声の中の時間の区間 (話している区間など) を出すモデル. 既製の重みを元に学ぶ作り方 (頭だけ, 一部, 全体の微調整) の時間の区間の雛形. バッチ正規化は隠れ層の軸をチャンネルにして掛けるので, 前後で刻みと隠れ層の軸を入れ替える. 入力は, ML-EDA で同じモデルの特徴を取り出して書き出した input_values (16 kHz の波形を決まった秒数にそろえたもの. 例の長さは 10 秒の 160000). このモデルは注意のマスクを使わないので attention_mask は置かない. 出力は (バッチ, 刻み, クラスの数) のロジット (10 秒で刻みは 499. 1 刻みはおよそ 0.02 秒). 頭の in_features は wav2vec2-base の隠れ層の 768 で, out_features はデータセットのクラスの数に書き換える (transformers が必要. 組み立てでは重みを, 形の推定ではモデルの設定を取得するのでネットワークを使う)
 inputs:
   input_values: {shape: [2, 160000], ui: {x: 0, y: 100}}
 nodes:
-  wav2vec:
-    unit: hf.AutoModelForAudioFrameClassification
-    params: {model_name: facebook/wav2vec2-base, num_labels: 2}
+  backbone:
+    unit: hf.AutoAudioModel
+    params: {model_name: facebook/wav2vec2-base}
     inputs: {input_values: input_values}
-    ui: {x: 300, y: 100}
+    ui: {x: 260, y: 80}
+  to_features:
+    unit: op.Transpose
+    params: {dim0: 1, dim1: 2}
+    inputs: "backbone:last_hidden_state"
+    ui: {x: 540, y: 80}
+  norm:
+    unit: nn.BatchNorm1d
+    params: {num_features: 768}
+    inputs: to_features
+    ui: {x: 780, y: 80}
+  to_steps:
+    unit: op.Transpose
+    params: {dim0: 1, dim1: 2}
+    inputs: norm
+    ui: {x: 1020, y: 80}
+  head:
+    unit: nn.Linear
+    params: {in_features: 768, out_features: 2}
+    inputs: to_steps
+    ui: {x: 1260, y: 80}
 outputs:
-  logits: "wav2vec:logits"
+  logits: head
 ui:
   outputs:
-    logits: {x: 620, y: 120}
+    logits: {x: 1500, y: 100}
