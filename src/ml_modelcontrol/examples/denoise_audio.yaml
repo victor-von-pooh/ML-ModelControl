@@ -1,0 +1,120 @@
+format_version: 1
+name: denoise_audio
+description: >-
+  音声の雑音の除去: (バッチ, チャンネル, 標本の数) の雑音の入った波形から,
+  同じ形の雑音を除いた波形を出す. 長さを変えない 1 次元の畳み込み
+  (間を空けて広い範囲を見る畳み込みを 7 段重ねる) で, 正解の波形との差分を
+  推定し, 入力に足して返す. 入力をそのまま通す道があるので, 畳み込みは
+  雑音にあたる差分だけを学べばよい.
+  一から学ぶ作り方の雛形で, 既製の重みは読まない. 入力の例は 16 kHz の
+  1 秒の 1 チャンネル (16000). 長さは何でもよく, チャンネル数は
+  enc の in_channels と head の out_channels で合わせる.
+  学習の step では正解の波形との L1 を計算する
+inputs:
+  waveform: {shape: [2, 1, 16000], ui: {x: 0, y: 100}}
+nodes:
+  # 波形から特徴へ (チャンネル数 → 32. 前後 3 標本ずつを見る)
+  enc:
+    unit: nn.Conv1d
+    params: {in_channels: 1, out_channels: 32, kernel_size: 7, padding: 3}
+    inputs: waveform
+    ui: {x: 220, y: 100}
+  enc_act:
+    unit: nn.PReLU
+    inputs: enc
+    ui: {x: 470, y: 100}
+  # 間を 1, 2, 4, ..., 64 標本空ける畳み込み (長さを変えないよう
+  # padding は間と同じ. 7 段で前後 127 標本ずつを見る)
+  dilated1:
+    unit: nn.Conv1d
+    params:
+      {in_channels: 32, out_channels: 32, kernel_size: 3, padding: 1,
+       dilation: 1}
+    inputs: enc_act
+    ui: {x: 720, y: 100}
+  dilated1_act:
+    unit: nn.PReLU
+    inputs: dilated1
+    ui: {x: 970, y: 100}
+  dilated2:
+    unit: nn.Conv1d
+    params:
+      {in_channels: 32, out_channels: 32, kernel_size: 3, padding: 2,
+       dilation: 2}
+    inputs: dilated1_act
+    ui: {x: 1220, y: 100}
+  dilated2_act:
+    unit: nn.PReLU
+    inputs: dilated2
+    ui: {x: 1470, y: 100}
+  dilated3:
+    unit: nn.Conv1d
+    params:
+      {in_channels: 32, out_channels: 32, kernel_size: 3, padding: 4,
+       dilation: 4}
+    inputs: dilated2_act
+    ui: {x: 1720, y: 100}
+  dilated3_act:
+    unit: nn.PReLU
+    inputs: dilated3
+    ui: {x: 1970, y: 100}
+  dilated4:
+    unit: nn.Conv1d
+    params:
+      {in_channels: 32, out_channels: 32, kernel_size: 3, padding: 8,
+       dilation: 8}
+    inputs: dilated3_act
+    ui: {x: 2220, y: 100}
+  dilated4_act:
+    unit: nn.PReLU
+    inputs: dilated4
+    ui: {x: 2470, y: 100}
+  dilated5:
+    unit: nn.Conv1d
+    params:
+      {in_channels: 32, out_channels: 32, kernel_size: 3, padding: 16,
+       dilation: 16}
+    inputs: dilated4_act
+    ui: {x: 2720, y: 100}
+  dilated5_act:
+    unit: nn.PReLU
+    inputs: dilated5
+    ui: {x: 2970, y: 100}
+  dilated6:
+    unit: nn.Conv1d
+    params:
+      {in_channels: 32, out_channels: 32, kernel_size: 3, padding: 32,
+       dilation: 32}
+    inputs: dilated5_act
+    ui: {x: 3220, y: 100}
+  dilated6_act:
+    unit: nn.PReLU
+    inputs: dilated6
+    ui: {x: 3470, y: 100}
+  dilated7:
+    unit: nn.Conv1d
+    params:
+      {in_channels: 32, out_channels: 32, kernel_size: 3, padding: 64,
+       dilation: 64}
+    inputs: dilated6_act
+    ui: {x: 3720, y: 100}
+  dilated7_act:
+    unit: nn.PReLU
+    inputs: dilated7
+    ui: {x: 3970, y: 100}
+  # 特徴から, 正解の波形との差分の推定へ (32 → チャンネル数)
+  head:
+    unit: nn.Conv1d
+    params: {in_channels: 32, out_channels: 1, kernel_size: 1}
+    inputs: dilated7_act
+    ui: {x: 4220, y: 100}
+  # 入力の波形に推定した差分を足す
+  add:
+    unit: op.Add
+    inputs: {xs: [waveform, head]}
+    ui: {x: 4470, y: 220}
+outputs:
+  denoised: add
+ui:
+  outputs:
+    denoised: {x: 4720, y: 240}

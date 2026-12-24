@@ -91,7 +91,7 @@ def test_example_names() -> None:
     assert {
         "mlp", "cnn_classifier", "gcn_graph_classifier",
         "unet_segmentation", "point_cloud_predictor",
-        "point_cloud_classifier"
+        "point_cloud_classifier", "denoise_audio"
     } <= names
     with pytest.raises(KeyError):
         load_example("../pyproject")
@@ -622,6 +622,60 @@ def test_point_cloud_classifier_example() -> None:
     assert (model(clouds).argmax(dim=1) == labels).all()
 
 
+def test_denoise_audio_example() -> None:
+    """
+    雑音の除去の例が, (バッチ, チャンネル, 標本の数) の波形から同じ形の
+    波形を出し, 入力をそのまま通す道を持ち, 正解の波形との L1 で学習して
+    入力をそのまま返すモデルより正解に近づくことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 例の形と, 例と違う長さ (畳み込みは長さを変えない)
+    spec = load_example("denoise_audio")
+    assert list(spec["inputs"]) == ["waveform"]
+    assert spec["outputs"] == {"denoised": "add"}
+    assert spec["nodes"]["add"]["inputs"] == {"xs": ["waveform", "head"]}
+    result = infer(spec)
+    assert result["outputs"]["denoised"]["shape"] == [2, 1, 16000]
+    model = build_model(spec, seed=0).eval()
+    for length in (16000, 12345):
+        noisy = torch.randn(3, 1, length)
+        with torch.no_grad():
+            denoised = model(noisy)
+            passed = model.compute(
+                {"waveform": noisy, "head": torch.zeros_like(noisy)}
+            )["denoised"]
+        assert denoised.shape == (3, 1, length)
+        # 推定した差分が 0 なら入力をそのまま返す (入力を通す道)
+        assert torch.equal(passed, noisy)
+
+    # 学習のスクリプトと同じ波形の L1 で, 正弦波に足した雑音を減らせる
+    torch.manual_seed(0)
+    model.train()
+    steps = torch.arange(2000) / 16000
+    clean = 0.5 * torch.sin(
+        2 * torch.pi * torch.tensor([[220.0], [330.0], [440.0], [550.0]])
+        * steps
+    ).unsqueeze(1)
+    noisy = clean + 0.2 * torch.randn_like(clean)
+    optimizer = torch.optim.Adam(model.parameters(), lr=0.003)
+    for _ in range(100):
+        optimizer.zero_grad()
+        loss = (model(noisy) - clean).abs().mean()
+        loss.backward()
+        optimizer.step()
+    model.eval()
+    with torch.no_grad():
+        error = (model(noisy) - clean).abs().mean()
+    assert error < 0.5 * (noisy - clean).abs().mean()
+
+
 def test_tabular_autoencoder_example() -> None:
     """
     表の行の自己符号化器の例が, 入力と同じ幅の再構成を出し, 再構成の
@@ -946,10 +1000,11 @@ def test_role_contract_table() -> None:
     ----------
     None
     """
-    # 表の雛形は役割ごとの雛形と, 領域と点群の例
+    # 表の雛形は役割ごとの雛形と, 領域, 点群, 雑音の除去の例
     rows = contract_rows()
     assert set(rows) == {*ROLE_TEMPLATES, "unet_segmentation",
-                         "point_cloud_predictor", "point_cloud_classifier"}
+                         "point_cloud_predictor", "point_cloud_classifier",
+                         "denoise_audio"}
     assert set(rows) == set(TEMPLATE_ARGS)
     for name, (inputs, outputs) in rows.items():
         spec = load_example(name)
