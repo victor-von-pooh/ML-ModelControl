@@ -56,7 +56,8 @@ GEOMETRIC_NOTES = {
 
 # Hugging Face のモデルの種類 (部品の名前, transformers のクラス, 入力
 # (text は文, image は画像, audio は音声, text_seq2seq は文から文,
-# speech_seq2seq は音声から文, image_seq2seq は画像から文), 説明,
+# speech_seq2seq は音声から文, image_seq2seq は画像から文. 音声から文を
+# 1 度に出す CTC のモデルは audio), 説明,
 # 出力ポート, 分類のクラスの数を持つか). 音声のモデルの本体の
 # AutoAudioModel は transformers のクラスの名前ではない. AutoModel で読み,
 # 設定の is_encoder_decoder が真のモデル (Whisper など) ではエンコーダー
@@ -145,6 +146,16 @@ HUGGINGFACE_MODELS = [
             "ロジットを返す"
         ),
         [("logits", "語彙ごとのロジット (バッチ, 系列, 語彙)")], False
+    ),
+    (
+        "AutoModelForCTC", "AutoModelForCTC", "audio",
+        (
+            "Hugging Face の CTC で音声から文を出すモデル (wav2vec 2.0、HuBERT "
+            "など)。音声を受け、時間の刻みごとに語彙ごとのロジットを返す"
+            "。文の側の入力は無い"
+        ),
+        [("logits", "時間の刻みごとの語彙のロジット (バッチ, 刻み, 語彙)")],
+        False
     ),
     (
         "AutoModelForSeq2SeqLM", "AutoModelForSeq2SeqLM", "text_seq2seq",
@@ -260,7 +271,7 @@ class HuggingFaceModel(nn.Module):
         encoder_only = kind == "AutoAudioModel"
         self.audio = kind in (
             "AutoAudioModel", "AutoModelForAudioClassification",
-            "AutoModelForSpeechSeq2Seq"
+            "AutoModelForSpeechSeq2Seq", "AutoModelForCTC"
         )
         # transformers の版によって名前が違うクラスは, 先に見つかった名前で
         # 読む (AutoModelForImageTextToText が無い版では
@@ -653,7 +664,8 @@ class HuggingFaceModel(nn.Module):
                 f"このモデルは音声を {main} で受け取るので、この部品では"
                 "使えません。音声のモデルには hf.AutoAudioModel か "
                 "hf.AutoModelForAudioClassification を、音声を文に起こす"
-                "には hf.AutoModelForSpeechSeq2Seq を使ってください。"
+                "には hf.AutoModelForSpeechSeq2Seq か hf.AutoModelForCTC を"
+                "使ってください。"
             )
 
         # 入力の名前の確認 (名前が違えば特徴の抽出も違うので, 付け替えずに

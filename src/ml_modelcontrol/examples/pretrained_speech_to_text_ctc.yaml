@@ -1,0 +1,16 @@
+format_version: 1
+name: pretrained_speech_to_text_ctc
+description: 既製の重みの wav2vec 2.0 を英語の文字起こしに微調整したモデル (facebook/wav2vec2-base-960h) で, 音声から文を CTC で 1 度に出すモデル. 既製の重みを元に学ぶ作り方 (一部, 全体の微調整) の文字起こしの雛形で, データセットのレシピの正解の文の手順の戻し方 (decoding) が ctc のときに使う. 頭を作り直さないので, 微調整の前のモデルとも比べられる. 入力は, ML-EDA で同じモデルの特徴を取り出して書き出した input_values (16 kHz の波形を決まった秒数にそろえたもの. 例の長さは 10 秒の 160000). このモデルは注意のマスクを使わないので attention_mask は置かない. 出力は時間の刻みごとの語彙のロジット (10 秒で刻みは 499, 語彙は 32. 詰め物の番号 0 が CTC の空白を兼ねる) (transformers が必要. 組み立てでは重みを, 形の推定ではモデルの設定を取得するのでネットワークを使う)
+inputs:
+  input_values: {shape: [2, 160000], ui: {x: 0, y: 100}}
+nodes:
+  wav2vec:
+    unit: hf.AutoModelForCTC
+    params: {model_name: facebook/wav2vec2-base-960h}
+    inputs: {input_values: input_values}
+    ui: {x: 300, y: 100}
+outputs:
+  logits: "wav2vec:logits"
+ui:
+  outputs:
+    logits: {x: 620, y: 120}
