@@ -86,7 +86,7 @@ TEMPLATE_ARGS: dict[str, dict[str, list[tuple[str, str, Any, int]]]] = {
         "classes": [("param", "head2", "out_features", 1)],
     },
     "denoise_audio": {
-        "channels": [("input", "waveform", 1, 1),
+        "channels": [("input", "x", 1, 1),
                      ("param", "enc", "in_channels", 1),
                      ("param", "head", "out_channels", 1)],
     },
