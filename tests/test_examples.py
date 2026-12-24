@@ -1146,6 +1146,65 @@ def test_pretrained_speech_to_text_example(tmp_path: Path) -> None:
     hook.remove()
 
 
+def test_pretrained_speech_to_text_ctc_example(tmp_path: Path) -> None:
+    """
+    CTC の文字起こしの例が, ML-EDA が書き出す波形を受け, 既製のモデルの頭
+    をそのまま使って時間の刻みごとの語彙のロジットを出すことを確かめる関数
+
+    wav2vec2-base-960h と同じ畳み込みの刻み方と語彙の大きさで, 幅と層を
+    小さくした設定を手元に保存して, 形の推定と組み立てで確かめる
+    (ネットワークを使わない)
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 重みを読むのは wav2vec だけで, その外にパラメータを持つノードは無い
+    spec = load_example("pretrained_speech_to_text_ctc")
+    found = [
+        node_name for node_name, node in spec["nodes"].items()
+        if pretrained_info(node["unit"], node.get("params"), fetch=False)
+    ]
+    assert found == ["wav2vec"] == list(spec["nodes"])
+    wav2vec = spec["nodes"]["wav2vec"]
+    assert wav2vec["unit"] == "hf.AutoModelForCTC"
+    assert wav2vec["params"] == {"model_name": "facebook/wav2vec2-base-960h"}
+    assert wav2vec["inputs"] == {"input_values": "input_values"}
+    assert spec["inputs"]["input_values"]["shape"] == [2, 160000]
+    assert spec["outputs"] == {"logits": "wav2vec:logits"}
+
+    # 畳み込みの刻み方 (7 層) と語彙 (32) は既定のまま, 幅と層を小さく
+    transformers = pytest.importorskip("transformers")
+    config = transformers.Wav2Vec2Config(
+        hidden_size=8, num_hidden_layers=1, num_attention_heads=2,
+        intermediate_size=16, conv_dim=(4,) * 7, num_conv_pos_embeddings=4,
+        num_conv_pos_embedding_groups=2, vocab_size=32, pad_token_id=0
+    )
+    transformers.Wav2Vec2ForCTC(config).save_pretrained(tmp_path)
+    wav2vec["params"] = {
+        "model_name": str(tmp_path), "local_files_only": True
+    }
+
+    # 10 秒の波形は 499 の刻みになり, 刻みごとに語彙のロジットを出す
+    result = infer(spec)
+    assert result["ok"], result
+    assert result["outputs"]["logits"]["shape"] == [2, 499, 32]
+    model = build_model(spec, seed=0).eval()
+    direct = transformers.Wav2Vec2ForCTC.from_pretrained(tmp_path).eval()
+    values = torch.randn(2, 160000)
+    with torch.no_grad():
+        mine = model(input_values=values)
+        theirs = direct(input_values=values).logits
+    assert mine.shape == (2, 499, 32)
+    # 既製のモデルを直接呼んだときと同じロジット (頭を作り直していない)
+    assert torch.allclose(mine, theirs, atol=1e-5)
+
+
 def test_pretrained_text_to_text_example(tmp_path: Path) -> None:
     """
     既製の重みの文から文への例が, ML-EDA が書き出す元の文の番号と教師の

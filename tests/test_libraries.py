@@ -550,6 +550,203 @@ def test_huggingface_speech_seq2seq_registry() -> None:
         assert not unit.available
 
 
+def test_huggingface_ctc_registry() -> None:
+    """
+    CTC の文字起こしの部品が, 音声の部品と同じ入力のポートだけを持ち, 時間
+    の刻みごとの語彙のロジットを出すことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 文の側の入力は無く, 分類の引数も持たない
+    unit = get_unit("hf.AutoModelForCTC")
+    assert [(port.name, port.optional) for port in unit.inputs] == [
+        ("input_values", True), ("input_features", True),
+        ("attention_mask", True),
+    ]
+    assert [port.name for port in unit.outputs] == ["logits"]
+    assert "num_labels" not in {param.name for param in unit.params}
+    assert unit.offline == {"pretrained": False}
+    if not has_module("transformers"):
+        assert not unit.available
+
+
+def test_huggingface_ctc_unit(tmp_path: Path) -> None:
+    """
+    手元に保存した小さな Wav2Vec2ForCTC を CTC の部品として読み, 1 バッチ
+    で (バッチ, 刻み, 語彙) のロジットを出し, 入力の名前の誤りを分かる文で
+    止めることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 語彙 12 の小さな CTC のモデルを保存 (詰め物の番号 0 が空白)
+    transformers = pytest.importorskip("transformers")
+    config = transformers.Wav2Vec2Config(
+        hidden_size=8, num_hidden_layers=1, num_attention_heads=2,
+        intermediate_size=16, conv_dim=(4, 4), conv_stride=(5, 2),
+        conv_kernel=(10, 3), num_conv_pos_embeddings=4,
+        num_conv_pos_embedding_groups=2, vocab_size=12, pad_token_id=0
+    )
+    transformers.Wav2Vec2ForCTC(config).save_pretrained(tmp_path)
+    spec = make_spec(f"""
+inputs:
+  input_values: {{shape: [2, 400]}}
+  attention_mask: {{shape: [2, 400], dtype: int64, fill: ones}}
+nodes:
+  ctc:
+    unit: hf.AutoModelForCTC
+    params: {{model_name: "{tmp_path}", local_files_only: true}}
+    inputs: {{input_values: input_values, attention_mask: attention_mask}}
+outputs:
+  logits: "ctc:logits"
+""")
+
+    # 400 の標本は 2 つの畳み込みで 39 の刻みになる
+    result = infer(spec)
+    assert result["ok"], result
+    assert result["outputs"]["logits"]["shape"] == [2, 39, 12]
+
+    # 組み立てたモデルは既製のモデルの頭をそのまま使う (直接呼んだときと
+    # 同じロジット)
+    model = build_model(spec, seed=0).eval()
+    direct = transformers.Wav2Vec2ForCTC.from_pretrained(tmp_path).eval()
+    values = torch.randn(2, 400)
+    mask = torch.ones(2, 400, dtype=torch.int64)
+    with torch.no_grad():
+        mine = model(input_values=values, attention_mask=mask)
+        theirs = direct(input_values=values, attention_mask=mask).logits
+    assert mine.shape == (2, 39, 12)
+    assert torch.allclose(mine, theirs, atol=1e-5)
+
+    # 書き出したコードも同じロジットを出す
+    namespace: dict = {}
+    exec(compile(export_python(spec), "<exported>", "exec"), namespace)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        exported = namespace["Model"]().eval()
+    exported.load_state_dict(model.state_dict())
+    with torch.no_grad():
+        actual = exported(input_values=values, attention_mask=mask)
+    assert torch.allclose(mine, actual, atol=1e-5)
+
+    # 受け取る名前と違う入力はノードのエラー
+    spec["inputs"] = {"input_features": {"shape": [2, 4, 12]}}
+    spec["nodes"]["ctc"]["inputs"] = {"input_features": "input_features"}
+    result = infer(spec)
+    assert result["nodes"]["ctc"]["status"] == "error"
+    assert "input_values で受け取ります" in result["nodes"]["ctc"]["error"]
+
+    # 文の部品で読むと, CTC の部品も案内する
+    spec["inputs"] = {"mask": {"shape": [2, 400], "dtype": "int64"}}
+    spec["nodes"]["ctc"] = {
+        "unit": "hf.AutoModel",
+        "params": {"model_name": str(tmp_path), "local_files_only": True},
+        "inputs": {"input_ids": "mask"}
+    }
+    result = infer(spec)
+    assert "hf.AutoModelForCTC" in result["nodes"]["ctc"]["error"]
+
+
+def test_huggingface_ctc_legacy_weights(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    古い形式の重みしか無い CTC のモデルも, キャッシュにある変換した
+    safetensors で読み直せることを確かめる関数
+
+    CTC のモデルには generation_config.json が無いので, 設定のファイルが
+    config.json だけでも読めることを見る
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        transformers の読み込み, Hub の問い合わせ, キャッシュの場所を
+        差し替えるもの
+
+    Returns
+    ----------
+    None
+    """
+    import pickle
+
+    transformers = pytest.importorskip("transformers")
+    hub = pytest.importorskip("huggingface_hub")
+    constants = pytest.importorskip("huggingface_hub.constants")
+    from ml_modelcontrol.external import HuggingFaceModel
+
+    # main に設定だけ, 変換の PR (refs/pr/3) に重みを置いたキャッシュ
+    saved = tmp_path / "saved"
+    config = transformers.Wav2Vec2Config(
+        hidden_size=8, num_hidden_layers=1, num_attention_heads=2,
+        intermediate_size=16, conv_dim=(4, 4), conv_stride=(5, 2),
+        conv_kernel=(10, 3), num_conv_pos_embeddings=4,
+        num_conv_pos_embedding_groups=2, vocab_size=12, pad_token_id=0
+    )
+    transformers.Wav2Vec2ForCTC(config).save_pretrained(saved)
+    cache = tmp_path / "hub"
+    repo = cache / "models--org--old-ctc"
+    places = [
+        ("main", "a" * 40, "config.json"),
+        ("refs/pr/3", "3" * 40, "model.safetensors")
+    ]
+    for revision, commit, file in places:
+        (repo / "refs" / revision).parent.mkdir(parents=True, exist_ok=True)
+        (repo / "refs" / revision).write_text(commit)
+        (repo / "snapshots" / commit).mkdir(parents=True)
+        (repo / "snapshots" / commit / file).write_bytes(
+            (saved / file).read_bytes()
+        )
+    monkeypatch.setattr(constants, "HF_HUB_CACHE", str(cache))
+    monkeypatch.setattr(constants, "HF_HUB_OFFLINE", False)
+
+    # Hub の名前で読むと古い形式のエラーで止まる
+    original = transformers.AutoModelForCTC.from_pretrained
+
+    def legacy(name: str, *args: Any, **kwargs: Any) -> Any:
+        if name == "org/old-ctc":
+            raise pickle.UnpicklingError("not in the zipfile format")
+        return original(name, *args, **kwargs)
+
+    def network(*args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("ネットワークを使った")
+
+    monkeypatch.setattr(
+        transformers.AutoModelForCTC, "from_pretrained", legacy
+    )
+    for name in ("HfApi", "get_repo_discussions", "hf_hub_download"):
+        monkeypatch.setattr(hub, name, network)
+
+    # 変換した重みで読み直し, 既製の頭のまま (バッチ, 刻み, 語彙) を出す
+    model = HuggingFaceModel(
+        "AutoModelForCTC", "org/old-ctc", local_files_only=True
+    ).eval()
+    assert model.weights_file == str(
+        (repo / "snapshots" / ("3" * 40) / "model.safetensors").resolve()
+    )
+    assert model.model.config._name_or_path == "org/old-ctc"
+    direct = transformers.Wav2Vec2ForCTC.from_pretrained(saved).eval()
+    values = torch.randn(2, 400)
+    with torch.no_grad():
+        mine = model(input_values=values).logits
+        theirs = direct(input_values=values).logits
+    assert mine.shape == (2, 39, 12)
+    assert torch.allclose(mine, theirs, atol=1e-5)
+
+
 def test_huggingface_image_seq2seq_registry() -> None:
     """
     画像から文への部品が, 画像に文の側の入力を足したポートを持ち, 語彙
