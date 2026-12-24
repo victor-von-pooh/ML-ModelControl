@@ -8,16 +8,19 @@ description: >-
   雑音にあたる差分だけを学べばよい.
   一から学ぶ作り方の雛形で, 既製の重みは読まない. 入力の例は 16 kHz の
   1 秒の 1 チャンネル (16000). 長さは何でもよく, チャンネル数は
-  enc の in_channels と head の out_channels で合わせる.
+  enc の in_channels と head の out_channels で合わせる. 入力の名前 x は,
+  ML-EDA が書き出す音声の波形の入力の名前と同じにする (雛形の入力の名前は
+  学習のスクリプトとの約束で, ML-CreateArchitecture は雛形を開いたときに
+  入力の名前を変えないため).
   学習の step では正解の波形との L1 を計算する
 inputs:
-  waveform: {shape: [2, 1, 16000], ui: {x: 0, y: 100}}
+  x: {shape: [2, 1, 16000], ui: {x: 0, y: 100}}
 nodes:
   # 波形から特徴へ (チャンネル数 → 32. 前後 3 標本ずつを見る)
   enc:
     unit: nn.Conv1d
     params: {in_channels: 1, out_channels: 32, kernel_size: 7, padding: 3}
-    inputs: waveform
+    inputs: x
     ui: {x: 220, y: 100}
   enc_act:
     unit: nn.PReLU
@@ -111,7 +114,7 @@ nodes:
   # 入力の波形に推定した差分を足す
   add:
     unit: op.Add
-    inputs: {xs: [waveform, head]}
+    inputs: {xs: [x, head]}
     ui: {x: 4470, y: 220}
 outputs:
   denoised: add

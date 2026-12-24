@@ -638,9 +638,9 @@ def test_denoise_audio_example() -> None:
     """
     # 例の形と, 例と違う長さ (畳み込みは長さを変えない)
     spec = load_example("denoise_audio")
-    assert list(spec["inputs"]) == ["waveform"]
+    assert list(spec["inputs"]) == ["x"]
     assert spec["outputs"] == {"denoised": "add"}
-    assert spec["nodes"]["add"]["inputs"] == {"xs": ["waveform", "head"]}
+    assert spec["nodes"]["add"]["inputs"] == {"xs": ["x", "head"]}
     result = infer(spec)
     assert result["outputs"]["denoised"]["shape"] == [2, 1, 16000]
     model = build_model(spec, seed=0).eval()
@@ -649,7 +649,7 @@ def test_denoise_audio_example() -> None:
         with torch.no_grad():
             denoised = model(noisy)
             passed = model.compute(
-                {"waveform": noisy, "head": torch.zeros_like(noisy)}
+                {"x": noisy, "head": torch.zeros_like(noisy)}
             )["denoised"]
         assert denoised.shape == (3, 1, length)
         # 推定した差分が 0 なら入力をそのまま返す (入力を通す道)
