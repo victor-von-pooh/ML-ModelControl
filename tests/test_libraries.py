@@ -524,6 +524,152 @@ def test_huggingface_audio_registry() -> None:
     ] == ["last_hidden_state"]
 
 
+def test_huggingface_audio_frames_registry() -> None:
+    """
+    刻みごとに分類する音声の部品が, 音声の部品と同じ入力のポートと分類の
+    引数を持ち, 時間の刻みごとのクラスのロジットを出すことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 文の側の入力は無く, クラスの数と頭を作り直すかの引数を持つ
+    unit = get_unit("hf.AutoModelForAudioFrameClassification")
+    assert [(port.name, port.optional) for port in unit.inputs] == [
+        ("input_values", True), ("input_features", True),
+        ("attention_mask", True),
+    ]
+    assert [port.name for port in unit.outputs] == ["logits"]
+    assert "(バッチ, 刻み, num_labels)" in unit.outputs[0].description
+    params = {param.name: param for param in unit.params}
+    assert {"num_labels", "ignore_mismatched_sizes", "revision"} <= set(
+        params
+    )
+    assert params["num_labels"].minimum == 1
+    assert unit.offline == {"pretrained": False}
+    if not has_module("transformers"):
+        assert not unit.available
+
+
+def test_huggingface_audio_frames_unit(tmp_path: Path) -> None:
+    """
+    手元に保存した頭の無い小さな wav2vec 2.0 を刻みごとに分類する部品で
+    読み, 頭を新しく作って (バッチ, 刻み, クラス) のロジットを出すことを
+    確かめる関数
+
+    頭の無い既製のモデル (wav2vec2-base など) に頭を新しく作る使い方が
+    主になるので, 本体の重みは保存したものを読み, 頭だけが新しいことも
+    確かめる. 刻みごとの分類の頭を持つ保存したモデルは, クラスの数を変える
+    ときに ignore_mismatched_sizes で頭を作り直す
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 本体だけの wav2vec 2.0 を 3 クラスの刻みごとの分類で読む
+    transformers = pytest.importorskip("transformers")
+    from ml_modelcontrol.model import NodeBuildError
+    whisper, wav2vec = save_audio_models(transformers, tmp_path)
+    spec = make_spec(f"""
+inputs:
+  input_values: {{shape: [2, 400]}}
+  attention_mask: {{shape: [2, 400], dtype: int64, fill: ones}}
+nodes:
+  frames:
+    unit: hf.AutoModelForAudioFrameClassification
+    params: {{model_name: "{wav2vec}", local_files_only: true,
+             num_labels: 3}}
+    inputs: {{input_values: input_values, attention_mask: attention_mask}}
+outputs:
+  logits: "frames:logits"
+""")
+
+    # 400 の標本は 2 つの畳み込みで 39 の刻みになり, 刻みごとに 3 クラス
+    result = infer(spec)
+    assert result["ok"], result
+    assert result["outputs"]["logits"]["shape"] == [2, 39, 3]
+
+    # 本体の重みは保存したもの, 頭 (classifier) は新しく作った (隠れ層 8
+    # から 3 クラス)
+    model = build_model(spec, seed=0).eval()
+    state = model.state_dict()
+    assert state["nodes.frames.model.classifier.weight"].shape == (3, 8)
+    saved = transformers.Wav2Vec2Model.from_pretrained(wav2vec).state_dict()
+    for key, value in saved.items():
+        assert torch.equal(state[f"nodes.frames.model.wav2vec2.{key}"], value)
+    values = torch.randn(2, 400)
+    mask = torch.ones(2, 400, dtype=torch.int64)
+    with torch.no_grad():
+        mine = model(input_values=values, attention_mask=mask)
+    assert mine.shape == (2, 39, 3)
+
+    # 書き出したコードも同じロジットを出す
+    namespace: dict = {}
+    exec(compile(export_python(spec), "<exported>", "exec"), namespace)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        exported = namespace["Model"]().eval()
+    exported.load_state_dict(model.state_dict())
+    with torch.no_grad():
+        actual = exported(input_values=values, attention_mask=mask)
+    assert torch.allclose(mine, actual, atol=1e-5)
+
+    # 刻みごとの分類の頭を持つモデルでクラスの数を変えるときは,
+    # ignore_mismatched_sizes で頭を作り直す (無ければ組み立てで止まる.
+    # 形の推定は設定だけから作るので止まらない)
+    framed = tmp_path / "framed"
+    transformers.Wav2Vec2ForAudioFrameClassification.from_pretrained(
+        wav2vec, num_labels=3
+    ).save_pretrained(framed)
+    spec["nodes"]["frames"]["params"] = {
+        "model_name": str(framed), "local_files_only": True, "num_labels": 5
+    }
+    with pytest.raises(NodeBuildError, match="ignore_mismatched_sizes"):
+        build_model(spec, seed=0)
+    spec["nodes"]["frames"]["params"]["ignore_mismatched_sizes"] = True
+    model = build_model(spec, seed=0).eval()
+    with torch.no_grad():
+        logits = model(input_values=values, attention_mask=mask)
+    assert logits.shape == (2, 39, 5)
+
+    # 受け取る名前と違う入力はノードのエラー
+    spec["inputs"] = {"input_features": {"shape": [2, 4, 12]}}
+    spec["nodes"]["frames"]["inputs"] = {"input_features": "input_features"}
+    result = infer(spec)
+    assert result["nodes"]["frames"]["status"] == "error"
+    assert "input_values で受け取ります" in (
+        result["nodes"]["frames"]["error"]
+    )
+
+    # 刻みごとの分類の形を持たないモデル (Whisper) はノードのエラー
+    spec["nodes"]["frames"]["params"] = {
+        "model_name": str(whisper), "local_files_only": True, "num_labels": 3
+    }
+    result = infer(spec)
+    assert result["nodes"]["frames"]["status"] == "error"
+
+    # 文の部品で読むと, 刻みごとに分類する部品も案内する
+    spec["inputs"] = {"mask": {"shape": [2, 400], "dtype": "int64"}}
+    spec["nodes"]["frames"] = {
+        "unit": "hf.AutoModel",
+        "params": {"model_name": str(wav2vec), "local_files_only": True},
+        "inputs": {"input_ids": "mask"}
+    }
+    result = infer(spec)
+    assert "hf.AutoModelForAudioFrameClassification" in (
+        result["nodes"]["frames"]["error"]
+    )
+
+
 def test_huggingface_speech_seq2seq_registry() -> None:
     """
     音声から文への部品が, 音声の入力に文の側の入力を足したポートを持ち,
