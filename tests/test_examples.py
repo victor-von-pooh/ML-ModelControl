@@ -1205,6 +1205,72 @@ def test_pretrained_speech_to_text_ctc_example(tmp_path: Path) -> None:
     assert torch.allclose(mine, theirs, atol=1e-5)
 
 
+def test_pretrained_audio_segments_example(tmp_path: Path) -> None:
+    """
+    時間の区間の例が, ML-EDA が書き出す波形を受け, 頭の無い既製のモデルに
+    刻みごとに分類する頭を新しく作って, 時間の刻みごとのクラスのロジットを
+    出すことを確かめる関数
+
+    wav2vec2-base と同じ畳み込みの刻み方で, 幅と層を小さくした本体だけの
+    設定を手元に保存して, 形の推定と組み立てで確かめる (ネットワークを
+    使わない)
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 重みを読むのは wav2vec だけで, 頭はそのノードの中に作る
+    spec = load_example("pretrained_audio_segments")
+    found = [
+        node_name for node_name, node in spec["nodes"].items()
+        if pretrained_info(node["unit"], node.get("params"), fetch=False)
+    ]
+    assert found == ["wav2vec"] == list(spec["nodes"])
+    wav2vec = spec["nodes"]["wav2vec"]
+    assert wav2vec["unit"] == "hf.AutoModelForAudioFrameClassification"
+    assert wav2vec["params"] == {
+        "model_name": "facebook/wav2vec2-base", "num_labels": 2
+    }
+    assert wav2vec["inputs"] == {"input_values": "input_values"}
+    assert spec["inputs"]["input_values"]["shape"] == [2, 160000]
+    assert spec["outputs"] == {"logits": "wav2vec:logits"}
+
+    # 畳み込みの刻み方 (7 層) は既定のまま, 幅と層を小さくした本体だけを
+    # 保存 (wav2vec2-base と同じく頭が無い)
+    transformers = pytest.importorskip("transformers")
+    config = transformers.Wav2Vec2Config(
+        hidden_size=8, num_hidden_layers=1, num_attention_heads=2,
+        intermediate_size=16, conv_dim=(4,) * 7, num_conv_pos_embeddings=4,
+        num_conv_pos_embedding_groups=2
+    )
+    transformers.Wav2Vec2Model(config).save_pretrained(tmp_path)
+    wav2vec["params"] = {
+        "model_name": str(tmp_path), "local_files_only": True,
+        "num_labels": 2
+    }
+
+    # 10 秒の波形は 499 の刻みになり, 刻みごとに 2 クラスのロジットを出す
+    result = infer(spec)
+    assert result["ok"], result
+    assert result["outputs"]["logits"]["shape"] == [2, 499, 2]
+    model = build_model(spec, seed=0).eval()
+    state = model.state_dict()
+    assert state["nodes.wav2vec.model.classifier.weight"].shape == (2, 8)
+    saved = transformers.Wav2Vec2Model.from_pretrained(tmp_path).state_dict()
+    for key, value in saved.items():
+        assert torch.equal(
+            state[f"nodes.wav2vec.model.wav2vec2.{key}"], value
+        ), key
+    with torch.no_grad():
+        logits = model(input_values=torch.randn(2, 160000))
+    assert logits.shape == (2, 499, 2)
+
+
 def test_pretrained_text_to_text_example(tmp_path: Path) -> None:
     """
     既製の重みの文から文への例が, ML-EDA が書き出す元の文の番号と教師の

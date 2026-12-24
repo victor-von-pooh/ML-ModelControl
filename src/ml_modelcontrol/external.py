@@ -57,7 +57,7 @@ GEOMETRIC_NOTES = {
 # Hugging Face のモデルの種類 (部品の名前, transformers のクラス, 入力
 # (text は文, image は画像, audio は音声, text_seq2seq は文から文,
 # speech_seq2seq は音声から文, image_seq2seq は画像から文. 音声から文を
-# 1 度に出す CTC のモデルは audio), 説明,
+# 1 度に出す CTC のモデルと, 刻みごとに分類するモデルは audio), 説明,
 # 出力ポート, 分類のクラスの数を持つか). 音声のモデルの本体の
 # AutoAudioModel は transformers のクラスの名前ではない. AutoModel で読み,
 # 設定の is_encoder_decoder が真のモデル (Whisper など) ではエンコーダー
@@ -136,6 +136,18 @@ HUGGINGFACE_MODELS = [
         "audio",
         "Hugging Face の音声の分類のモデル。出力は分類のロジット",
         [("logits", "分類のロジット (バッチ, num_labels)")], True
+    ),
+    (
+        "AutoModelForAudioFrameClassification",
+        "AutoModelForAudioFrameClassification", "audio",
+        (
+            "Hugging Face の音声を刻みごとに分類するモデル (wav2vec 2.0、"
+            "WavLM など)。音声を受け、時間の刻みごとにクラスごとのロジットを"
+            "返す。頭の無いモデルを読むと、分類の頭を新しく作る"
+        ),
+        [("logits",
+          "時間の刻みごとのクラスのロジット (バッチ, 刻み, num_labels)")],
+        True
     ),
     (
         "AutoModelForSpeechSeq2Seq", "AutoModelForSpeechSeq2Seq",
@@ -271,6 +283,7 @@ class HuggingFaceModel(nn.Module):
         encoder_only = kind == "AutoAudioModel"
         self.audio = kind in (
             "AutoAudioModel", "AutoModelForAudioClassification",
+            "AutoModelForAudioFrameClassification",
             "AutoModelForSpeechSeq2Seq", "AutoModelForCTC"
         )
         # transformers の版によって名前が違うクラスは, 先に見つかった名前で
@@ -662,10 +675,11 @@ class HuggingFaceModel(nn.Module):
         if main in audio and not self.audio:
             raise ValueError(
                 f"このモデルは音声を {main} で受け取るので、この部品では"
-                "使えません。音声のモデルには hf.AutoAudioModel か "
-                "hf.AutoModelForAudioClassification を、音声を文に起こす"
-                "には hf.AutoModelForSpeechSeq2Seq か hf.AutoModelForCTC を"
-                "使ってください。"
+                "使えません。音声の部品を使ってください (本体は "
+                "hf.AutoAudioModel、分類は hf.AutoModelForAudioClassification"
+                "、刻みごとの分類は hf.AutoModelForAudioFrameClassification、"
+                "文字起こしは hf.AutoModelForSpeechSeq2Seq か "
+                "hf.AutoModelForCTC)。"
             )
 
         # 入力の名前の確認 (名前が違えば特徴の抽出も違うので, 付け替えずに
