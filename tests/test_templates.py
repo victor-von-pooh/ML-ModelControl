@@ -23,6 +23,7 @@ OUTPUT_WIDTHS = {
     "unet_segmentation": [("logits", 1, "classes")],
     "point_cloud_predictor": [("cloud", 1, "points_out")],
     "point_cloud_classifier": [("logits", 1, "classes")],
+    "denoise_audio": [("denoised", 1, "channels")],
 }
 
 
