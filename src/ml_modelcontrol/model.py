@@ -701,8 +701,8 @@ def build_model(
         ものを読まない. 上限は既定で 4 GiB で, 環境変数
         ML_MODELCONTROL_WEIGHTS_MAX_BYTES で変えられる
     ValueError
-        定義のファイルを読めない場合 (load_spec と同じ) と, 環境変数
-        ML_MODELCONTROL_WEIGHTS_MAX_BYTES が整数でない場合
+        定義のファイルを読めない場合 (load_spec と同じ) と, load_weights が
+        True で環境変数 ML_MODELCONTROL_WEIGHTS_MAX_BYTES が整数でない場合
     OSError
         定義のファイルが無い場合など
     """

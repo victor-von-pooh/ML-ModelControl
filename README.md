@@ -38,40 +38,43 @@ pip install -e ".[dev,all]"      # 外部のライブラリの部品も全て使
 
 ## 使い方
 
+引数と戻り値の細部は, 各関数の docstring にある.
+
 ### 学習のスクリプトで定義からモデルを組み立てる
 
-学習のスクリプトでは, 定義のファイルから `build_model` でモデルを組み立てる. ML-Quest が書き出す雛形には, この部分が書いてある. 定義のファイルは, 学習のプロジェクトの config の `model.spec` で指す (config の書き方は [ML-Found](https://github.com/victor-von-pooh/ML-Found) の README にある).
+学習のスクリプトでは, 定義のファイルから `build_model` でモデルを組み立てる. ML-Quest が書き出す雛形には, この部分が書いてある. 定義の場所は config の `model.spec` に書く (config の書き方は [ML-Found](https://github.com/victor-von-pooh/ML-Found) の README にある).
 
 ```python
 # train.py (学習のプロジェクトのディレクトリに置く)
 from pathlib import Path
 
-from ml_found import load_project_config
-from ml_modelcontrol import build_model, infer
+from ml_found import load_project_config, start_experiment
+from ml_modelcontrol import build_model, validate
 
 PROJECT_DIR = Path(__file__).resolve().parent
 cfg, diff = load_project_config(str(PROJECT_DIR))
+spec = PROJECT_DIR / cfg.model.spec
 
-# 定義から組み立て (引数の不足などのエラーは SpecError で止まる)
-spec_path = PROJECT_DIR / cfg.model.spec
-model = build_model(spec_path, seed=cfg.experiment.seed)
+# 実験の出力先を作る前に定義を確認 (読めない定義もエラーとして返る)
+errors = [issue["message"] for issue in validate(spec)
+          if issue["severity"] == "error"]
+if errors:
+    raise SystemExit("定義にエラーがあります\n" + "\n".join(errors))
 
-# 形のエラー (in_features の食い違いなど) は組み立てでは分からないので,
-# 学習を始める前に形の推定で確かめる
-shapes = infer(spec_path)
-if not shapes["ok"]:
-    errors = [
-        f"{name}: {node['error']}"
-        for name, node in shapes["nodes"].items() if node["status"] == "error"
-    ]
-    raise SystemExit("形を計算できません\n" + "\n".join(errors))
+# 実験にコピーした定義から組み立て (相対のパスの起点は元の定義の場所)
+experiment = start_experiment(cfg, diff, str(PROJECT_DIR))
+base_dir = None
+if experiment.model_spec_path is not None:
+    spec = experiment.model_spec_path
+    base_dir = experiment.model_spec_source.parent
+model = build_model(spec, seed=cfg.experiment.seed, base_dir=base_dir)
 ```
 
-組み立てたモデルは普通の `nn.Module` なので, ML-Found の `Trainer` にそのまま渡せる.
+`start_experiment` は定義を実験にコピーし, コピーの場所を `model_spec_path` に, 元の定義の場所を `model_spec_source` に入れる. コピーできなかったとき (プロジェクトの外のファイルなど) は, どちらも `None` になるので, プロジェクトの定義から組み立てる. 組み立てたモデルは普通の `nn.Module` なので, ML-Found の `Trainer` にそのまま渡せる.
 
 ### 自作の部品を書いてアプリに読み込ませる
 
-自作の部品は, モジュールに `nn.Module` のクラスを書き, リスト `UNITS` で宣言する.
+自作の部品は, モジュールに `nn.Module` のクラスを書き, リスト `UNITS` で宣言する. `__init__` の引数が部品の引数になり, `forward` の引数が入力ポートになる.
 
 ```python
 # my_lab/units.py (Python が import できる場所に置く)
@@ -84,7 +87,7 @@ class GatedBlock(nn.Module):
         # 親クラスのコンストラクタを呼び出す
         super(GatedBlock, self).__init__()
 
-        # 0 から 1 の重みを求める層の定義
+        # 0 から 1 の間の重みを求める層の定義
         self.gate = nn.Sequential(nn.Linear(features, features), nn.Sigmoid())
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
@@ -97,13 +100,17 @@ class GatedBlock(nn.Module):
 # 部品の宣言 (クラスか, register_unit の引数の辞書のリスト)
 UNITS = [
     {"cls": GatedBlock, "name": "my.Gated",
+     "description": "入力に 0 から 1 の間の重みを掛けて通す部品",
      "notes": {"features": {"description": "入力の幅", "minimum": 1}}}
 ]
 ```
 
-`UNITS` の代わりに, 関数 `register_units(register)` の中で `register(GatedBlock, name="my.Gated")` のように登録してもよい. モジュールの名前 (例では `my_lab.units`) をアプリの起動の設定に書くと, アプリは起動のときにそのモジュールを読み込み, 部品の一覧に出す. 設定の書き方は, ML-Studio から使うときは ML-Studio の docs/GUIDE.md に, アプリを単独で起動するときは各アプリの README にある. 学習のスクリプトのような Python のコードでは, `build_model` の前に `register_units_from(["my_lab.units"])` を呼ぶ. 読み込んだモジュールは任意のコードとして動くので, 信頼できるものだけを書く. 宣言に書ける引数 (`outputs`, `notes` など) の意味は, `register_unit` の docstring にある.
-
-引数と戻り値の細部は, 各関数の docstring にある.
+- `UNITS` の代わりに, 関数 `register_units(register)` の中で `register(GatedBlock, name="my.Gated")` のように登録してもよい
+- 宣言に書ける引数 (`description`, `outputs`, `notes` など) の意味は, `register_unit` の docstring にある
+- アプリで使うときは, モジュールの名前 (例では `my_lab.units`) をアプリの起動の設定に書く. ML-CreateArchitecture は読み込んだ部品を一覧に出す. 推論の段階 (ML-Provide) は, 定義からモデルを組み立てるために読み込むだけ
+- 起動の設定の書き方は, ML-Studio から使うときは ML-Studio の docs/GUIDE.md に, アプリを単独で起動するときは各アプリの README にある
+- 読み込んだときに中のコードがそのまま動くので, 起動の設定には信頼できるものだけを書く
+- 学習のスクリプトのような Python のコードでは, `build_model` の前に `register_units_from(["my_lab.units"])` を呼ぶ
 
 ## 文書
 

@@ -34,7 +34,31 @@ COMBINING_UNITS = {"op.Add", "op.Multiply", "op.Concat", "op.Stack"}
 # 統計を持つ正規化の部品の名前の頭 (凍結しても統計は動くので注意)
 NORM_STATS_PREFIXES = ("nn.BatchNorm", "nn.SyncBatchNorm")
 
+# ノードのパラメータの状態の項目 (定義のバージョン 2. 名前の一覧は
+# spec.STATE_KEYS) の意味
+#   train: false で凍結 (部分モデルのノードなら中の全て)
+#   eval_mode: true で BatchNorm の統計と Dropout を評価モードのまま固定
+#     (凍結とは別に選ぶ)
+#   zero_init: true か, パラメータの名前のリストで 0 に初期化 (足した枝の
+#     最後の層などに使う)
+#   weights: 外部の重みの読み込み (項目は下の WEIGHTS_KEYS)
+#   share: ノードの名前ならノード全体, {weight: embed.weight} のような辞書
+#     ならパラメータごとの共有
+# 別の部品を受け取る引数 (定義のバージョン 3. 部品の一覧での種類は unit)
+# には {unit: 部品の名前, params: 引数} を書く. その部品は __init__ で
+# 作って渡すだけで, 入力ポートにはならない
+
 # 外部の重みの項目, 出どころの項目, キーの付け替えの書き方の項目
+#   出どころは次のどれか 1 つ
+#     path: 手元のファイル (定義のディレクトリか, 読んでよいディレクトリの
+#       中). license には使う人が書いたライセンス (複数はカンマで区切る)
+#     hub と file: Hugging Face の保存場所とファイル. revision でバージョン
+#     unit と params: 学習済みの重みを読む部品を作り, その重みを使う
+#   state_key: state_dict を包む辞書から取り出すキー
+#   remap: キーの付け替えのリスト (上から見て最初に当たった 1 つを使う).
+#     {from, to} はキーの先頭の置き換え, {pattern, to, offset} は正規表現
+#     の置き換えで, offset は番号をずらす数 (番号をずらす場合だけ使う)
+#   strict: 形の違う重みかファイルに無い重みがあれば止めるか (既定は真)
 WEIGHTS_KEYS = {
     "path", "hub", "file", "revision", "unit", "params", "state_key",
     "remap", "strict", "license"
@@ -124,9 +148,9 @@ def validate(spec: Union[str, Path, dict]) -> list[dict]:
         severity, code, message, node, location, subgraph を持つ辞書の
         リスト. severity は error か warning, code は missing_param の
         ような決まった英字の識別子, location は params.out_features の
-        ようなエラーの場所. node はエラーのあるノードの名前で, ノードに
-        付かないエラーでは None. 部分モデルの中のエラーでは, node が
-        None で, subgraph に部分モデルの名前が入る
+        ようなエラーの場所. node はエラーのあるノードの名前で, 定義全体の
+        エラーでは None. 部分モデルの中のエラーでは, node が None で,
+        subgraph に部分モデルの名前が入る
     """
     # 読み込めない定義 (形のエラー, 新しいバージョン) は 1 件のエラー
     try:
