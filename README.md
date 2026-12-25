@@ -40,7 +40,7 @@ pip install -e ".[dev,all]"      # 外部のライブラリの部品も全て使
 
 ## 使い方
 
-モデルの定義を YAML で書く (書き方は [docs/DESIGN.md](docs/DESIGN.md) の「モデルの定義の形」).
+モデルの定義を YAML で書く.
 
 ```yaml
 # model.yaml
@@ -81,7 +81,7 @@ code = export_python("model.yaml")       # 同じ計算をする Python のコ�
 
 公開している名前は `ARG_NAMES`, `GraphModel`, `LICENSE_STATUS_NAMES`, `SpecError`, `TEMPLATE_ARGS`, `UNKNOWN_REASON_NAMES`, `UNKNOWN_REASON_STEPS`, `adapt_example`, `build_model`, `classify_license`, `clear_pretrained_cache`, `describe_spec_units`, `describe_units`, `dump_spec`, `embed_subgraph`, `example_args`, `export_python`, `file_weights_info`, `get_unit`, `hub_weights_info`, `infer`, `list_examples`, `load_example`, `load_spec`, `pretrained_info`, `register_unit`, `register_units_from`, `validate`, `__version__`.
 
-学習済みの重みを読むノードのライセンスは, `pretrained_info("hf.AutoModel", {"model_name": "google-bert/bert-base-uncased"})` で取得する. 情報は配布元から読む (Hugging Face のモデルカード. timm と segmentation_models_pytorch の重みでは, ライブラリが参照する Hugging Face のリポジトリ). 返す値は次の通り: `status` (`commercial`, `noncommercial`, `unknown`), `unknown` の理由の印 (`unknown_reason`. 理由の句は `UNKNOWN_REASON_NAMES`, 確認の手順の文は `UNKNOWN_REASON_STEPS`), 分類の元 (`basis`. 配布元の記載なら `source`, 使う人の記載なら `user`), 警告するか (`alert`), 画面に出す説明 (`message`), 情報の出どころ (`source`), 推論パッケージにコピーしてよいか (`redistributable`), 読んだリビジョン (`pinned_revision`), 表示の義務 (`attribution`), クレジット表記の例 (`credit`), 重みの大きさ (`size_bytes`), パラメータの数 (`num_params`), 配布元のページ (`url`. torchvision ではモデルの文書のページ). 重みを読まないノードでは `None` を返す. ノードの `weights` で重ねる外部の重みのライセンスは, 重みを読まずに, `weights` の `path` なら `file_weights_info(path, license)`, `hub` なら `hub_weights_info(hub, revision, fetch, file)` で同じ形の情報を取得する (`weights_report` の `license` と同じもの). torchvision の重みには機械で読めるライセンスの情報が無いので, `unknown` になる. ただし重みの大きさ, パラメータの数, torchvision の文書のページは, ネットワークを使わずに torchvision が持つ重みの情報から返す. Hugging Face からの取得にはネットワークを使い, 結果はプロセスの中にキャッシュする. 非公開のモデルと利用申請が必要なモデルは, 環境変数 `HF_TOKEN` のトークンで読む. `HF_HUB_OFFLINE=1` のときはネットワークを使わない. 詳しくは docs/DESIGN.md の「学習済みの重みのライセンス」.
+学習済みの重みを読むノードのライセンスは, `pretrained_info("hf.AutoModel", {"model_name": "google-bert/bert-base-uncased"})` で取得する. 情報は配布元から読む (Hugging Face のモデルカード. timm と segmentation_models_pytorch の重みでは, ライブラリが参照する Hugging Face のリポジトリ). 返す値は次の通り: `status` (`commercial`, `noncommercial`, `unknown`), `unknown` の理由の印 (`unknown_reason`. 理由の句は `UNKNOWN_REASON_NAMES`, 確認の手順の文は `UNKNOWN_REASON_STEPS`), 分類の元 (`basis`. 配布元の記載なら `source`, 使う人の記載なら `user`), 警告するか (`alert`), 画面に出す説明 (`message`), 情報の出どころ (`source`), 推論パッケージにコピーしてよいか (`redistributable`), 読んだリビジョン (`pinned_revision`), 表示の義務 (`attribution`), クレジット表記の例 (`credit`), 重みの大きさ (`size_bytes`), パラメータの数 (`num_params`), 配布元のページ (`url`. torchvision ではモデルの文書のページ). 重みを読まないノードでは `None` を返す. ノードの `weights` で重ねる外部の重みのライセンスは, 重みを読まずに, `weights` の `path` なら `file_weights_info(path, license)`, `hub` なら `hub_weights_info(hub, revision, fetch, file)` で同じ形の情報を取得する (`weights_report` の `license` と同じもの). torchvision の重みには機械で読めるライセンスの情報が無いので, `unknown` になる. ただし重みの大きさ, パラメータの数, torchvision の文書のページは, ネットワークを使わずに torchvision が持つ重みの情報から返す. Hugging Face からの取得にはネットワークを使い, 結果はプロセスの中にキャッシュする. 非公開のモデルと利用申請が必要なモデルは, 環境変数 `HF_TOKEN` のトークンで読む. `HF_HUB_OFFLINE=1` のときはネットワークを使わない.
 
 `validate` が返す 1 件は, `{severity, code, message, node, location, subgraph}` の辞書. `severity` は `error` か `warning`. `code` は `missing_param` のような決まった英字の識別子. `location` は `params.out_features` のようなエラーの場所. 部分モデルの中のエラーでは `node` が `None` になり, `subgraph` に部分モデルの名前が入る.
 
@@ -126,7 +126,7 @@ code = export_python("model.yaml")       # 同じ計算をする Python のコ�
 
 `export_python("model.yaml")` で, 同じ計算をする `nn.Module` のクラスを Python のコードとして書き出せる (`state_dict` のキーは `build_model` と同じ). 書き出したコードは, このライブラリが無くても動く. 演算 (`op.Add` など) と Hugging Face の部品は, クラスの定義をコードにコピーするため. ただし外部のライブラリ (PyTorch Geometric, timm など) の部品を使う場合は, そのライブラリが必要. `export_python(..., standalone=False)` にすると, コピーせずに `from ml_modelcontrol import ops` などで読み込む. `path` を渡すとファイルに保存し, `class_name` で本体のクラス名 (既定は `Model`) を変えられる. 自作の部品は, 登録したクラスのモジュールから読み込む行を書く. そのため, 関数の中や, 実行したスクリプトの中で定義したクラスは書き出せない.
 
-保存したモデルの定義は, 別の定義の中で 1 つの部品 (部分モデル) として使える. `embed_subgraph(spec, "block", "block.yaml")` で定義の `subgraphs` にコピーし, ノードの `unit` に `sub.block` と書く. 部分モデルの入力は全て必須の入力ポートになり (入力の順に位置で渡す), 出力は出力ポートになる. 部分モデルは引数が無い. 同じ部分モデルを何度使っても, 重みは別々になる. 元のファイルを参照せずにコピーするので, 1 つのファイルだけで組み立てられる. 元の定義を直した後でコピーし直す場合は, `replace=True` を付ける. 書き方は [docs/DESIGN.md](docs/DESIGN.md) の「部分モデル」.
+保存したモデルの定義は, 別の定義の中で 1 つの部品 (部分モデル) として使える. `embed_subgraph(spec, "block", "block.yaml")` で定義の `subgraphs` にコピーし, ノードの `unit` に `sub.block` と書く. 部分モデルの入力は全て必須の入力ポートになり (入力の順に位置で渡す), 出力は出力ポートになる. 部分モデルは引数が無い. 同じ部分モデルを何度使っても, 重みは別々になる. 元のファイルを参照せずにコピーするので, 1 つのファイルだけで組み立てられる. 元の定義を直した後でコピーし直す場合は, `replace=True` を付ける.
 
 ```yaml
 # block.yaml (入力 1 つ, 出力 1 つの残差のブロック. 入力の shape は書かなくてよい)
@@ -162,7 +162,7 @@ dump_spec(spec, "model_with_block.yaml")  # コピーした定義を別の名前
 - `weights`: 外部の重みの一部を読み込む. 読み込み元は `path`, `hub` と `file`, `unit` と `params` のどれか. `remap` で `{from: "model.blocks.", to: "nodes."}` のように接頭辞を付け替える. 番号をずらす場合だけ, `{pattern: ..., to: ..., offset: -6}` の正規表現を使う. `strict` は既定で真
 - `share`: 同じパラメータを使う. ノードの名前を書くとノード全体を, `{weight: embed.weight}` と書くとパラメータごとに共有する
 
-`build_model` は外部の重みを読み込み, 重みの数を `model.weights_report` に返す (読み込めた重み, 形の違う重み, 新しい重み, 使わない重み). Hugging Face と学習済みの部品から読んだ場合は, ライセンスも返す. ファイルから読んだ場合は, 出どころが分からないもの (`unknown_reason` が `local_file`) として返す. 学習した重みを後から `load_state_dict` で読む場合は, `build_model(..., load_weights=False)` とする. 読み込める重みのファイルは, 定義のディレクトリ (か `base_dir`) と, 環境変数 `ML_MODELCONTROL_WEIGHTS_DIRS` のディレクトリの中にあるものだけ. 大きさの上限は既定で 4 GiB (`ML_MODELCONTROL_WEIGHTS_MAX_BYTES`). `torch.load` は `weights_only=True` で読む (PyTorch 2.6 以上). `dump_spec` は, 書ける最も低いバージョンで保存する. バージョン 2 とバージョン 3 の項目を使わない定義はバージョン 1, バージョン 2 の項目だけを使う定義はバージョン 2 になる. 書き方は [docs/DESIGN.md](docs/DESIGN.md) の「パラメータの状態」.
+`build_model` は外部の重みを読み込み, 重みの数を `model.weights_report` に返す (読み込めた重み, 形の違う重み, 新しい重み, 使わない重み). Hugging Face と学習済みの部品から読んだ場合は, ライセンスも返す. ファイルから読んだ場合は, 出どころが分からないもの (`unknown_reason` が `local_file`) として返す. 学習した重みを後から `load_state_dict` で読む場合は, `build_model(..., load_weights=False)` とする. 読み込める重みのファイルは, 定義のディレクトリ (か `base_dir`) と, 環境変数 `ML_MODELCONTROL_WEIGHTS_DIRS` のディレクトリの中にあるものだけ. 大きさの上限は既定で 4 GiB (`ML_MODELCONTROL_WEIGHTS_MAX_BYTES`). `torch.load` は `weights_only=True` で読む (PyTorch 2.6 以上). `dump_spec` は, 書ける最も低いバージョンで保存する. バージョン 2 とバージョン 3 の項目を使わない定義はバージョン 1, バージョン 2 の項目だけを使う定義はバージョン 2 になる.
 
 ```yaml
 format_version: 2
@@ -172,7 +172,7 @@ nodes:
   head: {unit: nn.Linear, params: {in_features: 16, out_features: 3}, inputs: backbone, zero_init: true}
 ```
 
-`nn.TransformerEncoder` のように, 別の部品を引数に取るクラスがある. その引数 (部品の一覧での種類は `unit`) には, 部品の名前と引数を書く (定義のバージョン 3). この部品は `__init__` で作って渡すだけで, 入力ポートにはならない. 書き方は [docs/DESIGN.md](docs/DESIGN.md) の「引数に書く部品」.
+`nn.TransformerEncoder` のように, 別の部品を引数に取るクラスがある. その引数 (部品の一覧での種類は `unit`) には, 部品の名前と引数を書く (定義のバージョン 3). この部品は `__init__` で作って渡すだけで, 入力ポートにはならない.
 
 ```yaml
 format_version: 3
@@ -197,7 +197,7 @@ nodes:
 - `UNITS = [MyBlock, {"cls": MyPair, "name": "my.Pair", "outputs": ["a", "b"]}]` (クラスか, `register_unit` の引数の辞書の並び)
 - `def register_units(register): register(MyBlock, name="my.Block")` の関数
 
-部品の一覧 (`describe_units`) の `module` には, 宣言したモジュールの名前が入る. 起動の設定に書いたモジュールは, 読み込んだときに任意のコードとして動く. そのため, 信頼できるものだけを書く. モデルの定義に登録されていない名前が書かれていても, そこから何かを読み込むことはしない. その定義は, 確認で「この部品 (...) は登録されていません。自作の部品なら登録してください」のエラーになる. 詳しくは docs/DESIGN.md の「自作の部品のモジュール」.
+部品の一覧 (`describe_units`) の `module` には, 宣言したモジュールの名前が入る. 起動の設定に書いたモジュールは, 読み込んだときに任意のコードとして動く. そのため, 信頼できるものだけを書く. モデルの定義に登録されていない名前が書かれていても, そこから何かを読み込むことはしない. その定義は, 確認で「この部品 (...) は登録されていません。自作の部品なら登録してください」のエラーになる.
 
 ### ML-Found で学習する
 
@@ -311,7 +311,6 @@ GUI のアプリと合わせて使う方法は次の通り (どちらも任意).
 
 ## 文書
 
-- [docs/DESIGN.md](docs/DESIGN.md): 今の設計と決まり. 他のリポジトリとの約束 (モデルの定義の形とバージョン) も書く
 - [CODING_STYLE.md](CODING_STYLE.md): コードの書き方
 - [CLAUDE.md](CLAUDE.md): このリポジトリで作業するときの方針
 

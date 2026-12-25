@@ -1,5 +1,4 @@
 import importlib.util
-import re
 import sys
 from pathlib import Path
 
@@ -8,8 +7,8 @@ import torch
 from torch import nn
 
 from ml_modelcontrol import (
-    TEMPLATE_ARGS, adapt_example, build_model, infer, list_examples,
-    load_example, pretrained_info, validate
+    adapt_example, build_model, infer, list_examples, load_example,
+    pretrained_info, validate
 )
 from ml_modelcontrol.infer import example_input
 
@@ -949,69 +948,6 @@ def test_tabular_demand_example() -> None:
     loss.backward()
     assert model.nodes["demand1"].weight.grad is not None
     assert bool(model.nodes["demand2"].weight.grad.abs().sum() > 0)
-
-
-def contract_rows() -> dict[str, tuple[list[str], list[str]]]:
-    """
-    docs/DESIGN.md の「役割ごとの雛形の入力と出力の約束」の表を読む関数
-
-    Parameters
-    ----------
-    None
-
-    Returns
-    ----------
-    rows: dict[str, tuple[list[str], list[str]]]
-        雛形の名前ごとの, 入力の名前と出力の名前 (書いた順)
-    """
-    # 見出しの後の表の行 (雛形, 役割, 入力, 出力, ...)
-    path = Path(__file__).resolve().parents[1] / "docs" / "DESIGN.md"
-    text = path.read_text(encoding="utf-8")
-    section = text.split("### 役割ごとの雛形の入力と出力の約束", 1)[1]
-    rows = {}
-    for line in section.splitlines():
-        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
-        if len(cells) < 4 or not cells[0].startswith("`"):
-            continue
-        # 6 つの列で, 入力と出力の名前は全て形付き
-        assert len(cells) == 6, line
-        for cell in cells[2:4]:
-            assert len(re.findall(r"`\w+`", cell)) == len(
-                re.findall(r"`(\w+)` \(", cell)
-            ), line
-        rows[cells[0].strip("`")] = (
-            re.findall(r"`(\w+)` \(", cells[2]),
-            re.findall(r"`(\w+)` \(", cells[3]),
-        )
-
-    return rows
-
-
-def test_role_contract_table() -> None:
-    """
-    DESIGN.md の約束の表が, 役割ごとの雛形と領域と点群の例の入力と
-    出力の名前と合うことを確かめる関数
-
-    Parameters
-    ----------
-    None
-
-    Returns
-    ----------
-    None
-    """
-    # 表の雛形は役割ごとの雛形と, 領域, 点群, 雑音の除去の例
-    rows = contract_rows()
-    assert set(rows) == {*ROLE_TEMPLATES, "unet_segmentation",
-                         "point_cloud_predictor", "point_cloud_classifier",
-                         "denoise_audio"}
-    assert set(rows) == set(TEMPLATE_ARGS)
-    for name, (inputs, outputs) in rows.items():
-        spec = load_example(name)
-        assert inputs == list(spec["inputs"]), name
-        assert outputs == list(infer(spec)["outputs"]), name
-        if name in ROLE_SHAPES:
-            assert outputs == list(ROLE_SHAPES[name]), name
 
 
 def test_pretrained_audio_example(tmp_path: Path) -> None:
