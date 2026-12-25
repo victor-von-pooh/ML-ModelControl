@@ -109,7 +109,9 @@ def validate(spec: Union[str, Path, dict]) -> list[dict]:
     """
     モデルの定義を確かめ, 全てのエラーと注意を返す関数
 
-    ネットワークは使わない. 最初のエラーで止めず, ノードごとの結果を返す
+    ネットワークは使わない. 最初のエラーで止めず, ノードごとの結果を返す.
+    読み込めない定義 (ファイルが無い, YAML のエラー, 新しいバージョンなど)
+    も例外にせず, code が invalid_spec の 1 件のエラーとして返す
 
     Parameters
     ----------
@@ -120,7 +122,11 @@ def validate(spec: Union[str, Path, dict]) -> list[dict]:
     ----------
     issues: list[dict]
         severity, code, message, node, location, subgraph を持つ辞書の
-        リスト
+        リスト. severity は error か warning, code は missing_param の
+        ような決まった英字の識別子, location は params.out_features の
+        ようなエラーの場所. node はエラーのあるノードの名前で, ノードに
+        付かないエラーでは None. 部分モデルの中のエラーでは, node が
+        None で, subgraph に部分モデルの名前が入る
     """
     # 読み込めない定義 (形のエラー, 新しいバージョン) は 1 件のエラー
     try:

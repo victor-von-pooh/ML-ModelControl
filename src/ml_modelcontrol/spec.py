@@ -56,6 +56,9 @@ def load_spec(source: Union[str, Path, dict]) -> dict:
     """
     モデルの定義を読み込む関数
 
+    読み込みとバージョンの変換だけをし, 定義のエラーは確かめない (確かめる
+    のは validate)
+
     Parameters
     ----------
     source: Union[str, Path, dict]
@@ -65,6 +68,14 @@ def load_spec(source: Union[str, Path, dict]) -> dict:
     ----------
     spec: dict
         モデルの定義 (バージョンを今のバージョンに直したもの)
+
+    Raises
+    ----------
+    ValueError
+        YAML か JSON として読めない場合, 辞書でない場合, format_version が
+        ライブラリより新しい場合など
+    OSError
+        ファイルが無い場合など, ファイルを読めない場合
     """
     # 辞書はそのまま, ファイルは拡張子で JSON と YAML を読み分け
     # (入れ子が深すぎて写せない辞書と読めないファイルはエラー)
@@ -357,7 +368,9 @@ def embed_subgraph(
     別のモデルの定義を, 部分モデルとして定義の中に写す関数
 
     コピーする定義の部分モデルも同じ名前のまま一緒に写す. 写した後は, ノードの
-    unit に sub.<name> と書いて使う
+    unit に sub.<name> と書いて使う. 部分モデルの部品は引数を持たず, 定義の
+    入力が全て必須の入力ポートに, 出力が出力ポートになる. 同じ部分モデルを
+    何度使っても, 重みはノードごとに別になる
 
     Parameters
     ----------

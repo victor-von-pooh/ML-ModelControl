@@ -1334,7 +1334,8 @@ def pretrained_info(
     ノードが読む学習済みの重みのライセンスの情報を返す関数
 
     ライセンスは配布元 (Hugging Face のモデルの説明など) から読み, 商用で
-    使えないものと分からないものは警告 (alert) にする
+    使えないものと分からないものは警告 (alert) にする. Hugging Face から
+    読むときは環境変数 HF_TOKEN のトークンを使う
 
     Parameters
     ----------
@@ -1343,7 +1344,8 @@ def pretrained_info(
     params: Optional[dict] = None
         ノードの引数の値
     fetch: bool = True
-        覚えた結果が無い場合にネットワークを使うか
+        覚えた結果が無い場合にネットワークを使うか (環境変数
+        HF_HUB_OFFLINE が 1 などの場合は使わない)
 
     Returns
     ----------
@@ -1352,7 +1354,15 @@ def pretrained_info(
         pinned_revision, license, licenses, confirmed, status,
         unknown_reason, basis, redistributable, gated, alert, message,
         source, url, author, attribution, credit, size_bytes,
-        num_params), 重みを読まない場合は None
+        num_params), 重みを読まない場合は None. 主なキーの意味は次の
+        通り. status は classify_license と同じ分類, unknown_reason は
+        unknown の理由の印 (UNKNOWN_REASON_NAMES のキー), basis は分類の
+        元 (配布元の記載なら source, 使う人の記載なら user), confirmed は
+        配布元の記載で確かめたか, redistributable は推論パッケージに
+        コピーしてよいか, pinned_revision は読んだリビジョン, message は
+        画面に出す説明, source は情報の出どころ, attribution は表示の
+        義務, credit はクレジット表記の例, url は配布元のページ
+        (torchvision ではモデルの文書のページ)
     """
     # 重みを読まない部品と引数の値では情報なし
     if params is not None and not isinstance(params, dict):
