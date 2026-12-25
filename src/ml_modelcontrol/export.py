@@ -102,7 +102,9 @@ def export_python(
     書き出す関数
 
     部品は self.nodes (nn.ModuleDict) に持つので, state_dict のキーは
-    build_model で組み立てたモデルと同じになる
+    build_model で組み立てたモデルと同じになる. 書き出すのは forward だけで,
+    GraphModel の compute は無い. 自作の部品は, 登録したクラスのモジュール
+    から import する行を書く
 
     Parameters
     ----------
@@ -115,7 +117,8 @@ def export_python(
     standalone: bool = True
         このライブラリを入れなくても動くコードにするか. 演算 (op.Add など)
         と Hugging Face の部品のクラスの定義をコードに書き写す. False の
-        場合は ml_modelcontrol から読み込む
+        場合は ml_modelcontrol から読み込む. 外部のライブラリ (PyTorch
+        Geometric, timm など) の部品は, どちらでもそのライブラリから読み込む
 
     Returns
     ----------
@@ -126,6 +129,12 @@ def export_python(
     ----------
     SpecError
         定義にエラーがある場合
+    ValueError
+        定義のファイルを読めない場合 (load_spec と同じ) と, 書き出せない
+        場合. 書き出せないのは, 関数の中か実行したスクリプトで定義した
+        自作の部品がある場合と, 書き出すコードの中で名前が重なる場合など
+    OSError
+        定義のファイルが無い場合など
     """
     # 定義を確かめ, エラーがあれば書き出さない
     spec = load_spec(spec)

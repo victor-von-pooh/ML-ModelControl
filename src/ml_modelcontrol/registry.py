@@ -597,8 +597,11 @@ def describe_units() -> list[dict]:
     Returns
     ----------
     units: list[dict]
-        名前の順の部品ごとの辞書 (作る関数は除く. 学習済みの重みを読む
-        引数の名前 weights_params を含む)
+        名前の順の部品ごとの辞書. UnitSpec の欄から, 一覧に出さない欄
+        (builder, checker, code_name, code_import, code_args, offline) を
+        除き, 学習済みの重みを読む引数の名前 weights_params を足したもの.
+        外部のライブラリが入っていない部品は, available が偽で, reason に
+        理由と入れ方が入る
     """
     # 組み込みの部品を読み込み, 作る関数を除き重みを読む引数を付けて変換
     ensure_loaded()

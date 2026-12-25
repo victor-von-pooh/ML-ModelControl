@@ -660,7 +660,10 @@ def build_model(
     モデルの定義から nn.Module を組み立てる関数
 
     外部の重み (ノードの weights) を読んだ場合の報告は, 組み立てたモデルの
-    weights_report に入る
+    weights_report に入る. 報告はノードごとの辞書のリストで, 読めた重み
+    (loaded), 形の違う重み (mismatched), ファイルに無い重み (new),
+    使わなかった重み (unused) の数と, ライセンスの情報 (license.
+    pretrained_info と同じ形) を持つ
 
     Parameters
     ----------
@@ -670,7 +673,8 @@ def build_model(
         重みの初期値の乱数の種, None の場合は今の乱数の状態のまま
     load_weights: bool = True
         外部の重みを読むか (学習した重みを後から load_state_dict で読む
-        場合は False)
+        場合は False). 部品の引数で読む学習済みの重み (pretrained: true
+        など) は, False でも組み立てのときに読む
     base_dir: Optional[Union[str, Path]] = None
         外部の重みの相対のパスの元のディレクトリ, None の場合は定義の
         ファイルのディレクトリ (辞書で渡した場合は今のディレクトリ)
@@ -688,10 +692,19 @@ def build_model(
     Raises
     ----------
     SpecError
-        定義にエラーがある場合
+        定義にエラーがある場合 (issues に, validate と同じ形のエラーと注意
+        の一覧が入る)
     NodeBuildError
         部品を作れない場合, 外部の重みを読めない場合, パラメータの名前が
-        無い場合, 共有の形が違う場合
+        無い場合, 共有の形が違う場合. 外部の重みは, 読んでよいディレクトリ
+        の外にあるもの, テンソル以外の値を含むもの, 大きさが上限を超える
+        ものを読まない. 上限は既定で 4 GiB で, 環境変数
+        ML_MODELCONTROL_WEIGHTS_MAX_BYTES で変えられる
+    ValueError
+        定義のファイルを読めない場合 (load_spec と同じ) と, load_weights が
+        True で環境変数 ML_MODELCONTROL_WEIGHTS_MAX_BYTES が整数でない場合
+    OSError
+        定義のファイルが無い場合など
     """
     # 定義を読み込んで確かめ, エラーがあれば組み立てずにエラー
     source = spec

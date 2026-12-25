@@ -781,6 +781,15 @@ def register_unit(
     ----------
     spec: UnitSpec
         登録した部品
+
+    Raises
+    ----------
+    TypeError
+        cls が nn.Module のクラスでない場合
+    ValueError
+        名前の形が違う場合, 組み込みの部品の接頭辞 (nn., op., sub. など)
+        で始まる場合, 登録済みの名前で overwrite が False の場合と,
+        outputs か notes の書き方が違う場合
     """
     # nn.Module のクラスだけを受け付け
     if not inspect.isclass(cls) or not issubclass(cls, nn.Module):
