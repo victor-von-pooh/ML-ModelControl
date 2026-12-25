@@ -23,7 +23,7 @@ jobs_for() {
     .github/* | scripts/* | Makefile | .gitmodules) echo all; return ;;
     *.lock | *pyproject.toml | tests/screen_words.json) echo all; return ;;
     # テストが読む文書
-    README.md | docs/DESIGN.md) echo all; return ;;
+    README.md) echo all; return ;;
     # 文書
     docs/* | LICENSE) return ;;
   esac
