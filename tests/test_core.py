@@ -739,6 +739,69 @@ outputs: {}
     assert "out_features" in node["error"]
 
 
+@pytest.mark.parametrize("inputs", ["missing", None, [], {}, ["x"]])
+def test_infer_without_inputs(inputs: object) -> None:
+    """
+    入力の無い定義と, 入力が辞書でない定義でも, 止まらずに no_inputs の
+    エラーを返すことを確かめる関数
+
+    Parameters
+    ----------
+    inputs: object
+        定義の inputs に書く値. missing のときは inputs を書かない
+
+    Returns
+    ----------
+    None
+    """
+    # 組み立ての画面は書きかけの定義を渡すので, 例外ではなく issues の
+    # エラーとして返す
+    spec: dict = {
+        "nodes": {"fc": {
+            "unit": "nn.Linear",
+            "params": {"in_features": 8, "out_features": 3}, "inputs": "x"
+        }},
+        "outputs": {"y": "fc"}
+    }
+    if inputs != "missing":
+        spec["inputs"] = inputs
+    result = infer(spec)
+    assert not result["ok"]
+    assert "no_inputs" in {issue["code"] for issue in result["issues"]}
+    assert result["nodes"] == {}
+
+
+@pytest.mark.parametrize("outputs", ["missing", None, [], "fc", ["fc"]])
+def test_infer_without_output_dict(outputs: object) -> None:
+    """
+    出力の無い定義と, 出力が辞書でない定義でも, 止まらずに no_outputs の
+    エラーを返し, ノードの形を求めることを確かめる関数
+
+    Parameters
+    ----------
+    outputs: object
+        定義の outputs に書く値. missing のときは outputs を書かない
+
+    Returns
+    ----------
+    None
+    """
+    # 入力とノードだけを書いて, 出力をまだ書いていない定義
+    spec: dict = {
+        "inputs": {"x": {"shape": [2, 8]}},
+        "nodes": {"fc": {
+            "unit": "nn.Linear",
+            "params": {"in_features": 8, "out_features": 3}, "inputs": "x"
+        }}
+    }
+    if outputs != "missing":
+        spec["outputs"] = outputs
+    result = infer(spec)
+    assert not result["ok"]
+    assert "no_outputs" in {issue["code"] for issue in result["issues"]}
+    assert result["nodes"]["fc"]["outputs"]["out"]["shape"] == [2, 3]
+
+
 def test_extra_param_names() -> None:
     """
     一覧に無い引数の名前は, Python のキーワード引数として書ける名前だけに
