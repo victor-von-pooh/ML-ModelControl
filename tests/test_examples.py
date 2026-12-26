@@ -907,6 +907,46 @@ def test_field_to_field_examples(name: str, axes: int) -> None:
         assert error < 0.25 * mse(average, later[64:])
 
 
+@pytest.mark.parametrize("name, small, enough", [
+    ("field_to_field_2d", (15, 32), (16, 16)),
+    ("field_to_field_1d", (63,), (64,)),
+])
+def test_field_to_field_circular(
+    name: str, small: tuple, enough: tuple
+) -> None:
+    """
+    配列から配列を出す例の padding_mode を circular に替えたモデルが, 説明に
+    書いた大きさから動き, それより小さいと動かないことを確かめる関数
+
+    Parameters
+    ----------
+    name: str
+        例の名前
+    small: tuple
+        小さすぎる空間の大きさ
+    enough: tuple
+        説明に書いた一番小さい空間の大きさ
+
+    Returns
+    ----------
+    None
+    """
+    assert f"{enough[0]} 以上のとき" in load_example(name)["description"]
+    for space, works in ((enough, True), (small, False)):
+        shape = (1, *space)
+        spec = adapt_example(name, array_values(name, shape, shape))
+        for node in spec["nodes"].values():
+            if "padding_mode" in node.get("params", {}):
+                node["params"]["padding_mode"] = "circular"
+        model = build_model(spec, seed=0)
+        with torch.no_grad():
+            if works:
+                assert model(torch.zeros(1, *shape)).shape == (1, *shape)
+                continue
+            with pytest.raises(RuntimeError, match="wrapping"):
+                model(torch.zeros(1, *shape))
+
+
 def test_tabular_autoencoder_example() -> None:
     """
     表の行の自己符号化器の例が, 入力と同じ幅の再構成を出し, 再構成の
