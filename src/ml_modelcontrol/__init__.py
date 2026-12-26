@@ -14,7 +14,7 @@ from ml_modelcontrol.spec import (
     dump_spec, embed_subgraph, list_examples, load_example, load_spec
 )
 from ml_modelcontrol.templates import (
-    ARG_NAMES, TEMPLATE_ARGS, adapt_example, example_args
+    ARG_NAMES, TEMPLATE_ARGS, adapt_example, array_values, example_args
 )
 from ml_modelcontrol.units import register_unit
 from ml_modelcontrol.validate import describe_spec_units, validate
@@ -29,7 +29,7 @@ __all__ = [
     "ARG_NAMES", "GraphModel", "LICENSE_STATUS_NAMES", "SpecError",
     "TEMPLATE_ARGS", "UNKNOWN_REASON_NAMES", "UNKNOWN_REASON_STEPS",
     "__version__",
-    "adapt_example", "build_model",
+    "adapt_example", "array_values", "build_model",
     "classify_license", "clear_pretrained_cache", "describe_spec_units",
     "describe_units", "dump_spec", "embed_subgraph", "example_args",
     "export_python", "file_weights_info",

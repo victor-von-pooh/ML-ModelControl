@@ -7,8 +7,8 @@ import torch
 from torch import nn
 
 from ml_modelcontrol import (
-    adapt_example, build_model, infer, list_examples, load_example,
-    pretrained_info, validate
+    adapt_example, array_values, build_model, infer, list_examples,
+    load_example, pretrained_info, validate
 )
 from ml_modelcontrol.infer import example_input
 
@@ -90,7 +90,8 @@ def test_example_names() -> None:
     assert {
         "mlp", "cnn_classifier", "gcn_graph_classifier",
         "unet_segmentation", "point_cloud_predictor",
-        "point_cloud_classifier", "denoise_audio"
+        "point_cloud_classifier", "denoise_audio",
+        "field_to_field_2d", "field_to_field_1d"
     } <= names
     with pytest.raises(KeyError):
         load_example("../pyproject")
@@ -809,6 +810,141 @@ def test_denoise_audio_example() -> None:
     with torch.no_grad():
         error = (model(noisy) - clean).abs().mean()
     assert error < 0.5 * (noisy - clean).abs().mean()
+
+
+def smoothing_pair(
+    axes: int, size: int, count: int
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """
+    熱が広がる計算の, 初めの温度と後の温度の組を作る関数
+
+    端で熱の出入りが無い余弦の和を初めの場とし, 細かい波ほど強く弱めた場を
+    後の場とする
+
+    Parameters
+    ----------
+    axes: int
+        空間の軸の数 (1 か 2)
+    size: int
+        軸ごとの大きさ
+    count: int
+        件数
+
+    Returns
+    ----------
+    fields: tuple[torch.Tensor, torch.Tensor]
+        初めの場と後の場 (件数, 1, 空間...)
+    """
+    # 軸ごとの波 (波の数 1 から 4) と, 軸の組み合わせごとの乱数の強さ
+    generator = torch.Generator().manual_seed(0)
+    waves = torch.arange(1, 5)
+    points = (torch.arange(size) + 0.5) / size
+    basis = torch.cos(torch.pi * waves.unsqueeze(1) * points)
+    decay = torch.exp(-0.15 * waves ** 2)
+    if axes == 1:
+        power = torch.randn(count, 4, generator=generator) / waves
+        first = torch.einsum("na,ax->nx", power, basis)
+        later = torch.einsum("na,ax->nx", power * decay, basis)
+    else:
+        power = torch.randn(count, 4, 4, generator=generator)
+        power = power / waves / waves.unsqueeze(1)
+        fade = decay * decay.unsqueeze(1)
+        first = torch.einsum("nab,ax,by->nxy", power, basis, basis)
+        later = torch.einsum("nab,ax,by->nxy", power * fade, basis, basis)
+    fields = (first.unsqueeze(1), later.unsqueeze(1))
+
+    return fields
+
+
+@pytest.mark.parametrize(
+    "name, axes", [("field_to_field_2d", 2), ("field_to_field_1d", 1)]
+)
+def test_field_to_field_examples(name: str, axes: int) -> None:
+    """
+    配列から配列を出す例が, 入力を補間して足す道を持ち, 熱が広がる計算を
+    学習して, 学習に使わない件で入力をそのまま返すモデルと学習用の平均を
+    返すモデルより正解に近づくことを確かめる関数
+
+    Parameters
+    ----------
+    name: str
+        例の名前
+    axes: int
+        空間の軸の数
+
+    Returns
+    ----------
+    None
+    """
+    # 入力と出力の名前と, 入力を足す道
+    size = 16 if axes == 2 else 64
+    shape = (1, *[size] * axes)
+    spec = adapt_example(name, array_values(name, shape, shape))
+    assert list(spec["inputs"]) == ["x"]
+    assert spec["outputs"] == {"y": "add"}
+    model = build_model(spec, seed=0)
+    first, later = smoothing_pair(axes, size, 72)
+    with torch.no_grad():
+        passed = model.compute(
+            {"x": first, "head": torch.zeros_like(first)}
+        )["y"]
+        assert torch.allclose(passed, model.nodes["skip"](first), atol=1e-6)
+
+    # 学習のスクリプトと同じ MSE での学習 (後ろの 8 件は使わない)
+    torch.manual_seed(0)
+    optimizer = torch.optim.Adam(model.parameters(), lr=0.003)
+    mse = nn.MSELoss()
+    for _ in range(30):
+        for index in torch.randperm(64).split(16):
+            optimizer.zero_grad()
+            loss = mse(model(first[index]), later[index])
+            loss.backward()
+            optimizer.step()
+    with torch.no_grad():
+        error = mse(model(first[64:]), later[64:])
+        average = later[:64].mean(dim=0, keepdim=True).expand_as(later[64:])
+        assert error < 0.25 * mse(first[64:], later[64:])
+        assert error < 0.25 * mse(average, later[64:])
+
+
+@pytest.mark.parametrize("name, small, enough", [
+    ("field_to_field_2d", (15, 32), (16, 16)),
+    ("field_to_field_1d", (63,), (64,)),
+])
+def test_field_to_field_circular(
+    name: str, small: tuple, enough: tuple
+) -> None:
+    """
+    配列から配列を出す例の padding_mode を circular に替えたモデルが, 説明に
+    書いた大きさから動き, それより小さいと動かないことを確かめる関数
+
+    Parameters
+    ----------
+    name: str
+        例の名前
+    small: tuple
+        小さすぎる空間の大きさ
+    enough: tuple
+        説明に書いた一番小さい空間の大きさ
+
+    Returns
+    ----------
+    None
+    """
+    assert f"{enough[0]} 以上のとき" in load_example(name)["description"]
+    for space, works in ((enough, True), (small, False)):
+        shape = (1, *space)
+        spec = adapt_example(name, array_values(name, shape, shape))
+        for node in spec["nodes"].values():
+            if "padding_mode" in node.get("params", {}):
+                node["params"]["padding_mode"] = "circular"
+        model = build_model(spec, seed=0)
+        with torch.no_grad():
+            if works:
+                assert model(torch.zeros(1, *shape)).shape == (1, *shape)
+                continue
+            with pytest.raises(RuntimeError, match="wrapping"):
+                model(torch.zeros(1, *shape))
 
 
 def test_tabular_autoencoder_example() -> None:

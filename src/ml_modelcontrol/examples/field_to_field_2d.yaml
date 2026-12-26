@@ -1,0 +1,183 @@
+format_version: 1
+name: field_to_field_2d
+description: "\
+  数値の配列から数値の配列を予測する雛形 (空間が 2 次元)。温度や流れの計算の代わり、\
+  高解像度化、観測からの復元など、格子の位置ごとに数値の正解がある課題に使う。\
+  入力と正解は、同じ範囲を同じ向きで表す配列にする。格子の大きさ、縦横の比、\
+  チャンネルの数は違ってもよい。表す範囲が違うと模様がゆがむので、\
+  先に同じ範囲を切り出しておく。CT の投影から断面を求める課題や、\
+  周波数の測定から画像を求める課題のように、\
+  入力と正解の同じ位置が対応しない課題には向かない。入力の高さと幅は、\
+  どちらも 4 以上にする (8 以上を勧める)。1 か所の値を決めるのに使うのは、\
+  入力のまわり約 40 マスまで。もっと遠くの値で決まる課題では、格子を粗くするか、\
+  dilation を大きくした畳み込みを mid3 の後ろに足す。端の外は、\
+  端の値で埋める。端と端がつながる周期的な場では、\
+  畳み込みの padding_mode を circular に替える。\
+  circular を使えるのは、入力の高さと幅がどちらも 16 以上のとき。\
+  学習の時間は格子の面積に比例する。32×32 の 200 件なら CPU でも数分、\
+  256×256 ではその 64 倍ほどかかる。学習の step では、\
+  標準化した正解との MSE か L1 を計算する。既製の重みは読まない。\
+  チャンネルの数と正解の大きさは、\
+  array_values で求めて adapt_example に渡すと合わせられる。"
+inputs:
+  x: {shape: [4, 1, 32, 32], ui: {x: 0, y: 220}}
+nodes:
+  # 元の大きさの特徴 (入力のチャンネル数 → 24)
+  enc1a:
+    unit: nn.Conv2d
+    params:
+      {in_channels: 1, out_channels: 24, kernel_size: 3, padding: 1,
+       padding_mode: replicate}
+    inputs: x
+    ui: {x: 220, y: 220}
+  enc1a_act:
+    unit: nn.GELU
+    inputs: enc1a
+    ui: {x: 470, y: 220}
+  enc1b:
+    unit: nn.Conv2d
+    params:
+      {in_channels: 24, out_channels: 24, kernel_size: 3, padding: 1,
+       padding_mode: replicate}
+    inputs: enc1a_act
+    ui: {x: 720, y: 220}
+  enc1b_act:
+    unit: nn.GELU
+    inputs: enc1b
+    ui: {x: 970, y: 220}
+  # 1/2 の大きさの特徴 (24 → 48)
+  pool1:
+    unit: nn.AvgPool2d
+    params: {kernel_size: 2}
+    inputs: enc1b_act
+    ui: {x: 970, y: 380}
+  enc2a:
+    unit: nn.Conv2d
+    params:
+      {in_channels: 24, out_channels: 48, kernel_size: 3, padding: 1,
+       padding_mode: replicate}
+    inputs: pool1
+    ui: {x: 1220, y: 380}
+  enc2a_act:
+    unit: nn.GELU
+    inputs: enc2a
+    ui: {x: 1470, y: 380}
+  enc2b:
+    unit: nn.Conv2d
+    params:
+      {in_channels: 48, out_channels: 48, kernel_size: 3, padding: 1,
+       padding_mode: replicate}
+    inputs: enc2a_act
+    ui: {x: 1720, y: 380}
+  enc2b_act:
+    unit: nn.GELU
+    inputs: enc2b
+    ui: {x: 1970, y: 380}
+  # 1/4 の大きさの特徴 (48 のまま. 間を 1, 2, 4 マスと空けて遠くまで見る)
+  pool2:
+    unit: nn.AvgPool2d
+    params: {kernel_size: 2}
+    inputs: enc2b_act
+    ui: {x: 1970, y: 540}
+  mid1:
+    unit: nn.Conv2d
+    params:
+      {in_channels: 48, out_channels: 48, kernel_size: 3, padding: 1,
+       padding_mode: replicate}
+    inputs: pool2
+    ui: {x: 2220, y: 540}
+  mid1_act:
+    unit: nn.GELU
+    inputs: mid1
+    ui: {x: 2470, y: 540}
+  mid2:
+    unit: nn.Conv2d
+    params:
+      {in_channels: 48, out_channels: 48, kernel_size: 3, padding: 2,
+       dilation: 2, padding_mode: replicate}
+    inputs: mid1_act
+    ui: {x: 2720, y: 540}
+  mid2_act:
+    unit: nn.GELU
+    inputs: mid2
+    ui: {x: 2970, y: 540}
+  mid3:
+    unit: nn.Conv2d
+    params:
+      {in_channels: 48, out_channels: 48, kernel_size: 3, padding: 4,
+       dilation: 4, padding_mode: replicate}
+    inputs: mid2_act
+    ui: {x: 3220, y: 540}
+  mid3_act:
+    unit: nn.GELU
+    inputs: mid3
+    ui: {x: 3470, y: 540}
+  # 3 つの細かさの特徴を, それぞれ正解の高さと幅に広げる
+  up1:
+    unit: nn.Upsample
+    params: {size: [32, 32], mode: bilinear}
+    inputs: enc1b_act
+    ui: {x: 3720, y: 220}
+  up2:
+    unit: nn.Upsample
+    params: {size: [32, 32], mode: bilinear}
+    inputs: enc2b_act
+    ui: {x: 3720, y: 380}
+  up3:
+    unit: nn.Upsample
+    params: {size: [32, 32], mode: bilinear}
+    inputs: mid3_act
+    ui: {x: 3720, y: 540}
+  # つないだ特徴から差分の推定へ (24 + 48 + 48 → 24 → 正解のチャンネル数)
+  cat:
+    unit: op.Concat
+    params: {dim: 1}
+    inputs: {xs: [up1, up2, up3]}
+    ui: {x: 3970, y: 380}
+  dec_a:
+    unit: nn.Conv2d
+    params:
+      {in_channels: 120, out_channels: 24, kernel_size: 3, padding: 1,
+       padding_mode: replicate}
+    inputs: cat
+    ui: {x: 4220, y: 380}
+  dec_a_act:
+    unit: nn.GELU
+    inputs: dec_a
+    ui: {x: 4470, y: 380}
+  dec_b:
+    unit: nn.Conv2d
+    params:
+      {in_channels: 24, out_channels: 24, kernel_size: 3, padding: 1,
+       padding_mode: replicate}
+    inputs: dec_a_act
+    ui: {x: 4720, y: 380}
+  dec_b_act:
+    unit: nn.GELU
+    inputs: dec_b
+    ui: {x: 4970, y: 380}
+  head:
+    unit: nn.Conv2d
+    params: {in_channels: 24, out_channels: 1, kernel_size: 1}
+    inputs: dec_b_act
+    ui: {x: 5220, y: 380}
+  # 入力を正解の大きさに補間し, チャンネルの数を合わせて足す道
+  up_x:
+    unit: nn.Upsample
+    params: {size: [32, 32], mode: bilinear}
+    inputs: x
+    ui: {x: 3720, y: 60}
+  skip:
+    unit: nn.Conv2d
+    params: {in_channels: 1, out_channels: 1, kernel_size: 1}
+    inputs: up_x
+    ui: {x: 5220, y: 60}
+  add:
+    unit: op.Add
+    inputs: {xs: [skip, head]}
+    ui: {x: 5470, y: 220}
+outputs:
+  y: add
+ui:
+  outputs:
+    y: {x: 5720, y: 240}
