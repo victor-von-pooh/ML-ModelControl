@@ -290,6 +290,142 @@ def test_pretrained_image_examples(
     assert result["outputs"][output]["shape"] == [batch, width]
 
 
+def save_tiny_image_model(path: Path, kind: str, size: int) -> int:
+    """
+    小さな画像のモデルの本体を手元に保存する関数
+
+    Parameters
+    ----------
+    path: Path
+        保存するディレクトリ
+    kind: str
+        vit (系列を出す) か resnet (高さと幅のある特徴を出す)
+    size: int
+        画像の高さと幅
+
+    Returns
+    ----------
+    width: int
+        モデルが出す特徴の幅 (隠れ層かチャンネルの大きさ)
+    """
+    # 重みは乱数 (ネットワークを使わない)
+    transformers = pytest.importorskip("transformers")
+    if kind == "vit":
+        width = 16
+        config = transformers.ViTConfig(
+            hidden_size=width, num_hidden_layers=2, num_attention_heads=2,
+            intermediate_size=32, image_size=size, patch_size=8
+        )
+    else:
+        width = 24
+        config = transformers.ResNetConfig(
+            embedding_size=8, hidden_sizes=[8, width], depths=[1, 1],
+            layer_type="basic"
+        )
+    transformers.AutoModel.from_config(config).save_pretrained(path)
+
+    return width
+
+
+@pytest.mark.parametrize("kind", ["vit", "resnet"])
+@pytest.mark.parametrize(
+    ("name", "output", "width"),
+    [("hf_image_classifier", "logits", 10),
+     ("hf_image_regressor", "value", 1)],
+)
+def test_hf_image_examples(
+    tmp_path: Path, name: str, output: str, width: int, kind: str
+) -> None:
+    """
+    画像の前処理器と同じモデルの本体を読む例 (分類と回帰) が, ML-EDA が
+    書き出す pixel_values を受け取り, 既製の重みを読むノードの外に頭を持ち,
+    出力の形の違うモデル (ViT と ResNet) に替えても同じつなぎ方で通ることを
+    確かめる関数
+
+    頭だけ学習する作り方 (ML-Quest の雛形) は, 既製の重みを読むノードを
+    全て止めるので, 頭が外に無いと学習するものが残らないため
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+    name: str
+        例の名前
+    output: str
+        出力の名前
+    width: int
+        出力の最後の次元の大きさ (クラス数か, 回帰なら 1)
+    kind: str
+        モデルの種類 (save_tiny_image_model の kind)
+
+    Returns
+    ----------
+    None
+    """
+    # 重みを読むのは backbone だけ (ネットワークを使わずに判定)
+    spec = load_example(name)
+    found = [
+        node_name for node_name, node in spec["nodes"].items()
+        if pretrained_info(node["unit"], node.get("params"), fetch=False)
+    ]
+    assert found == ["backbone"]
+    assert list(spec["inputs"]) == ["pixel_values"]
+    assert spec["outputs"] == {output: "head"}
+
+    # 重みが配られていないことがある pooler_output を避けた接続
+    assert spec["nodes"]["pool"]["inputs"] == "backbone:last_hidden_state"
+    norm = spec["nodes"]["norm"]["params"]
+    head = spec["nodes"]["head"]["params"]
+    assert norm["num_features"] == head["in_features"] == 768
+
+    # モデルの名前だけを替えたときの, 幅が合わないことと直す値の文
+    hidden = save_tiny_image_model(tmp_path, kind, 32)
+    spec["nodes"]["backbone"]["params"] = {
+        "model_name": str(tmp_path), "local_files_only": True
+    }
+    spec["inputs"]["pixel_values"]["shape"] = [2, 3, 32, 32]
+    result = infer(spec)
+    assert not result["ok"]
+    assert f"num_features を {hidden} に" in result["nodes"]["norm"]["error"]
+
+    # 幅を合わせた定義の形の推定と組み立て (出力は 1 件に 1 組の値)
+    norm["num_features"] = head["in_features"] = hidden
+    result = infer(spec)
+    assert result["ok"], result
+    assert result["outputs"][output]["shape"] == [2, width]
+    model = build_model(spec, seed=0).eval()
+    with torch.no_grad():
+        values = model(pixel_values=torch.randn(2, 3, 32, 32))
+    assert values.shape == (2, width)
+
+
+def test_hf_image_example_without_features(tmp_path: Path) -> None:
+    """
+    画像の前処理器と同じモデルを読む例のモデルを, last_hidden_state を
+    出さないもの (MaskFormer) に替えると, 使えない理由の文で止まることを
+    確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 設定だけの保存 (形の推定は重みを読まない)
+    transformers = pytest.importorskip("transformers")
+    transformers.MaskFormerConfig().save_pretrained(tmp_path)
+    spec = load_example("hf_image_classifier")
+    spec["nodes"]["backbone"]["params"] = {
+        "model_name": str(tmp_path), "local_files_only": True
+    }
+    result = infer(spec)
+    assert not result["ok"]
+    assert "last_hidden_state を出さない" in result["nodes"]["pool"]["error"]
+
+
 def test_role_templates() -> None:
     """
     役割ごとの雛形の例が一覧にあり, 説明に学習の step で行うことを
