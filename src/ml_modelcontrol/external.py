@@ -195,6 +195,12 @@ HUGGINGFACE_MODELS = [
     )
 ]
 
+# 特徴を (バッチ, 高さ, 幅, チャンネル) の並びで出す画像のモデルの種類
+# (設定の model_type). timm のモデルは, 読んだモデルの output_fmt で判定
+CHANNELS_LAST_TYPES = {
+    "sam2_hiera_det_model", "sam2_vision_model", "edgetam_vision_model"
+}
+
 # 入力の種類ごとのポート
 HUGGINGFACE_INPUTS = {
     "text": [
@@ -353,11 +359,15 @@ class HuggingFaceModel(nn.Module):
         ):
             self.model = self.model.vision_model
 
-        # timm のモデルのうち, チャンネルを最後に置いた特徴 (バッチ, 高さ, 幅,
-        # チャンネル) を出すもの (Swin など) か
-        self.channels_last = vision_only and getattr(
+        # 特徴を (バッチ, 高さ, 幅, チャンネル) の並びで出すモデル (timm の
+        # Swin, SAM 2 の画像の側など) か
+        layout = getattr(
             getattr(self.model, "timm_model", None), "output_fmt", None
-        ) == "NHWC"
+        )
+        self.channels_last = vision_only and (
+            layout == "NHWC"
+            or self.model.config.model_type in CHANNELS_LAST_TYPES
+        )
 
         # 画像から文への部品で, 文の側を decoder_input_ids で受けないモデル
         # (BLIP や LLaVA などエンコーダーとデコーダーに分かれていないもの)
