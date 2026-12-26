@@ -372,13 +372,13 @@ def test_hf_image_examples(
     assert list(spec["inputs"]) == ["pixel_values"]
     assert spec["outputs"] == {output: "head"}
 
-    # 重みが配られていないことがある pooler_output は使わない
+    # 重みが配られていないことがある pooler_output を避けた接続
     assert spec["nodes"]["pool"]["inputs"] == "backbone:last_hidden_state"
     norm = spec["nodes"]["norm"]["params"]
     head = spec["nodes"]["head"]["params"]
     assert norm["num_features"] == head["in_features"] == 768
 
-    # モデルの名前だけを替えると, 幅が合わないことと直す値を文で返す
+    # モデルの名前だけを替えたときの, 幅が合わないことと直す値の文
     hidden = save_tiny_image_model(tmp_path, kind, 32)
     spec["nodes"]["backbone"]["params"] = {
         "model_name": str(tmp_path), "local_files_only": True
@@ -388,7 +388,7 @@ def test_hf_image_examples(
     assert not result["ok"]
     assert f"num_features を {hidden} に" in result["nodes"]["norm"]["error"]
 
-    # 幅を合わせれば, 形の推定と組み立てを通り, 1 件に 1 組の値を出す
+    # 幅を合わせた定義の形の推定と組み立て (出力は 1 件に 1 組の値)
     norm["num_features"] = head["in_features"] = hidden
     result = infer(spec)
     assert result["ok"], result
@@ -397,6 +397,33 @@ def test_hf_image_examples(
     with torch.no_grad():
         values = model(pixel_values=torch.randn(2, 3, 32, 32))
     assert values.shape == (2, width)
+
+
+def test_hf_image_example_without_features(tmp_path: Path) -> None:
+    """
+    画像の前処理器と同じモデルを読む例のモデルを, last_hidden_state を
+    出さないもの (MaskFormer) に替えると, 使えない理由の文で止まることを
+    確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 設定だけの保存 (形の推定は重みを読まない)
+    transformers = pytest.importorskip("transformers")
+    transformers.MaskFormerConfig().save_pretrained(tmp_path)
+    spec = load_example("hf_image_classifier")
+    spec["nodes"]["backbone"]["params"] = {
+        "model_name": str(tmp_path), "local_files_only": True
+    }
+    result = infer(spec)
+    assert not result["ok"]
+    assert "last_hidden_state を出さない" in result["nodes"]["pool"]["error"]
 
 
 def test_role_templates() -> None:

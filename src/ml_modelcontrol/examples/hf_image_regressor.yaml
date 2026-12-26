@@ -1,6 +1,6 @@
 format_version: 1
 name: hf_image_regressor
-description: Hugging Face の既製の重みの ViT (google/vit-base-patch16-224) の本体で画像を読み, 特徴を平均してからバッチ正規化でそろえ, 後ろの全結合 (頭) で値を 1 つ出すモデル. 既製の重みを元に学ぶ作り方 (頭だけ, 一部, 全体の微調整) の画像の回帰の雛形で, ML-EDA で同じモデルの画像の前処理器をかけて書き出した pixel_values を読む. model_name は前処理器と同じモデルにする (違うモデルでは大きさと正規化が合わず, エラーにならずに予測だけが悪くなる). 特徴は last_hidden_state の平均で, ResNet のように (バッチ, チャンネル, 高さ, 幅) を出すモデルでもそのまま使える. pooler_output は, 重みが配られていないモデル (google/vit-base-patch16-224 など) では乱数で始まるので使わない. バッチ正規化は, モデルごとに違う特徴の大きさをそろえ, 頭の学習の進み方を安定させる. norm の num_features と頭の in_features は ViT-Base の隠れ層の 768 で, 隠れ層の大きさが違うモデルに替えたらその大きさにする (transformers が必要. 組み立てでは重みを, 形の推定ではモデルの設定を取得するのでネットワークを使う)
+description: 画像の前処理器と同じ Hugging Face のモデルで画像を読んで回帰するモデル (既定は google/vit-base-patch16-224). 特徴を平均し, バッチ正規化でそろえてから, 後ろの全結合 (頭) で値を 1 つ出す. 既製の重みを元に学ぶ作り方 (頭だけ, 一部, 全体の微調整) の画像の回帰の雛形. 入力は, ML-EDA で同じモデルの画像の前処理器をかけて書き出した pixel_values. model_name は前処理器と同じモデルにする (違うモデルでは大きさと正規化が合わず, エラーにならずに予測だけが悪くなる). ResNet のように (バッチ, チャンネル, 高さ, 幅) を出すモデルにも替えられる. norm の num_features と頭の in_features は ViT-Base の隠れ層の 768 で, 隠れ層の大きさが違うモデルに替えたらその大きさにする (transformers が必要. 組み立てでは重みを, 形の推定ではモデルの設定を取得するのでネットワークを使う)
 inputs:
   pixel_values: {shape: [2, 3, 224, 224], ui: {x: 0, y: 100}}
 nodes:

@@ -1,4 +1,4 @@
-from typing import Any
+from typing import Any, Optional
 
 import torch
 from torch import nn
@@ -227,10 +227,10 @@ class FeatureMean(nn.Module):
         # 親クラスのコンストラクタを呼び出す
         super(FeatureMean, self).__init__()
 
-    def forward(self, input: torch.Tensor) -> torch.Tensor:
+    def forward(self, input: Optional[torch.Tensor]) -> torch.Tensor:
         """
-        既製のモデルの本体が出す特徴を平均し, 1 件を 1 本のベクトルにする
-        関数
+        既製のモデルの本体が出す特徴を平均し, 1 件ごとに 1 本のベクトルに
+        する関数
 
         モデルを替えても同じ定義で読めるように, 平均を取る次元を入力の次元の
         数から決める. ViT などの 3 次元 (バッチ, 系列, 隠れ層) は系列で,
@@ -239,8 +239,8 @@ class FeatureMean(nn.Module):
 
         Parameters
         ----------
-        input: torch.Tensor
-            本体の出力 (3 次元か 4 次元)
+        input: Optional[torch.Tensor]
+            本体の出力 (3 次元か 4 次元. None は, モデルがその出力を持たない)
 
         Returns
         ----------
@@ -250,8 +250,17 @@ class FeatureMean(nn.Module):
         Raises
         ----------
         ValueError
-            3 次元でも 4 次元でもない場合 (どの次元が特徴かを決められない)
+            入力が None の場合と, 3 次元でも 4 次元でもない場合 (どの次元が
+            特徴かを決められない)
         """
+        # 特徴を出さないモデル (MaskFormer など) の案内
+        if input is None:
+            raise ValueError(
+                "つないだ出力に値がありません。last_hidden_state をつないだ"
+                "場合、そのモデルは last_hidden_state を出さないので使えま"
+                "せん。別のモデルを選んでください。"
+            )
+
         # 特徴の次元だけを残す平均
         if input.ndim not in (3, 4):
             raise ValueError(

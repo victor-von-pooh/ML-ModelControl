@@ -345,8 +345,8 @@ def test_cumsum() -> None:
 def test_feature_mean() -> None:
     """
     op.FeatureMean が, 3 次元 (系列) と 4 次元 (高さと幅) のどちらの特徴も
-    1 件に 1 本のベクトルに平均し, 他の次元の数では止まることを確かめる
-    関数
+    1 件ごとに 1 本のベクトルになるように平均し, 他の次元の数と値の無い出力
+    では止まることを確かめる関数
 
     Parameters
     ----------
@@ -356,8 +356,8 @@ def test_feature_mean() -> None:
     ----------
     None
     """
-    # 系列の平均 (隠れ層を残す) と, 高さと幅の平均 (チャンネルを残す).
-    # 4 次元を系列の次元だけで平均すると (2, 3, 5) になる
+    # 系列の平均 (隠れ層を残す) と, 高さと幅の平均 (チャンネルを残す. 系列の
+    # 次元だけの平均なら形は (2, 3, 5))
     tokens = torch.randn(2, 7, 4)
     assert torch.equal(ops.FeatureMean()(tokens), tokens.mean(dim=1))
     maps = torch.randn(2, 4, 3, 5)
@@ -365,10 +365,12 @@ def test_feature_mean() -> None:
     assert pooled.shape == (2, 4)
     assert torch.allclose(pooled, maps.flatten(2).mean(dim=2))
 
-    # どの次元が特徴かを決められない形は断る
+    # どの次元が特徴かを決められない形と, 値の無い出力のエラー
     for shape in [(2, 4), (2, 4, 3, 5, 6)]:
         with pytest.raises(ValueError, match=f"今は {len(shape)} 次元"):
             ops.FeatureMean()(torch.zeros(shape))
+    with pytest.raises(ValueError, match="last_hidden_state を出さない"):
+        ops.FeatureMean()(None)
 
     # 登録簿の説明 (引数は無し)
     unit = get_unit("op.FeatureMean")
