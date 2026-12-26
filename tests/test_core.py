@@ -1368,9 +1368,9 @@ def test_error_shape_hints():
 
 def test_error_hint_width_one() -> None:
     """
-    前のノードで特徴が 1 個につぶれたときは, 引数を 1 にすることを勧めずに
-    前のノードを直す案内だけを出し, 幅が 1 の入力とチャンネルが 1 の画像では
-    引数を 1 にする案内も出すことを確かめる関数
+    前のノードの出力の特徴が 1 個のときは, 前のノードを直す案内を先に出し,
+    特徴が 1 個で正しい場合の直し方も添えることと, 幅が 1 の入力とチャンネル
+    が 1 の画像では引数を 1 にする案内を先に出すことを確かめる関数
 
     Parameters
     ----------
@@ -1381,11 +1381,12 @@ def test_error_hint_width_one() -> None:
     None
     """
     # ResNet 用のつなぎ方に, 系列の特徴 (バッチ, 系列, 隠れ層) を入れた定義
-    # と, 列が 1 つの表, 白黒の画像
+    # と, 1 変数の時系列 (バッチ, 時刻) に特徴の次元を足した定義, 列が 1 つの
+    # 表, 白黒の画像
     spec = {
         "inputs": {
-            "tokens": {"shape": [2, 5, 16]}, "x": {"shape": [2, 1]},
-            "image": {"shape": [2, 1, 8, 8]}
+            "tokens": {"shape": [2, 5, 16]}, "series": {"shape": [2, 12]},
+            "x": {"shape": [2, 1]}, "image": {"shape": [2, 1, 8, 8]}
         },
         "nodes": {
             "pool": {
@@ -1399,6 +1400,14 @@ def test_error_hint_width_one() -> None:
             },
             "head": {
                 "unit": "nn.Linear", "inputs": "flat",
+                "params": {"in_features": 16, "out_features": 2}
+            },
+            "steps": {
+                "unit": "op.Reshape", "inputs": "series",
+                "params": {"shape": [12, 1]}
+            },
+            "embed": {
+                "unit": "nn.Linear", "inputs": "steps",
                 "params": {"in_features": 16, "out_features": 2}
             },
             "column": {
@@ -1416,15 +1425,20 @@ def test_error_hint_width_one() -> None:
                 }
             }
         },
-        "outputs": {"a": "norm", "b": "head", "c": "column", "d": "conv"}
+        "outputs": {
+            "a": "norm", "b": "head", "c": "embed", "d": "column", "e": "conv"
+        }
     }
     nodes = infer(spec)["nodes"]
-    for name, key in (("norm", "num_features"), ("head", "in_features")):
+    for name, key in (("norm", "num_features"), ("head", "in_features"),
+                      ("embed", "in_features")):
         error = nodes[name]["error"]
         assert f"と {key} 16 が一致しません" in error
-        assert "特徴が 1 個だけになっています" in error
-        assert "前のノードを直してください" in error
-        assert f"{key} を 1 に" not in error
+        assert error.endswith(
+            "(前のノードの出力の特徴が 1 個だけになっています。前のノードの"
+            "つなぎ方を直してください。1 変数の時系列のように、特徴が 1 個で"
+            f"正しいときだけ、{key} を 1 にしてください)。"
+        )
     assert "in_features を 1 にするか" in nodes["column"]["error"]
     assert "in_channels を 1 にするか" in nodes["conv"]["error"]
 
