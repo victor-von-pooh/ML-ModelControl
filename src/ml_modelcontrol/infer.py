@@ -373,10 +373,6 @@ def infer(
         "nodes": {}, "outputs": {}, "params": None, "trainable": None,
         "estimated_only": False
     }
-    no_shape = [
-        name for name, value in spec["inputs"].items()
-        if not isinstance(value, dict) or value.get("shape") is None
-    ]
     # 組み立ての途中でも形を確かめられるように, エラーのあるノードとその先
     # だけを除いて計算 (全体の ok は False のまま). 出力が無いことと出力の
     # 入力元のエラー以外の, ノードに付かないエラー (入力の形の書き方など) が
@@ -390,7 +386,15 @@ def infer(
             ("outputs", "subgraphs")
         )
     ]
-    if blocking or no_shape:
+    # inputs の無い定義と辞書でない定義は no_inputs のエラーでここで返す.
+    # 入力の形を見るのは, inputs が 1 つ以上の入力の辞書のときだけ
+    if blocking:
+        return result
+    no_shape = [
+        name for name, value in spec["inputs"].items()
+        if not isinstance(value, dict) or value.get("shape") is None
+    ]
+    if no_shape:
         return result
     # エラーのあるノード (エラーメッセージをつなぐ) と, エラーのある出力
     bad: dict[str, str] = {}
