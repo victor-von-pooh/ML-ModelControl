@@ -310,8 +310,9 @@ def infer(
     cpu で eval() と勾配なしで, ノードを 1 つずつ計算する. 失敗したノードは
     エラーメッセージを, その先のノードは計算できないことを返す. 定義に
     エラーがあっても止めず, エラーのあるノードとその先のノードだけを除いて
-    計算する. ただし, 形 (shape) の無い入力がある場合と, 定義全体のエラー
-    (入力の形の書き方など) がある場合は計算せず, nodes は空になる.
+    計算する. ただし, 形 (shape) の無い入力がある場合と, 出力のエラーを
+    除く定義全体のエラー (入力の形の書き方など) がある場合は計算せず,
+    nodes は空になる.
     学習済みの重みは読まない (重みを読む引数を, 読まない値に置き換えて
     作る)
 
@@ -368,6 +369,11 @@ def infer(
                 node["params"] = {**(node.get("params") or {}), **offline}
     analysis = analyze(spec)
     analysis.issues.extend(combinations)
+    # outputs が無いか辞書でない定義は, no_outputs のエラーを出させた後で
+    # 空の辞書に置き換え (出力を書く前でもノードの形を求めるため. spec は
+    # load_spec の写しなので書き換えてよい)
+    if not isinstance(spec.get("outputs"), dict):
+        spec["outputs"] = {}
     result: dict = {
         "ok": False, "issues": [vars(issue) for issue in analysis.issues],
         "nodes": {}, "outputs": {}, "params": None, "trainable": None,
@@ -386,8 +392,8 @@ def infer(
             ("outputs", "subgraphs")
         )
     ]
-    # inputs の無い定義と辞書でない定義は no_inputs のエラーでここで返す.
-    # 入力の形を見るのは, inputs が 1 つ以上の入力の辞書のときだけ
+    # no_shape は inputs が辞書のときしか求められないので, blocking を先に
+    # 確認 (inputs が無いか辞書でない定義は, no_inputs のエラーでここで返る)
     if blocking:
         return result
     no_shape = [
