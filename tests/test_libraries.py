@@ -336,6 +336,153 @@ outputs:
     assert result["outputs"]["hidden"]["shape"] == [2, 5, 8]
 
 
+def test_huggingface_vision_body(tmp_path: Path) -> None:
+    """
+    画像のモデルの本体の部品が, 画像と文を比べるモデル (CLIP) では画像の側
+    だけを残し, チャンネルを最後に置くモデル (timm の Swin) の特徴を (バッチ,
+    チャンネル, 高さ, 幅) に並べ替えることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 小さな CLIP の保存と, 画像だけをつないだ定義
+    transformers = pytest.importorskip("transformers")
+    sizes = {"hidden_size": 8, "intermediate_size": 16,
+             "num_hidden_layers": 1, "num_attention_heads": 2}
+    clip = transformers.CLIPModel(transformers.CLIPConfig(
+        text_config={**sizes, "vocab_size": 20, "bos_token_id": 1,
+                     "eos_token_id": 2, "pad_token_id": 0},
+        vision_config={**sizes, "image_size": 16, "patch_size": 8},
+        projection_dim=4
+    ))
+    clip.save_pretrained(tmp_path / "clip")
+    spec = make_spec(f"""
+inputs:
+  image: {{shape: [2, 3, 16, 16]}}
+nodes:
+  body:
+    unit: hf.AutoVisionModel
+    params: {{model_name: "{tmp_path / 'clip'}", local_files_only: true}}
+    inputs: {{pixel_values: image}}
+outputs:
+  hidden: "body:last_hidden_state"
+""")
+    result = infer(spec)
+    assert result["ok"], result
+    assert result["outputs"]["hidden"]["shape"] == [2, 5, 8]
+
+    # 文の側の重みが無いことと, 値が保存した CLIP の画像の側と同じことの確認
+    model = build_model(spec, seed=0).eval()
+    assert not [key for key in model.state_dict() if "text" in key]
+    image = torch.randn(2, 3, 16, 16)
+    with torch.no_grad():
+        expected = clip.eval().vision_model(pixel_values=image)
+        actual = model(image=image)
+    assert torch.allclose(expected.last_hidden_state, actual)
+
+    # チャンネルを最後に置いて出す timm の Swin. 画像の高さと幅を変え,
+    # 並べ替えの向きも確認
+    pytest.importorskip("timm")
+    config = transformers.TimmWrapperConfig(
+        architecture="swin_tiny_patch4_window7_224", num_labels=0,
+        model_args={"img_size": [32, 64], "window_size": 2, "embed_dim": 8,
+                    "depths": [1, 1], "num_heads": [1, 2]}
+    )
+    swin = transformers.AutoModel.from_config(config).eval()
+    swin.save_pretrained(tmp_path / "swin")
+    spec["nodes"]["body"]["params"]["model_name"] = str(tmp_path / "swin")
+    spec["inputs"]["image"]["shape"] = [2, 3, 32, 64]
+    result = infer(spec)
+    assert result["ok"], result
+    assert result["outputs"]["hidden"]["shape"] == [2, 16, 4, 8]
+    model = build_model(spec, seed=0).eval()
+    image = torch.randn(2, 3, 32, 64)
+    with torch.no_grad():
+        expected = swin(pixel_values=image).last_hidden_state
+        actual = model(image=image)
+    assert expected.shape == (2, 4, 8, 16)
+    assert torch.allclose(expected.permute(0, 3, 1, 2), actual)
+
+
+@pytest.mark.parametrize("kind", ["hiera", "sam2", "edgetam"])
+def test_huggingface_vision_channels_last(tmp_path: Path, kind: str) -> None:
+    """
+    画像のモデルの本体の部品が, 特徴を (バッチ, 高さ, 幅, チャンネル) の並びで
+    出す transformers のモデル (SAM 2 と EdgeTAM の画像の側) の特徴を,
+    (バッチ, チャンネル, 高さ, 幅) に並べ替えることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+    kind: str
+        モデルの種類 (hiera は SAM 2 の画像の側の本体だけ, sam2 と edgetam は
+        その後ろの層も持つもの)
+
+    Returns
+    ----------
+    None
+    """
+    # 重みが乱数の小さなモデル
+    transformers = pytest.importorskip("transformers")
+    if kind == "edgetam":
+        pytest.importorskip("timm")
+        width = 384
+        config = transformers.EdgeTamVisionConfig(
+            backbone_config=transformers.TimmWrapperConfig(
+                architecture="repvit_m1",
+                model_args={"features_only": True,
+                            "out_indices": [0, 1, 2, 3]}
+            ),
+            fpn_hidden_size=16
+        )
+    else:
+        width = 32
+        config = transformers.Sam2HieraDetConfig(
+            hidden_size=8, image_size=[64, 96], blocks_per_stage=[1] * 4,
+            embed_dim_per_stage=[8, 16, 24, width],
+            num_attention_heads_per_stage=[1, 2, 2, 4],
+            window_size_per_stage=[4] * 4, global_attention_blocks=[],
+            window_positional_embedding_background_size=[4, 4]
+        )
+    if kind == "sam2":
+        config = transformers.Sam2VisionConfig(
+            backbone_config=config, backbone_channel_list=[width, 24, 16, 8],
+            fpn_hidden_size=16
+        )
+    source = transformers.AutoModel.from_config(config).eval()
+    source.save_pretrained(tmp_path)
+
+    # 画像の高さと幅を変え, 並べ替えの向きも確認
+    spec = make_spec(f"""
+inputs:
+  image: {{shape: [2, 3, 64, 96]}}
+nodes:
+  body:
+    unit: hf.AutoVisionModel
+    params: {{model_name: "{tmp_path}", local_files_only: true}}
+    inputs: {{pixel_values: image}}
+outputs:
+  hidden: "body:last_hidden_state"
+""")
+    result = infer(spec)
+    assert result["ok"], result
+    assert result["outputs"]["hidden"]["shape"] == [2, width, 2, 3]
+    model = build_model(spec, seed=0).eval()
+    image = torch.randn(2, 3, 64, 96)
+    with torch.no_grad():
+        expected = source(pixel_values=image).last_hidden_state
+        actual = model(image=image)
+    assert expected.shape == (2, 2, 3, width)
+    assert torch.allclose(expected.permute(0, 3, 1, 2), actual)
+
+
 def save_audio_models(transformers: Any, root: Path) -> tuple[Path, Path]:
     """
     小さな Whisper と wav2vec 2.0 を手元に保存する関数
