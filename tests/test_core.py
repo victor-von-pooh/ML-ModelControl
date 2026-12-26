@@ -1366,6 +1366,83 @@ def test_error_shape_hints():
     assert "in_channels を 3 にする" in nodes["conv"]["error"]
 
 
+def test_error_hint_width_one() -> None:
+    """
+    前のノードの出力の特徴が 1 個のときは, 前のノードを直す案内を先に出し,
+    特徴が 1 個で正しい場合の直し方も添えることと, 幅が 1 の入力とチャンネル
+    が 1 の画像では引数を 1 にする案内を先に出すことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # ResNet 用のつなぎ方に, 系列の特徴 (バッチ, 系列, 隠れ層) を入れた定義
+    # と, 1 変数の時系列 (バッチ, 時刻) に特徴の次元を足した定義, 列が 1 つの
+    # 表, 白黒の画像
+    spec = {
+        "inputs": {
+            "tokens": {"shape": [2, 5, 16]}, "series": {"shape": [2, 12]},
+            "x": {"shape": [2, 1]}, "image": {"shape": [2, 1, 8, 8]}
+        },
+        "nodes": {
+            "pool": {
+                "unit": "nn.AdaptiveAvgPool2d", "inputs": "tokens",
+                "params": {"output_size": 1}
+            },
+            "flat": {"unit": "nn.Flatten", "inputs": "pool"},
+            "norm": {
+                "unit": "nn.BatchNorm1d", "inputs": "flat",
+                "params": {"num_features": 16}
+            },
+            "head": {
+                "unit": "nn.Linear", "inputs": "flat",
+                "params": {"in_features": 16, "out_features": 2}
+            },
+            "steps": {
+                "unit": "op.Reshape", "inputs": "series",
+                "params": {"shape": [12, 1]}
+            },
+            "embed": {
+                "unit": "nn.Linear", "inputs": "steps",
+                "params": {"in_features": 16, "out_features": 2}
+            },
+            "column": {
+                "unit": "nn.Linear", "inputs": "x",
+                "params": {"in_features": 16, "out_features": 2}
+            },
+            "blur": {
+                "unit": "nn.AvgPool2d", "inputs": "image",
+                "params": {"kernel_size": 2}
+            },
+            "conv": {
+                "unit": "nn.Conv2d", "inputs": "blur",
+                "params": {
+                    "in_channels": 3, "out_channels": 4, "kernel_size": 3
+                }
+            }
+        },
+        "outputs": {
+            "a": "norm", "b": "head", "c": "embed", "d": "column", "e": "conv"
+        }
+    }
+    nodes = infer(spec)["nodes"]
+    for name, key in (("norm", "num_features"), ("head", "in_features"),
+                      ("embed", "in_features")):
+        error = nodes[name]["error"]
+        assert f"と {key} 16 が一致しません" in error
+        assert error.endswith(
+            "(前のノードの出力の特徴が 1 個だけになっています。前のノードの"
+            "つなぎ方を直してください。1 変数の時系列のように、特徴が 1 個で"
+            f"正しいときだけ、{key} を 1 にしてください)。"
+        )
+    assert "in_features を 1 にするか" in nodes["column"]["error"]
+    assert "in_channels を 1 にするか" in nodes["conv"]["error"]
+
+
 def test_token_ops() -> None:
     """
     位置の番号, 等しい所の目印, 決めた次元の取り出しの演算を確かめる関数
