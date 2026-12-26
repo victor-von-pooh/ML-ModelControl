@@ -1,5 +1,5 @@
 import copy
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from numbers import Integral
 from typing import Any, Optional
 
@@ -327,18 +327,20 @@ def read_array_shape(shape: Sequence[int], label: str) -> tuple[int, ...]:
     Raises
     ----------
     ValueError
-        空の形と, 1 以上の整数でない大きさの場合 (バッチの軸の None も含む)
+        並びでない形 (None など), 空の形, 1 以上の整数でない大きさの場合
+        (バッチの軸の None も含む)
     """
-    # 真偽値と小数は断る
-    sizes = tuple(shape)
+    # 真偽値と小数は断る. 並びでない形は空の形と同じ扱い
+    listed = isinstance(shape, Iterable)
+    sizes = tuple(shape) if listed else ()
     if not sizes or any(
         isinstance(size, bool) or not isinstance(size, Integral) or size < 1
         for size in sizes
     ):
+        shown = list(sizes) if listed else shape
         raise ValueError(
-            f"{label}の配列の形 {list(sizes)} を読めません。バッチの軸を除いた "
-            "1 件の形を、チャンネル、空間の軸の順に、1 以上の整数で並べて"
-            "ください。"
+            f"{label}の配列の形 {shown} を読めません。バッチの軸を除いた 1 件の"
+            "形を、チャンネル、空間の軸の順に、1 以上の整数で並べてください。"
         )
     sizes = tuple(int(size) for size in sizes)
 
@@ -367,13 +369,20 @@ def check_array_axes(name: str, given: int, wanted: int) -> None:
     ValueError
         入力と正解で軸の数が違う場合と, 雛形の軸の数と違う場合
     """
-    # 入力と正解で違うのは, チャンネルの軸の選び違いが多いので先に案内
+    # 軸が雛形より 1 つ多いのは, 先頭に件の軸を残した形のことがある
     axes = len(ARRAY_AXES[name])
+    extra = (
+        "渡した形の先頭が件の数かバッチの大きさなら、それを除いた 1 件の形を"
+        "渡してください。" if axes + 1 in (given, wanted) else ""
+    )
+
+    # 入力と正解で違うのは, チャンネルの軸の選び違いが多いので先に案内
     if given != wanted:
         raise ValueError(
             f"空間の軸の数が、入力は {given}、正解は {wanted} で違います。"
             f"{name} は、入力と正解の空間の軸の数が同じ配列に使います。"
             "データの分析の段階で、チャンネルの軸の選び方を確認してください。"
+            f"{extra}"
         )
     if given == axes:
         return
@@ -396,7 +405,7 @@ def check_array_axes(name: str, given: int, wanted: int) -> None:
         )
     raise ValueError(
         f"配列の空間の軸の数が {given} なので、空間の軸が {axes} の配列に使う "
-        f"{name} には合いません。{advice}"
+        f"{name} には合いません。{advice}{extra}"
     )
 
 

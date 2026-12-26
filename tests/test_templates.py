@@ -11,6 +11,10 @@ from ml_modelcontrol.templates import ARRAY_AXES, read_place, write_place
 from test_screen_text import assert_screen_sentence
 
 
+# 件の軸を残した形を array_values に渡したときの案内
+COUNTED = "それを除いた 1 件の形を渡してください。"
+
+
 # 雛形ごとの, 書き換えた引数がそのまま出る出力の幅 (出力, 軸, 引数). 入力の
 # 側の書き忘れは形の推定で, 出力の側の書き忘れはこの確認で見つける
 OUTPUT_WIDTHS = {
@@ -272,6 +276,11 @@ def test_array_values_errors() -> None:
         (flat, (1, 32.0, 32), (1, 32, 32), "1 以上の整数で"),
         (flat, (True, 32, 32), (1, 32, 32), "1 以上の整数で"),
         (flat, (1, 0, 32), (1, 32, 32), "1 以上の整数で"),
+        (flat, None, (1, 32, 32), "入力の配列の形 None を読めません"),
+        (flat, 32, (1, 32, 32), "入力の配列の形 32 を読めません"),
+        (flat, (200, 1, 32, 32), (200, 1, 32, 32), COUNTED),
+        (flat, (200, 1, 32, 32), (1, 32, 32), COUNTED),
+        (line, (200, 1, 256), (200, 1, 256), COUNTED),
     ]
     for name, given, wanted, text in cases:
         with pytest.raises(ValueError) as error:
@@ -279,6 +288,11 @@ def test_array_values_errors() -> None:
         message = str(error.value)
         assert text in message, (given, wanted, message)
         assert_screen_sentence(message)
+
+    # 件の軸の案内は, 軸が雛形より 1 つ多い形だけ
+    with pytest.raises(ValueError) as error:
+        array_values(flat, (1, 32), (1, 32))
+    assert COUNTED not in str(error.value)
 
     # 数値の配列の雛形でない名前
     with pytest.raises(KeyError, match="数値の配列の雛形ではありません"):
