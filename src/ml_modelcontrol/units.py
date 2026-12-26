@@ -281,6 +281,9 @@ OPS = [
      False),
     ("Transpose", ops.Transpose, "2 つの次元を入れ替える", False),
     ("Mean", ops.Mean, "dim の次元で平均を取る", False),
+    ("FeatureMean", ops.FeatureMean,
+     "既製のモデルの本体の出力を平均し、1 件を 1 本の特徴にする (3 次元は系列、"
+     "4 次元は高さと幅で平均。例: ViT と ResNet の last_hidden_state)", False),
     ("Max", ops.Max,
      "dim の次元で最大値を取る (例: 点の並びに依らない点群のまとめ)", False),
     ("CumSum", ops.CumSum,
@@ -362,7 +365,7 @@ OP_PARAM_NOTES = {
     "Equal": {
         "value": {"description": "比べる値 (例: パディングの番号 0)"}
     },
-    "Exp": {}, "MatMul": {}, "Detach": {},
+    "FeatureMean": {}, "Exp": {}, "MatMul": {}, "Detach": {},
     "Scale": {"factor": {"description": "掛ける定数 (例: 0.5)"}},
     "Chunk": {
         "chunks": {"description": "等分する数 (次元の大きさを割り切る)",

@@ -222,6 +222,48 @@ class Mean(nn.Module):
         return mean
 
 
+class FeatureMean(nn.Module):
+    def __init__(self):
+        # 親クラスのコンストラクタを呼び出す
+        super(FeatureMean, self).__init__()
+
+    def forward(self, input: torch.Tensor) -> torch.Tensor:
+        """
+        既製のモデルの本体が出す特徴を平均し, 1 件を 1 本のベクトルにする
+        関数
+
+        モデルを替えても同じ定義で読めるように, 平均を取る次元を入力の次元の
+        数から決める. ViT などの 3 次元 (バッチ, 系列, 隠れ層) は系列で,
+        ResNet などの 4 次元 (バッチ, チャンネル, 高さ, 幅) は高さと幅で
+        平均を取る
+
+        Parameters
+        ----------
+        input: torch.Tensor
+            本体の出力 (3 次元か 4 次元)
+
+        Returns
+        ----------
+        mean: torch.Tensor
+            1 件ごとの特徴 (バッチ, 隠れ層かチャンネル)
+
+        Raises
+        ----------
+        ValueError
+            3 次元でも 4 次元でもない場合 (どの次元が特徴かを決められない)
+        """
+        # 特徴の次元だけを残す平均
+        if input.ndim not in (3, 4):
+            raise ValueError(
+                "入力は (バッチ, 系列, 隠れ層) か (バッチ, チャンネル, 高さ, "
+                f"幅) にしてください (今は {input.ndim} 次元です)。"
+            )
+        dims = (1,) if input.ndim == 3 else (2, 3)
+        mean = input.mean(dim=dims)
+
+        return mean
+
+
 class Max(nn.Module):
     def __init__(self, dim: int = 1, keepdim: bool = False):
         # 親クラスのコンストラクタを呼び出す
