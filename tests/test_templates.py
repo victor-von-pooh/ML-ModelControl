@@ -3,11 +3,12 @@ import pytest
 import torch
 
 from ml_modelcontrol import (
-    TEMPLATE_ARGS, adapt_example, build_model, example_args, infer,
-    load_example, validate
+    TEMPLATE_ARGS, adapt_example, array_values, build_model, example_args,
+    infer, load_example, validate
 )
 from ml_modelcontrol.infer import example_input
-from ml_modelcontrol.templates import read_place
+from ml_modelcontrol.templates import ARRAY_AXES, read_place, write_place
+from test_screen_text import assert_screen_sentence
 
 
 # 雛形ごとの, 書き換えた引数がそのまま出る出力の幅 (出力, 軸, 引数). 入力の
@@ -24,6 +25,9 @@ OUTPUT_WIDTHS = {
     "point_cloud_predictor": [("cloud", 1, "points_out")],
     "point_cloud_classifier": [("logits", 1, "classes")],
     "denoise_audio": [("denoised", 1, "channels")],
+    "field_to_field_2d": [("y", 1, "channels_out"), ("y", 2, "height"),
+                          ("y", 3, "width")],
+    "field_to_field_1d": [("y", 1, "channels_out"), ("y", 2, "length")],
 }
 
 
@@ -159,3 +163,142 @@ def test_arg_names_cover_template_args() -> None:
     args = {arg for places in TEMPLATE_ARGS.values() for arg in places}
     assert set(ARG_NAMES) == args
     assert all(ARG_NAMES.values())
+
+
+def test_item_place() -> None:
+    """
+    引数の並びの 1 つの要素だけを読み書きし, 他の要素を変えないことを
+    確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 並びの 2 番目だけの書き換え (倍率は呼ぶ側がかける)
+    spec = {"nodes": {"up": {"params": {"size": [30, 40]}}}}
+    place = ("item", "up", ("size", 1), 1)
+    assert read_place(spec, place) == 40
+    write_place(spec, place, 50)
+    assert spec["nodes"]["up"]["params"] == {"size": [30, 50]}
+
+
+@pytest.mark.parametrize("name, given, wanted, values", [
+    # 同じ形, 高解像度化とチャンネルの違い, 粗い正解, 4 の倍数でない大きさ
+    ("field_to_field_2d", (1, 32, 32), (1, 32, 32),
+     {"channels_in": 1, "channels_out": 1, "height": 32, "width": 32}),
+    ("field_to_field_2d", (3, 16, 24), (2, 64, 96),
+     {"channels_in": 3, "channels_out": 2, "height": 64, "width": 96}),
+    ("field_to_field_2d", [1, 40, 40], [1, 5, 5],
+     {"channels_in": 1, "channels_out": 1, "height": 5, "width": 5}),
+    ("field_to_field_2d", (2, 4, 33), (1, 7, 33),
+     {"channels_in": 2, "channels_out": 1, "height": 7, "width": 33}),
+    ("field_to_field_1d", (1, 256), (1, 256),
+     {"channels_in": 1, "channels_out": 1, "length": 256}),
+    ("field_to_field_1d", (4, 50), (2, 333),
+     {"channels_in": 4, "channels_out": 2, "length": 333}),
+])
+def test_array_values(
+    name: str, given: tuple, wanted: tuple, values: dict
+) -> None:
+    """
+    入力と正解の形から求めた引数の値で書き換えた定義が, 入力の形から正解の
+    形を出すことを確かめる関数
+
+    Parameters
+    ----------
+    name: str
+        雛形の名前
+    given: tuple
+        入力の 1 件の形
+    wanted: tuple
+        正解の 1 件の形
+    values: dict
+        求まる引数の値
+
+    Returns
+    ----------
+    None
+    """
+    # 求めた値 (全ての引数がそろう) と, 書き換えた定義の確認と形の推定
+    found = array_values(name, given, wanted)
+    assert found == values
+    assert set(found) == set(TEMPLATE_ARGS[name])
+    spec = adapt_example(name, found)
+    assert validate(spec) == []
+    result = infer(spec)
+    assert result["outputs"]["y"]["shape"][1:] == list(wanted)
+
+    # 入力の例と違う高さと幅の入力でも, 正解の形で返す
+    model = build_model(spec, seed=0)
+    with torch.no_grad():
+        assert model(torch.randn(2, *given)).shape == (2, *wanted)
+
+    # NumPy の整数の形も受け付け, Python の整数で返す
+    found = array_values(name, np.array(given), np.array(wanted))
+    assert found == values
+    assert all(type(value) is int for value in found.values())
+
+
+def test_array_values_errors() -> None:
+    """
+    正解の形が無い場合, 空間の軸の数が合わない場合, 小さすぎる場合と形を
+    読めない場合に, 直し方の分かる画面の文で止まることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 雛形, 入力の形, 正解の形と, 文に入る直し方
+    flat, line = "field_to_field_2d", "field_to_field_1d"
+    cases = [
+        (flat, (1, 32, 32), None, "正解の配列も選んで"),
+        (flat, (1, 32), (1, 32), f"雛形を {line} に替えて"),
+        (line, (1, 32, 32), (1, 32, 32), f"雛形を {flat} に替えて"),
+        (flat, (1, 8, 8, 8), (1, 8, 8, 8), "断面ごとに 1 件に分けて"),
+        (flat, (32,), (32,), "表の列として扱って"),
+        (flat, (1, 32, 32), (1, 32), "チャンネルの軸の選び方を確認"),
+        (flat, (1, 3, 32), (1, 32, 32), "4 以上の、細かく刻んだ配列"),
+        (line, (1, 3), (1, 32), "4 以上の、細かく刻んだ配列"),
+        (flat, (None, 1, 32, 32), (1, 32, 32), "バッチの軸を除いた"),
+        (flat, (1, 32, 32), (), "正解の配列の形"),
+        (flat, (1, 32.0, 32), (1, 32, 32), "1 以上の整数で"),
+        (flat, (True, 32, 32), (1, 32, 32), "1 以上の整数で"),
+        (flat, (1, 0, 32), (1, 32, 32), "1 以上の整数で"),
+    ]
+    for name, given, wanted, text in cases:
+        with pytest.raises(ValueError) as error:
+            array_values(name, given, wanted)
+        message = str(error.value)
+        assert text in message, (given, wanted, message)
+        assert_screen_sentence(message)
+
+    # 数値の配列の雛形でない名前
+    with pytest.raises(KeyError, match="数値の配列の雛形ではありません"):
+        array_values("denoise_audio", (1, 32), (1, 32))
+
+
+def test_array_axes_cover_templates() -> None:
+    """
+    数値の配列の雛形の表が, 書き換える引数の表と合うことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 空間の軸の引数と, 入力の例の空間の軸の数
+    for name, names in ARRAY_AXES.items():
+        assert set(names) <= set(TEMPLATE_ARGS[name])
+        shape = load_example(name)["inputs"]["x"]["shape"]
+        assert len(shape) == len(names) + 2

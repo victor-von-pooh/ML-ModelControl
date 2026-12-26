@@ -1,12 +1,14 @@
 import copy
+from collections.abc import Sequence
 from numbers import Integral
-from typing import Any
+from typing import Any, Optional
 
 from ml_modelcontrol.spec import load_example
 
 # 雛形ごとの, データに合わせて書き換える引数の名前と, 書き換える場所. 場所は
 # (種類, 名前, 鍵, 倍率) で, 種類 input は入力の shape の鍵番目の軸, param は
-# ノードの引数, shape はノードの引数 shape の鍵番目の要素 (値 × 倍率を書く)
+# ノードの引数, shape はノードの引数 shape の鍵番目の要素, item はノードの引数
+# の並びの 1 つの要素で, 鍵が (引数, 番号) (値 × 倍率を書く)
 TEMPLATE_ARGS: dict[str, dict[str, list[tuple[str, str, Any, int]]]] = {
     "vae": {
         "features": [("input", "x", 1, 1), ("param", "enc1", "in_features", 1),
@@ -90,6 +92,30 @@ TEMPLATE_ARGS: dict[str, dict[str, list[tuple[str, str, Any, int]]]] = {
                      ("param", "enc", "in_channels", 1),
                      ("param", "head", "out_channels", 1)],
     },
+    "field_to_field_2d": {
+        "channels_in": [("input", "x", 1, 1),
+                        ("param", "enc1a", "in_channels", 1),
+                        ("param", "skip", "in_channels", 1)],
+        "channels_out": [("param", "head", "out_channels", 1),
+                         ("param", "skip", "out_channels", 1)],
+        "height": [("item", "up1", ("size", 0), 1),
+                   ("item", "up2", ("size", 0), 1),
+                   ("item", "up3", ("size", 0), 1),
+                   ("item", "up_x", ("size", 0), 1)],
+        "width": [("item", "up1", ("size", 1), 1),
+                  ("item", "up2", ("size", 1), 1),
+                  ("item", "up3", ("size", 1), 1),
+                  ("item", "up_x", ("size", 1), 1)],
+    },
+    "field_to_field_1d": {
+        "channels_in": [("input", "x", 1, 1),
+                        ("param", "enc1a", "in_channels", 1),
+                        ("param", "skip", "in_channels", 1)],
+        "channels_out": [("param", "head", "out_channels", 1),
+                         ("param", "skip", "out_channels", 1)],
+        "length": [("param", "up1", "size", 1), ("param", "up2", "size", 1),
+                   ("param", "up3", "size", 1), ("param", "up_x", "size", 1)],
+    },
 }
 
 
@@ -111,7 +137,24 @@ ARG_NAMES: dict[str, str] = {
     "points": "点の数",
     "points_in": "入力の点の数",
     "points_out": "出す点の数",
+    "channels_in": "入力のチャンネル数",
+    "channels_out": "出すチャンネル数",
+    "height": "出す配列の高さ",
+    "width": "出す配列の幅",
+    "length": "出す配列の長さ",
 }
+
+
+# 数値の配列の雛形ごとの, 空間の軸の順に並べた引数の名前 (正解の大きさを書く)
+ARRAY_AXES: dict[str, tuple[str, ...]] = {
+    "field_to_field_2d": ("height", "width"),
+    "field_to_field_1d": ("length",),
+}
+
+
+# 数値の配列の雛形の, 入力の空間の軸ごとの一番小さい大きさ. 1/2 に 2 回
+# 縮めるので, これより小さいと縮めた格子に点が残らない
+MIN_ARRAY_SIZE = 4
 
 
 def example_args(name: str) -> dict[str, int]:
@@ -196,6 +239,186 @@ def adapt_example(name: str, values: dict[str, Any]) -> dict:
     return spec
 
 
+def array_values(
+    name: str, input_shape: Sequence[int],
+    target_shape: Optional[Sequence[int]]
+) -> dict[str, int]:
+    """
+    数値の配列の雛形の, 入力と正解の形に合わせた引数の値を求める関数
+
+    返した値は, そのまま adapt_example に渡せる. 形から値を求める計算は
+    ここだけに置き, 使う側は写さない. 定義の入力の shape のうち, 高さ, 幅,
+    長さは入力の例の値で, モデルの計算には使わないので, 引数には含めない
+
+    Parameters
+    ----------
+    name: str
+        雛形の名前 (ARRAY_AXES にある同梱の例)
+    input_shape: Sequence[int]
+        入力の 1 件の形. (チャンネル, 空間...) の順で, バッチの軸は除く
+    target_shape: Optional[Sequence[int]]
+        正解の 1 件の形 (並びは入力と同じ. 正解の無いデータセットは None)
+
+    Returns
+    ----------
+    values: dict[str, int]
+        引数の名前ごとの値 (チャンネルの数は channels_in と channels_out,
+        正解の大きさは空間が 2 次元なら height と width, 1 次元なら length)
+
+    Raises
+    ----------
+    KeyError
+        数値の配列の雛形でない場合
+    ValueError
+        正解の形が無い場合, 形を読めない場合, 空間の軸の数が雛形と違う場合と,
+        入力が小さすぎる場合
+    """
+    # 雛形の確認と, 形の読み取り
+    if name not in ARRAY_AXES:
+        raise KeyError(
+            f"{name} は数値の配列の雛形ではありません (雛形: "
+            f"{'、'.join(ARRAY_AXES)})。"
+        )
+    if target_shape is None:
+        raise ValueError(
+            f"正解の配列の形がありません。{name} は、入力の配列から正解の配列"
+            "を出すように学ぶ雛形です。データの分析の段階で正解の配列も選んで、"
+            "データセットを書き出し直してください。"
+        )
+    given = read_array_shape(input_shape, "入力")
+    wanted = read_array_shape(target_shape, "正解")
+
+    # 空間の軸の数と, 縮められる大きさかの確認
+    check_array_axes(name, len(given) - 1, len(wanted) - 1)
+    if min(given[1:]) < MIN_ARRAY_SIZE:
+        raise ValueError(
+            f"入力の配列の空間の大きさ {size_text(given[1:])} が小さすぎます。"
+            f"{name} は 1/4 まで縮めて特徴を取るので、空間の軸がどれも "
+            f"{MIN_ARRAY_SIZE} 以上の、細かく刻んだ配列を使ってください。短い軸"
+            "が空間でなくチャンネルなら、データの分析の段階でチャンネルの軸を"
+            "選び直してください。"
+        )
+
+    # チャンネルの数と, 正解の空間の大きさ
+    values = {
+        "channels_in": given[0], "channels_out": wanted[0],
+        **dict(zip(ARRAY_AXES[name], wanted[1:], strict=True))
+    }
+
+    return values
+
+
+def read_array_shape(shape: Sequence[int], label: str) -> tuple[int, ...]:
+    """
+    配列の 1 件の形を, Python の整数の並びにする関数
+
+    Parameters
+    ----------
+    shape: Sequence[int]
+        1 件の形 (チャンネル, 空間...)
+    label: str
+        エラーの文での呼び方 (入力か正解)
+
+    Returns
+    ----------
+    sizes: tuple[int, ...]
+        軸ごとの大きさ
+
+    Raises
+    ----------
+    ValueError
+        空の形と, 1 以上の整数でない大きさの場合 (バッチの軸の None も含む)
+    """
+    # 真偽値と小数は断る
+    sizes = tuple(shape)
+    if not sizes or any(
+        isinstance(size, bool) or not isinstance(size, Integral) or size < 1
+        for size in sizes
+    ):
+        raise ValueError(
+            f"{label}の配列の形 {list(sizes)} を読めません。バッチの軸を除いた "
+            "1 件の形を、チャンネル、空間の軸の順に、1 以上の整数で並べて"
+            "ください。"
+        )
+    sizes = tuple(int(size) for size in sizes)
+
+    return sizes
+
+
+def check_array_axes(name: str, given: int, wanted: int) -> None:
+    """
+    入力と正解の空間の軸の数が, 雛形に合うことを確かめる関数
+
+    Parameters
+    ----------
+    name: str
+        雛形の名前 (ARRAY_AXES にある同梱の例)
+    given: int
+        入力の空間の軸の数
+    wanted: int
+        正解の空間の軸の数
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    ValueError
+        入力と正解で軸の数が違う場合と, 雛形の軸の数と違う場合
+    """
+    # 入力と正解で違うのは, チャンネルの軸の選び違いが多いので先に案内
+    axes = len(ARRAY_AXES[name])
+    if given != wanted:
+        raise ValueError(
+            f"空間の軸の数が、入力は {given}、正解は {wanted} で違います。"
+            f"{name} は、入力と正解の空間の軸の数が同じ配列に使います。"
+            "データの分析の段階で、チャンネルの軸の選び方を確認してください。"
+        )
+    if given == axes:
+        return
+
+    # 軸の数に合う雛形があればその名前, 無ければ形の直し方
+    fitting = [
+        other for other, names in ARRAY_AXES.items() if len(names) == given
+    ]
+    if fitting:
+        advice = f"雛形を {'、'.join(fitting)} に替えてください。"
+    elif given == 0:
+        advice = (
+            "データの分析の段階で、チャンネルの軸の選び方を確認してください。"
+            "位置や時刻の並びでない数値なら、表の列として扱ってください。"
+        )
+    else:
+        advice = (
+            f"空間の軸が {given} の配列に使える雛形はありません。断面ごとに "
+            "1 件に分けて、空間の軸を 2 にしてください。"
+        )
+    raise ValueError(
+        f"配列の空間の軸の数が {given} なので、空間の軸が {axes} の配列に使う "
+        f"{name} には合いません。{advice}"
+    )
+
+
+def size_text(sizes: Sequence[int]) -> str:
+    """
+    軸ごとの大きさを, 画面の文に入れる文字にする関数
+
+    Parameters
+    ----------
+    sizes: Sequence[int]
+        軸ごとの大きさ
+
+    Returns
+    ----------
+    text: str
+        大きさを × でつないだ文字 (例: 32 × 32)
+    """
+    text = " × ".join(str(size) for size in sizes)
+
+    return text
+
+
 def template_places(name: str) -> dict[str, list[tuple[str, str, Any, int]]]:
     """
     雛形の, 引数ごとの書き換える場所を返す関数
@@ -242,12 +465,15 @@ def read_place(spec: dict, place: tuple[str, str, Any, int]) -> int:
     value: int
         今の値
     """
-    # 入力の shape の軸, ノードの引数, ノードの引数 shape の要素
+    # 入力の shape の軸, ノードの引数, 引数の並びの要素, 引数 shape の要素
     kind, owner, key, _ = place
     if kind == "input":
         value = int(spec["inputs"][owner]["shape"][key])
     elif kind == "param":
         value = int(spec["nodes"][owner]["params"][key])
+    elif kind == "item":
+        param, index = key
+        value = int(spec["nodes"][owner]["params"][param][index])
     else:
         value = int(spec["nodes"][owner]["params"]["shape"][key])
 
@@ -273,11 +499,14 @@ def write_place(
     ----------
     None
     """
-    # 入力の shape の軸, ノードの引数, ノードの引数 shape の要素
+    # 入力の shape の軸, ノードの引数, 引数の並びの要素, 引数 shape の要素
     kind, owner, key, _ = place
     if kind == "input":
         spec["inputs"][owner]["shape"][key] = value
     elif kind == "param":
         spec["nodes"][owner]["params"][key] = value
+    elif kind == "item":
+        param, index = key
+        spec["nodes"][owner]["params"][param][index] = value
     else:
         spec["nodes"][owner]["params"]["shape"][key] = value
