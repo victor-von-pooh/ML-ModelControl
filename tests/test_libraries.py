@@ -336,6 +336,80 @@ outputs:
     assert result["outputs"]["hidden"]["shape"] == [2, 5, 8]
 
 
+def test_huggingface_vision_body(tmp_path: Path) -> None:
+    """
+    画像のモデルの本体の部品が, 画像と文を比べるモデル (CLIP) では画像の側
+    だけを残し, チャンネルを最後に置くモデル (timm の Swin) の特徴を (バッチ,
+    チャンネル, 高さ, 幅) に並べ替えることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 小さな CLIP を保存し, 画像だけをつないだ定義
+    transformers = pytest.importorskip("transformers")
+    sizes = {"hidden_size": 8, "intermediate_size": 16,
+             "num_hidden_layers": 1, "num_attention_heads": 2}
+    clip = transformers.CLIPModel(transformers.CLIPConfig(
+        text_config={**sizes, "vocab_size": 20, "bos_token_id": 1,
+                     "eos_token_id": 2, "pad_token_id": 0},
+        vision_config={**sizes, "image_size": 16, "patch_size": 8},
+        projection_dim=4
+    ))
+    clip.save_pretrained(tmp_path / "clip")
+    spec = make_spec(f"""
+inputs:
+  image: {{shape: [2, 3, 16, 16]}}
+nodes:
+  body:
+    unit: hf.AutoVisionModel
+    params: {{model_name: "{tmp_path / 'clip'}", local_files_only: true}}
+    inputs: {{pixel_values: image}}
+outputs:
+  hidden: "body:last_hidden_state"
+""")
+    result = infer(spec)
+    assert result["ok"], result
+    assert result["outputs"]["hidden"]["shape"] == [2, 5, 8]
+
+    # 文の側の重みは持たず, 値は保存した CLIP の画像の側と同じ
+    model = build_model(spec, seed=0).eval()
+    assert not [key for key in model.state_dict() if "text" in key]
+    image = torch.randn(2, 3, 16, 16)
+    with torch.no_grad():
+        expected = clip.eval().vision_model(pixel_values=image)
+        actual = model(image=image)
+    assert torch.allclose(expected.last_hidden_state, actual)
+
+    # timm の Swin はチャンネルを最後に置いて出す. 高さと幅を変え, 並べ替え
+    # の向きも確かめる
+    pytest.importorskip("timm")
+    config = transformers.TimmWrapperConfig(
+        architecture="swin_tiny_patch4_window7_224", num_labels=0,
+        model_args={"img_size": [32, 64], "window_size": 2, "embed_dim": 8,
+                    "depths": [1, 1], "num_heads": [1, 2]}
+    )
+    swin = transformers.AutoModel.from_config(config).eval()
+    swin.save_pretrained(tmp_path / "swin")
+    spec["nodes"]["body"]["params"]["model_name"] = str(tmp_path / "swin")
+    spec["inputs"]["image"]["shape"] = [2, 3, 32, 64]
+    result = infer(spec)
+    assert result["ok"], result
+    assert result["outputs"]["hidden"]["shape"] == [2, 16, 4, 8]
+    model = build_model(spec, seed=0).eval()
+    image = torch.randn(2, 3, 32, 64)
+    with torch.no_grad():
+        expected = swin(pixel_values=image).last_hidden_state
+        actual = model(image=image)
+    assert expected.shape == (2, 4, 8, 16)
+    assert torch.allclose(expected.permute(0, 3, 1, 2), actual)
+
+
 def save_audio_models(transformers: Any, root: Path) -> tuple[Path, Path]:
     """
     小さな Whisper と wav2vec 2.0 を手元に保存する関数

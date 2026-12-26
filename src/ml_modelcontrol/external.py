@@ -58,10 +58,11 @@ GEOMETRIC_NOTES = {
 # (text は文, image は画像, audio は音声, text_seq2seq は文から文,
 # speech_seq2seq は音声から文, image_seq2seq は画像から文. 音声から文を
 # 1 度に出す CTC のモデルと, 刻みごとに分類するモデルは audio), 説明,
-# 出力ポート, 分類のクラスの数を持つか). 音声のモデルの本体の
-# AutoAudioModel は transformers のクラスの名前ではない. AutoModel で読み,
-# 設定の is_encoder_decoder が真のモデル (Whisper など) ではエンコーダー
-# だけを残す
+# 出力ポート, 分類のクラスの数を持つか). 本体の AutoAudioModel と
+# AutoVisionModel は transformers のクラスの名前ではなく, AutoModel で読む.
+# AutoAudioModel は, 設定の is_encoder_decoder が真のモデル (Whisper など)
+# ではエンコーダーだけを, AutoVisionModel は, 画像と文を比べるモデル (CLIP
+# など) では画像の側だけを残す
 HUGGINGFACE_MODELS = [
     (
         "AutoModel", "AutoModel", "text",
@@ -104,12 +105,15 @@ HUGGINGFACE_MODELS = [
         False
     ),
     (
-        "AutoVisionModel", "AutoModel", "image",
+        "AutoVisionModel", "AutoVisionModel", "image",
         (
-            "Hugging Face の画像のモデルの本体 (ViT など。transformers の "
-            "AutoModel に画像を渡す)"
+            "Hugging Face の画像のモデルの本体 (ViT、ResNet など。transformers "
+            "の AutoModel で読み、CLIP のように画像と文を比べるモデルは画像の"
+            "側だけを残す)"
         ),
-        [("last_hidden_state", "最後の層の隠れ状態 (バッチ, 系列, 隠れ層)"),
+        [("last_hidden_state",
+          "最後の層の特徴 (ViT などは (バッチ, 系列, 隠れ層)、ResNet などは "
+          "(バッチ, チャンネル, 高さ, 幅))"),
          ("pooler_output", "画像全体の表現 (モデルによっては None)")],
         False
     ),
@@ -277,10 +281,11 @@ class HuggingFaceModel(nn.Module):
         super(HuggingFaceModel, self).__init__()
 
         # transformers のクラスで, 重みを読むか設定だけから作成
-        # 外部のコード (trust_remote_code) は不使用. 音声のモデルの本体
-        # (AutoAudioModel) は AutoModel で読み込み
+        # 外部のコード (trust_remote_code) は不使用. 音声と画像のモデルの本体
+        # (AutoAudioModel と AutoVisionModel) は AutoModel で読み込み
         transformers = importlib.import_module("transformers")
         encoder_only = kind == "AutoAudioModel"
+        vision_only = kind == "AutoVisionModel"
         self.audio = kind in (
             "AutoAudioModel", "AutoModelForAudioClassification",
             "AutoModelForAudioFrameClassification",
@@ -294,7 +299,9 @@ class HuggingFaceModel(nn.Module):
             "AutoModelForImageTextToText": (
                 "AutoModelForImageTextToText", "AutoModelForVision2Seq"
             )
-        }.get(kind, ("AutoModel" if encoder_only else kind,))
+        }.get(kind, (
+            "AutoModel" if encoder_only or vision_only else kind,
+        ))
         model_cls = next(
             getattr(transformers, name) for name in names
             if hasattr(transformers, name)
@@ -338,6 +345,19 @@ class HuggingFaceModel(nn.Module):
             self.model.config, "is_encoder_decoder", False
         ):
             self.model = self.model.get_encoder()
+
+        # 画像と文を比べるモデル (CLIP, SigLIP など) は画像の側だけを保持
+        # (文の入力が無いと呼べないため)
+        if vision_only and hasattr(self.model, "vision_model") and (
+            hasattr(self.model.config, "vision_config")
+        ):
+            self.model = self.model.vision_model
+
+        # timm のモデルのうち, チャンネルを最後に置いた特徴 (バッチ, 高さ, 幅,
+        # チャンネル) を出すもの (Swin など) か
+        self.channels_last = vision_only and getattr(
+            getattr(self.model, "timm_model", None), "output_fmt", None
+        ) == "NHWC"
 
         # 画像から文への部品で, 文の側を decoder_input_ids で受けないモデル
         # (BLIP や LLaVA などエンコーダーとデコーダーに分かれていないもの)
@@ -726,6 +746,14 @@ class HuggingFaceModel(nn.Module):
                 kwargs["encoder_outputs"] = encoded
         outputs = self.model(**kwargs)
 
+        # チャンネルを最後に置いた特徴は, 他の画像のモデルと同じ (バッチ,
+        # チャンネル, 高さ, 幅) に並べ替え (後ろの部品が次元を取り違えて
+        # も, エラーにならないことがあるため)
+        if self.channels_last and outputs.last_hidden_state.ndim == 4:
+            outputs.last_hidden_state = (
+                outputs.last_hidden_state.permute(0, 3, 1, 2)
+            )
+
         return outputs
 
 
@@ -885,7 +913,9 @@ def make_huggingface_builder(kind: str) -> Any:
     kind: str
         transformers のクラスの名前 (AutoModel など). 音声のモデルの本体は
         AutoAudioModel (AutoModel で読み, エンコーダーとデコーダーを持つ
-        モデルではエンコーダーだけを残す)
+        モデルではエンコーダーだけを残す). 画像のモデルの本体は
+        AutoVisionModel (AutoModel で読み, 画像と文を比べるモデルでは画像の
+        側だけを残す)
 
     Returns
     ----------
