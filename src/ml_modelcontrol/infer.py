@@ -231,7 +231,10 @@ def shape_hint(
     計算に失敗したノードの, よくある形と型の食い違いの直し方を返す関数
 
     最初のポートに入力された値の次元と引数 (in_features, in_channels など) の
-    食い違いと, 番号を受け取る部品に小数が入った場合などを日本語で示す
+    食い違いと, 番号を受け取る部品に小数が入った場合などを日本語で示す.
+    前のノードの出力の最後の次元が 1 のときは, 途中の平均などで特徴が 1 個に
+    つぶれたつなぎ方なので, 引数を 1 にすることは勧めない (エラーが消え,
+    特徴のほとんどを捨てたまま学習できてしまうため)
 
     Parameters
     ----------
@@ -291,9 +294,21 @@ def shape_hint(
                 "ありません。"
             )
         elif shape[axis] != value:
+            # 定義の入力の幅が 1 の場合 (列が 1 つの表など) と, チャンネルが
+            # 1 の画像は, 引数を 1 にするのが正しい直し方
+            collapsed = (
+                shape[axis] == 1 and axis in (-1, len(shape) - 1)
+                and targets[0][0] in spec["nodes"]
+            )
+            advice = (
+                "前のノードの出力で、特徴が 1 個だけになっています。"
+                "前のノードを直してください"
+                if collapsed else
+                f"{key} を {shape[axis]} にするか、前のノードを直してください"
+            )
             hints.append(
                 f"入力の{label} {shape[axis]} と {key} {value} が一致しません "
-                f"({key} を {shape[axis]} にするか、前のノードを直してください)。"
+                f"({advice})。"
             )
     hint = f" → {''.join(hints)}" if hints else ""
 

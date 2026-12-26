@@ -1366,6 +1366,69 @@ def test_error_shape_hints():
     assert "in_channels を 3 にする" in nodes["conv"]["error"]
 
 
+def test_error_hint_width_one() -> None:
+    """
+    前のノードで特徴が 1 個につぶれたときは, 引数を 1 にすることを勧めずに
+    前のノードを直す案内だけを出し, 幅が 1 の入力とチャンネルが 1 の画像では
+    引数を 1 にする案内も出すことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # ResNet 用のつなぎ方に, 系列の特徴 (バッチ, 系列, 隠れ層) を入れた定義
+    # と, 列が 1 つの表, 白黒の画像
+    spec = {
+        "inputs": {
+            "tokens": {"shape": [2, 5, 16]}, "x": {"shape": [2, 1]},
+            "image": {"shape": [2, 1, 8, 8]}
+        },
+        "nodes": {
+            "pool": {
+                "unit": "nn.AdaptiveAvgPool2d", "inputs": "tokens",
+                "params": {"output_size": 1}
+            },
+            "flat": {"unit": "nn.Flatten", "inputs": "pool"},
+            "norm": {
+                "unit": "nn.BatchNorm1d", "inputs": "flat",
+                "params": {"num_features": 16}
+            },
+            "head": {
+                "unit": "nn.Linear", "inputs": "flat",
+                "params": {"in_features": 16, "out_features": 2}
+            },
+            "column": {
+                "unit": "nn.Linear", "inputs": "x",
+                "params": {"in_features": 16, "out_features": 2}
+            },
+            "blur": {
+                "unit": "nn.AvgPool2d", "inputs": "image",
+                "params": {"kernel_size": 2}
+            },
+            "conv": {
+                "unit": "nn.Conv2d", "inputs": "blur",
+                "params": {
+                    "in_channels": 3, "out_channels": 4, "kernel_size": 3
+                }
+            }
+        },
+        "outputs": {"a": "norm", "b": "head", "c": "column", "d": "conv"}
+    }
+    nodes = infer(spec)["nodes"]
+    for name, key in (("norm", "num_features"), ("head", "in_features")):
+        error = nodes[name]["error"]
+        assert f"と {key} 16 が一致しません" in error
+        assert "特徴が 1 個だけになっています" in error
+        assert "前のノードを直してください" in error
+        assert f"{key} を 1 に" not in error
+    assert "in_features を 1 にするか" in nodes["column"]["error"]
+    assert "in_channels を 1 にするか" in nodes["conv"]["error"]
+
+
 def test_token_ops() -> None:
     """
     位置の番号, 等しい所の目印, 決めた次元の取り出しの演算を確かめる関数
