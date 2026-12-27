@@ -13,6 +13,7 @@ from ml_modelcontrol import (
     KIND_NAMES, build_model, default_spec, dump_spec, export_python, load_spec,
     validate
 )
+from ml_modelcontrol.validate import EXPORT_NAMES
 from test_screen_text import assert_screen_sentence
 
 # 受け取るものの例. 縦と横が違う形, 割り切れない大きさ, 縮める所の無い小さな
@@ -116,6 +117,97 @@ def test_every_pair(names: tuple[str, ...]) -> None:
             assert tensor.grad is not None, (wanted, name)
             assert tensor.grad.isfinite().all(), (wanted, name)
             assert tensor.grad.abs().sum() > 0, (wanted, name)
+
+
+@pytest.mark.parametrize("inputs, outputs", [
+    # 方程式の座標
+    ({"x": {"shape": [1]}, "t": {"shape": [1]}}, {"u": {"shape": [1]}}),
+    # 状態と行動から次の状態
+    ({"state": {"shape": [4]}, "action": {"shape": [2]}},
+     {"next": {"shape": [4]}}),
+    # 点の集まりから, 1 件の値と点ごとの値
+    ({"points": INPUTS["points"]}, {"value": {"shape": [2]}}),
+    ({"points": INPUTS["points"], "force": {"shape": [2]}},
+     {"moved": OUTPUTS["same_points"], "fresh": OUTPUTS["new_points"]}),
+    # 行列と, 数 1 つを (バッチ,) で渡す形
+    ({"matrix": {"shape": [3, 3], "kind": "vector"}, "gain": {"shape": []}},
+     {"turned": {"shape": [3, 3], "kind": "vector"}, "size": {"shape": []}}),
+    ({"cube": {"shape": [2, 3, 4], "kind": "vector"}},
+     {"cube_out": {"shape": [4, 3, 2], "kind": "vector"}}),
+], ids=["equation", "state", "points", "each_point", "matrix", "cube"])
+@pytest.mark.parametrize("steps", [5, 3, 1])
+def test_leading_axis(inputs: dict, outputs: dict, steps: int) -> None:
+    """
+    バッチの前に回数の軸を足して渡すと, 1 回ずつ渡した値を並べたものと同じ
+    値と形になることを確かめる関数
+
+    Parameters
+    ----------
+    inputs: dict
+        受け取るもの
+    outputs: dict
+        出すもの
+    steps: int
+        回数 (3 は, バッチの大きさと同じで, 軸を取り違えてもエラーに
+        ならない回数)
+
+    Returns
+    ----------
+    None
+    """
+    model = build_model(default_spec(inputs, outputs, width=16), seed=0)
+    batch = {
+        name: torch.randn(steps, 3, *item["shape"])
+        for name, item in inputs.items()
+    }
+    result = model(**batch)
+    each = [
+        model(**{name: value[step] for name, value in batch.items()})
+        for step in range(steps)
+    ]
+    if len(outputs) == 1:
+        result = {next(iter(outputs)): result}
+        each = [{next(iter(outputs)): value} for value in each]
+
+    for name, item in outputs.items():
+        assert list(result[name].shape) == [steps, 3, *item["shape"]]
+        wanted = torch.stack([value[name] for value in each])
+        assert torch.allclose(result[name], wanted, atol=1e-5)
+
+
+@pytest.mark.parametrize("name", [
+    "image", "wave", "series", "plane", "volume", "same_image", "small_image",
+    "long_wave", "same_series", "volume_out"
+])
+def test_leading_axis_of_field(name: str) -> None:
+    """
+    画像, 波形, 時系列, 格子があるときは, バッチの前に軸を足した値を, 違う形で
+    返さずにエラーにすることを確かめる関数
+
+    Parameters
+    ----------
+    name: str
+        受け取るものか出すものの名前
+
+    Returns
+    ----------
+    None
+    """
+    # バッチの大きさが 1 だと, 軸を取り違えた計算が通りやすい
+    inputs = {"numbers": INPUTS["numbers"]}
+    outputs = {"values": OUTPUTS["values"]}
+    if name in INPUTS:
+        inputs[name] = INPUTS[name]
+    else:
+        outputs[name] = OUTPUTS[name]
+    model = build_model(default_spec(inputs, outputs, width=16), seed=0)
+    for count in (1, 3):
+        batch = {
+            key: torch.randn(3, count, *item["shape"])
+            for key, item in inputs.items()
+        }
+        with pytest.raises((RuntimeError, ValueError)):
+            model(**batch)
 
 
 @pytest.mark.parametrize("name", OUTPUTS)
@@ -322,6 +414,30 @@ def test_names_never_clash() -> None:
         {"u": {"shape": [1]}, "mix1": {"shape": [1, 8, 8]}}, width=16
     )
     run_spec(spec)
+
+
+@pytest.mark.parametrize("name", sorted(EXPORT_NAMES))
+def test_names_in_code(name: str) -> None:
+    """
+    モデルのコードで使う名前を, 受け取るものでは断り, 出すものでは使えることを
+    確かめる関数
+
+    Parameters
+    ----------
+    name: str
+        モデルのコードで使う名前
+
+    Returns
+    ----------
+    None
+    """
+    with pytest.raises(ValueError, match=f"{name}_input のような") as error:
+        default_spec({name: {"shape": [1]}}, {"u": {"shape": [1]}})
+    assert_screen_sentence(str(error.value))
+
+    spec = default_spec({"x": {"shape": [1]}}, {name: {"shape": [1]}})
+    run_spec(spec)
+    assert export_python(spec)
 
 
 @pytest.mark.parametrize("inputs, outputs, options, message", [

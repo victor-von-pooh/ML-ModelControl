@@ -46,6 +46,11 @@ FAR = 32
 # 読むので, ここでは読み込まない)
 NAME_PATTERN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
+# 書き出す Python のコードと, モデルを呼ぶときに使う名前. 受け取るものに
+# 付けると, コードを書き出せないか, 名前を付けて渡せない (validate の
+# EXPORT_NAMES と同じ)
+EXPORT_NAMES = ("self", "torch", "nn", "ops", "result", "_pick")
+
 
 @dataclass
 class Part:
@@ -174,8 +179,17 @@ def default_spec(
     広げる. 点の集まりを出すときに点の数が同じ入力があれば, 点ごとに出す
 
     活性化関数は何回でも微分できるものだけを使うので, 出力を座標で 2 回微分
-    する式も学べる. 座標があるときは, 全結合の層に tanh を使う. 座標と
-    数の並びは標準化しないので, -1 から 1 ほどの範囲にそろえて渡す
+    する式も学べる. 座標があるときは, 全結合の層に tanh を使う
+
+    値の標準化はしない. 座標と数の並びは, -1 から 1 ほどの範囲にそろえて
+    渡す. 出すものの正解も, 平均 0, 標準偏差 1 ほどに標準化してから学び,
+    出した値を元の範囲に戻して使う (平均 300, 幅 10 の正解は, そのままでは
+    学べない)
+
+    バッチの軸の前には, (時刻, バッチ, 列) のように軸を足して渡せる. 足せる
+    のは, 受け取るものも出すものも, 数の並び (行列と数 1 つを含む), 座標,
+    点の集まりだけのときで, 受け取るもの全てに同じ軸を足す. 画像, 波形,
+    時系列, 格子があるときは足せない
 
     Parameters
     ----------
@@ -354,13 +368,21 @@ def read_inputs(inputs: Any) -> list[Part]:
     Raises
     ----------
     ValueError
-        1 つも無い場合と, 読めないものがある場合
+        1 つも無い場合, 読めないものがある場合と, モデルのコードで使う名前を
+        付けた場合
     """
     if not isinstance(inputs, Mapping) or not inputs:
         raise ValueError("受け取るものを 1 つ以上書いてください。")
     received = [
         read_part(name, item, "受け取るもの") for name, item in inputs.items()
     ]
+    for part in received:
+        if part.name in EXPORT_NAMES:
+            raise ValueError(
+                f"受け取るものの名前 {part.name} は、モデルのコードで使う名前"
+                f"と重なります。{part.name}_input のような別の名前に変えて"
+                "ください。"
+            )
 
     # 数 1 つの入力だけなら, 方程式の x や t とみなす
     single = all(math.prod(part.shape) == 1 and len(part.shape) < 2
@@ -548,6 +570,9 @@ def join_features(
     """
     空間の大きさが同じ特徴を, チャンネルの軸でつなぐ関数
 
+    空間の軸が無い特徴は, バッチの前に軸を足して渡せるように, 後ろから数えた
+    軸でつなぐ
+
     Parameters
     ----------
     draft: Draft
@@ -565,7 +590,7 @@ def join_features(
     if len(features) == 1:
         return features[0]
     node = draft.add(name, "op.Concat", [item.node for item in features],
-                     dim=1)
+                     dim=1 if features[0].sizes else -1)
     channels = sum(item.channels for item in features)
 
     joined = Feature(node, channels, features[0].sizes)
@@ -754,16 +779,19 @@ def mix_features(
     node: str
         混ぜた特徴 (バッチ, width) のノードの名前
     """
-    # 数の並びと座標は, 1 本の並びにそろえてからそのままつなぐ
+    # 数の並びと座標は, 1 本の並びにそろえてからそのままつなぐ. バッチの前に
+    # 足した軸を残すため, 軸は後ろから数える
     flats = []
     for part in received:
         if part.kind not in ("vector", "coordinate"):
             continue
         node = part.name
         if not part.shape:
-            node = draft.add(f"{node}_column", "op.Reshape", node, shape=[1])
+            node = draft.add(f"{node}_column", "nn.Unflatten", node, dim=-1,
+                             unflattened_size=[-1, 1])
         elif len(part.shape) > 1:
-            node = draft.add(f"{node}_flat", "nn.Flatten", node)
+            node = draft.add(f"{node}_flat", "nn.Flatten", node,
+                             start_dim=-len(part.shape))
         flats.append(Feature(node, math.prod(part.shape), ()))
     ends = [join_features(draft, "numbers", flats)] if flats else []
 
@@ -779,7 +807,7 @@ def mix_features(
         ), draft.width, ()))
     for name, node in clouds.items():
         ends.append(Feature(
-            draft.add(f"{name}_max", "op.Max", node, dim=1), draft.width, ()
+            draft.add(f"{name}_max", "op.Max", node, dim=-2), draft.width, ()
         ))
 
     # ほかの特徴とつなぐ数の並びは, 特徴の数の差で埋もれないよう幅をそろえる
@@ -822,9 +850,12 @@ def write_vector(draft: Draft, part: Part, shared: str) -> str:
         f"{part.name}_head", "nn.Linear", shared, in_features=draft.width,
         out_features=math.prod(part.shape)
     )
-    if len(part.shape) != 1:
-        node = draft.add(f"{part.name}_shape", "op.Reshape", node,
-                         shape=list(part.shape))
+    if not part.shape:
+        node = draft.add(f"{part.name}_shape", "nn.Flatten", node,
+                         start_dim=-2)
+    elif len(part.shape) > 1:
+        node = draft.add(f"{part.name}_shape", "nn.Unflatten", node, dim=-1,
+                         unflattened_size=list(part.shape))
 
     return node
 
@@ -876,8 +907,8 @@ def write_points(draft: Draft, part: Part, shared: str, cloud: str) -> str:
         出力のノードの名前
     """
     # 全体の特徴を, 点の軸を 1 にして全ての点に足す
-    whole = draft.add(f"{part.name}_whole", "op.Reshape", shared,
-                      shape=[1, draft.width])
+    whole = draft.add(f"{part.name}_whole", "nn.Unflatten", shared, dim=-1,
+                      unflattened_size=[1, draft.width])
     both = draft.add(f"{part.name}_add", "op.Add", [cloud, whole])
     hidden = draft.layer(
         f"{part.name}_fc", "nn.Linear", both, in_features=draft.width,
@@ -970,13 +1001,15 @@ def start_grid(
     feature: Feature
         軸ごとの大きさが NEAR 以下の格子
     """
+    # 後ろの軸だけを分けるのは, バッチの前に軸を足した値を, 違う形で返さずに
+    # 次の畳み込みで止めるため
     sizes = tuple(min(NEAR, size) for size in wanted)
     filled = draft.layer(
         f"{name}_fc", "nn.Linear", shared, in_features=draft.width,
         out_features=draft.width * math.prod(sizes)
     )
-    node = draft.add(f"{name}_grid", "op.Reshape", filled,
-                     shape=[draft.width, *sizes])
+    node = draft.add(f"{name}_grid", "nn.Unflatten", filled, dim=-1,
+                     unflattened_size=[draft.width, *sizes])
     feature = Feature(node, draft.width, sizes)
 
     return feature
