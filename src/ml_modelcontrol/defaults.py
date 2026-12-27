@@ -6,7 +6,7 @@ import math
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
-from numbers import Integral
+from numbers import Integral, Real
 from typing import Any, Optional, Union
 
 # 種類の名前と, 画面に出す呼び名. 形はどれも, バッチの軸を除いた 1 件の形
@@ -51,13 +51,18 @@ NAME_PATTERN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 # EXPORT_NAMES と同じ)
 EXPORT_NAMES = ("self", "torch", "nn", "ops", "result", "_pick")
 
+# 座標の範囲の, 下の端と上の端を書く項目
+LIMIT_KEYS = ("low", "high")
+
 
 @dataclass
 class Part:
-    # 受け取るものか出すもの 1 つの, 名前, 種類, 1 件の形
+    # 受け取るものか出すもの 1 つの, 名前, 種類, 1 件の形と, 座標の範囲
+    # (下の端, 上の端. 書いていなければ None)
     name: str
     kind: str
     shape: tuple[int, ...]
+    limits: Optional[tuple[Union[int, float], Union[int, float]]] = None
 
 
 @dataclass
@@ -181,7 +186,9 @@ def default_spec(
     活性化関数は何回でも微分できるものだけを使うので, 出力を座標で 2 回微分
     する式も学べる. 座標があるときは, 全結合の層に tanh を使う
 
-    値の標準化はしない. 座標と数の並びは, -1 から 1 ほどの範囲にそろえて
+    座標は, low と high に範囲を書くと, モデルの先頭で -1 から 1 に直す
+    (範囲は定義に残り, 出力は元の座標で微分できる). ほかの値の標準化は
+    しない. 範囲を書かない座標と数の並びは, -1 から 1 ほどの範囲にそろえて
     渡す. 出すものの正解も, 平均 0, 標準偏差 1 ほどに標準化してから学び,
     出した値を元の範囲に戻して使う (平均 300, 幅 10 の正解は, そのままでは
     学べない)
@@ -196,7 +203,9 @@ def default_spec(
     inputs: Mapping[str, Mapping]
         受け取るものの名前ごとの, shape (バッチの軸を除いた 1 件の形. 数 1 つを
         (バッチ,) で渡すなら []) と kind (KIND_NAMES の種類. 省くと
-        guess_input の決まりで決める)
+        guess_input の決まりで決める). 座標には, 範囲の low と high も
+        書ける (例: {"shape": [1], "kind": "coordinate", "low": 0,
+        "high": 100})
     outputs: Mapping[str, Mapping]
         出すものの名前ごとの shape と kind (省くと guess_output の決まりで
         決める. 座標は選べない)
@@ -213,8 +222,8 @@ def default_spec(
     Raises
     ----------
     ValueError
-        名前, 形, 種類, width, depth を読めない場合と, 受け取るものか出すものが
-        無い場合
+        名前, 形, 種類, 範囲, width, depth を読めない場合と, 受け取るものか
+        出すものが無い場合
     """
     # 名前と形と種類の読み取り
     for label, value in (("width", width), ("depth", depth)):
@@ -282,7 +291,9 @@ def is_size(value: Any) -> bool:
     return valid
 
 
-def read_part(name: Any, item: Any, label: str) -> Part:
+def read_part(
+    name: Any, item: Any, label: str, extra: tuple[str, ...] = ()
+) -> Part:
     """
     受け取るものか出すもの 1 つの, 名前と形と種類を読む関数
 
@@ -294,6 +305,8 @@ def read_part(name: Any, item: Any, label: str) -> Part:
         shape と kind の辞書
     label: str
         エラーの文での呼び方 (受け取るもの か 出すもの)
+    extra: tuple[str, ...] = ()
+        shape と kind のほかに書ける項目の名前
 
     Returns
     ----------
@@ -316,10 +329,12 @@ def read_part(name: Any, item: Any, label: str) -> Part:
 
     # 項目と形
     if not isinstance(item, Mapping) or not {"shape"} <= set(item) <= {
-        "shape", "kind"
+        "shape", "kind", *extra
     }:
+        more = f"。座標なら {' と '.join(extra)} も書けます" if extra else ""
         raise ValueError(
-            f"{label} {name} は、shape と kind (省略可) の辞書にしてください。"
+            f"{label} {name} は、shape と kind (省略可) の辞書にしてください"
+            f"{more}。"
         )
     shape = item["shape"]
     listed = isinstance(shape, Iterable) and not isinstance(shape, str)
@@ -351,6 +366,61 @@ def read_part(name: Any, item: Any, label: str) -> Part:
     return part
 
 
+def read_limits(part: Part, item: Mapping) -> Optional[tuple]:
+    """
+    座標の範囲を読む関数
+
+    Parameters
+    ----------
+    part: Part
+        受け取るもの (種類は決めた後)
+    item: Mapping
+        受け取るものの辞書
+
+    Returns
+    ----------
+    limits: Optional[tuple]
+        範囲の下の端と上の端 (Python の数. low と high の両方が無いか None
+        なら None)
+
+    Raises
+    ----------
+    ValueError
+        座標でないものに書いた場合, 片方だけの場合, 有限の数でない場合と,
+        low が high 以上の場合
+    """
+    given = [item.get(key) for key in LIMIT_KEYS]
+    if all(value is None for value in given):
+        return None
+    if part.kind != "coordinate":
+        raise ValueError(
+            f"受け取るもの {part.name} は{KIND_NAMES[part.kind]}なので、low と "
+            "high を書けません。座標なら kind を coordinate にしてください。"
+        )
+
+    # 定義に書けるように, NumPy の数は Python の数にする
+    if not all(
+        isinstance(value, Real) and not isinstance(value, bool)
+        and math.isfinite(value) for value in given
+    ):
+        raise ValueError(
+            f"受け取るもの {part.name} の範囲を読めません。low と high の両方"
+            "に、範囲の下の端と上の端の数を 1 つずつ書いてください。"
+        )
+    low, high = (
+        int(value) if isinstance(value, Integral) else float(value)
+        for value in given
+    )
+    if not low < high:
+        raise ValueError(
+            f"受け取るもの {part.name} の low {low} は、high {high} より小さく"
+            "してください。"
+        )
+    limits = (low, high)
+
+    return limits
+
+
 def read_inputs(inputs: Any) -> list[Part]:
     """
     受け取るものを全て読み, 省いた種類を決める関数
@@ -374,7 +444,8 @@ def read_inputs(inputs: Any) -> list[Part]:
     if not isinstance(inputs, Mapping) or not inputs:
         raise ValueError("受け取るものを 1 つ以上書いてください。")
     received = [
-        read_part(name, item, "受け取るもの") for name, item in inputs.items()
+        read_part(name, item, "受け取るもの", LIMIT_KEYS)
+        for name, item in inputs.items()
     ]
     for part in received:
         if part.name in EXPORT_NAMES:
@@ -389,6 +460,7 @@ def read_inputs(inputs: Any) -> list[Part]:
                  for part in received)
     for part in received:
         part.kind = part.kind or guess_input(part.shape, single)
+        part.limits = read_limits(part, inputs[part.name])
 
     return received
 
@@ -786,6 +858,10 @@ def mix_features(
         if part.kind not in ("vector", "coordinate"):
             continue
         node = part.name
+        if part.limits:
+            low, high = part.limits
+            node = draft.add(f"{node}_range", "op.Rescale", node, low=low,
+                             high=high)
         if not part.shape:
             node = draft.add(f"{node}_column", "nn.Unflatten", node, dim=-1,
                              unflattened_size=[-1, 1])
@@ -1159,13 +1235,15 @@ def describe_parts(received: list[Part], produced: list[Part]) -> str:
     text: str
         画面に出す説明
     """
-    # 名前, 種類, 形の並び (数 1 つなら形は書かない)
+    # 名前, 種類, 形, 座標の範囲の並び (数 1 つなら形は書かない)
     lists = []
     for parts in (received, produced):
         items = []
         for part in parts:
             sizes = " × ".join(str(size) for size in part.shape)
             shown = f" {sizes}" if math.prod(part.shape) > 1 else ""
+            if part.limits:
+                shown += f"、範囲 {part.limits[0]}〜{part.limits[1]}"
             items.append(f"{part.name} ({KIND_NAMES[part.kind]}{shown})")
         lists.append("、".join(items))
     text = (

@@ -4,6 +4,7 @@ import math
 import subprocess
 import sys
 
+import numpy as np
 import pytest
 import torch
 import yaml
@@ -238,6 +239,166 @@ def test_second_derivative(name: str) -> None:
         assert (curve != 0).all()
 
 
+def slope_and_curve(
+    model: nn.Module, batch: dict[str, torch.Tensor], name: str
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """
+    モデルの出力の和を, 1 つの入力で 1 回と 2 回微分した値を返す関数
+
+    Parameters
+    ----------
+    model: nn.Module
+        出すものが 1 つのモデル
+    batch: dict[str, torch.Tensor]
+        入力の名前ごとの値
+    name: str
+        微分する入力の名前
+
+    Returns
+    ----------
+    slope: torch.Tensor
+        1 回微分した値
+    curve: torch.Tensor
+        2 回微分した値
+    """
+    value = batch[name].clone().requires_grad_()
+    slope = torch.autograd.grad(
+        model(**{**batch, name: value}).sum(), value, create_graph=True
+    )[0]
+    curve = torch.autograd.grad(slope.sum(), value)[0]
+
+    return slope.detach(), curve
+
+
+@pytest.mark.parametrize("shape", [[1], [], [2]])
+def test_coordinate_range(shape: list) -> None:
+    """
+    範囲を書いた座標を元の値のまま渡すと, -1 から 1 に直した値を範囲の無い
+    モデルに渡すのと同じ計算になり, 元の座標で 2 回微分でき, 保存した定義と
+    書き出したコードでも同じ値になることを確かめる関数
+
+    Parameters
+    ----------
+    shape: list
+        座標の 1 件の形
+
+    Returns
+    ----------
+    None
+    """
+    # 範囲のある x と, 範囲の無い座標と数の並びを一緒に受け取る定義
+    plain = {
+        "x": {"shape": shape, "kind": "coordinate"},
+        "t": {"shape": [1], "kind": "coordinate"}, "a": {"shape": [3]}
+    }
+    ranged = {**plain, "x": {**plain["x"], "low": 20, "high": 100}}
+    outputs = {"u": {"shape": [1]}}
+    spec = default_spec(ranged, outputs, width=16)
+    run_spec(spec)
+    assert_screen_sentence(spec["description"])
+    assert "範囲 20〜100" in spec["description"]
+
+    # 重みの名前と並びは, 範囲が無いときと同じ
+    model = build_model(spec, seed=0).double()
+    base = build_model(default_spec(plain, outputs, width=16), seed=0).double()
+    base.load_state_dict(model.state_dict())
+    raw = {
+        "x": torch.rand(6, *shape, dtype=torch.float64) * 80 + 20,
+        "t": torch.randn(6, 1, dtype=torch.float64),
+        "a": torch.randn(6, 3, dtype=torch.float64)
+    }
+    fitted = {**raw, "x": (raw["x"] - 20) / 40 - 1}
+    assert torch.allclose(model(**raw), base(**fitted))
+
+    # 元の座標での微分は, 直した座標での微分に 1/40 を 1 回ごとに掛けた値
+    slope, curve = slope_and_curve(model, raw, "x")
+    base_slope, base_curve = slope_and_curve(base, fitted, "x")
+    assert (curve != 0).all()
+    assert torch.allclose(slope, base_slope / 40)
+    assert torch.allclose(curve, base_curve / 40 ** 2)
+
+    # 範囲は YAML に残り, 読み直した定義も同じ値
+    saved = yaml.safe_load(dump_spec(spec))
+    assert saved["nodes"]["x_range"]["params"] == {"low": 20, "high": 100}
+    again = build_model(saved, seed=1).double()
+    again.load_state_dict(model.state_dict())
+    assert torch.equal(again(**raw), model(**raw))
+
+    # 書き出したコードは, このライブラリが無くても同じ値と微分
+    space: dict = {}
+    code = export_python(spec)
+    assert "from ml_modelcontrol" not in code
+    exec(code, space)
+    copied = space["Model"]().double()
+    copied.load_state_dict(model.state_dict())
+    assert torch.allclose(copied(**raw), model(**raw))
+    assert torch.allclose(slope_and_curve(copied, raw, "x")[1], curve)
+
+    # 回数の軸を足して渡しても同じ値
+    steps = {name: value.unflatten(0, (2, 3)) for name, value in raw.items()}
+    assert torch.allclose(model(**steps).flatten(0, 1), model(**raw))
+
+
+def test_no_coordinate_range() -> None:
+    """
+    low と high を省くか None にすると, 今までと同じ定義になり, NumPy の数の
+    範囲も YAML に書けることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    outputs = {"u": {"shape": [1]}}
+    plain = default_spec({"x": {"shape": [1]}}, outputs)
+    empty = {"shape": [1], "low": None, "high": None}
+    assert default_spec({"x": empty}, outputs) == plain
+    assert not any(
+        node["unit"] == "op.Rescale" for node in plain["nodes"].values()
+    )
+
+    given = {"shape": [1], "low": np.float32(0.5), "high": np.int64(3)}
+    text = dump_spec(default_spec({"x": given}, outputs))
+    params = yaml.safe_load(text)["nodes"]["x_range"]["params"]
+    assert params == {"low": 0.5, "high": 3}
+
+
+def test_learn_wide_coordinate() -> None:
+    """
+    0 から 100 の座標の波を, 範囲を書くと学べ, 書かないと同じ回数では
+    学べないことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 0 から 100 に 2 周期の sin. 誤差は正解の大きさに対する割合
+    grid = torch.linspace(0, 100, 257).unsqueeze(1)
+    wave = torch.sin(grid * 4 * math.pi / 100)
+    errors = []
+    for limits in ({}, {"low": 0, "high": 100}):
+        spec = default_spec({"x": {"shape": [1], **limits}},
+                            {"u": {"shape": [1]}})
+        model = build_model(spec, seed=0)
+        optimizer = optim.Adam(model.parameters(), lr=1e-3)
+        for _ in range(600):
+            loss = nn.MSELoss()(model(x=grid), wave)
+            optimizer.zero_grad()
+            loss.backward()
+            optimizer.step()
+        with torch.no_grad():
+            errors.append((model(x=grid) - wave).norm() / wave.norm())
+
+    assert errors[0] > 0.4 and errors[1] < 0.1
+
+
 def test_learn_equation() -> None:
     """
     座標だけを受け取る定義が, 正解のデータ無しで方程式を解けることを
@@ -449,6 +610,23 @@ def test_names_in_code(name: str) -> None:
     ({"x": {"kind": "image"}}, {"u": {"shape": [1]}}, {}, "shape と kind"),
     ({"x": {"shape": [1], "size": 2}}, {"u": {"shape": [1]}}, {},
      "shape と kind"),
+    ({"x": {"shape": [1]}}, {"u": {"shape": [1], "low": 0, "high": 1}}, {},
+     "shape と kind"),
+    ({"x": {"shape": [1], "low": 0}}, {"u": {"shape": [1]}}, {},
+     "low と high の両方"),
+    ({"x": {"shape": [1], "low": 0, "high": "1"}}, {"u": {"shape": [1]}}, {},
+     "low と high の両方"),
+    ({"x": {"shape": [2], "kind": "coordinate", "low": [0, 0],
+            "high": [1, 1]}}, {"u": {"shape": [1]}}, {},
+     "low と high の両方"),
+    ({"x": {"shape": [1], "low": np.zeros(2), "high": np.ones(2)}},
+     {"u": {"shape": [1]}}, {}, "low と high の両方"),
+    ({"x": {"shape": [1], "low": 0, "high": math.inf}},
+     {"u": {"shape": [1]}}, {}, "low と high の両方"),
+    ({"x": {"shape": [1], "low": 1, "high": 1}}, {"u": {"shape": [1]}}, {},
+     "より小さく"),
+    ({"x": {"shape": [4], "low": 0, "high": 1}}, {"u": {"shape": [1]}}, {},
+     "kind を coordinate に"),
     ({"x": {"shape": [None, 3]}}, {"u": {"shape": [1]}}, {}, "読めません"),
     ({"x": {"shape": [0]}}, {"u": {"shape": [1]}}, {}, "読めません"),
     ({"x": {"shape": [True]}}, {"u": {"shape": [1]}}, {}, "読めません"),
