@@ -89,6 +89,10 @@ OWN_IMPORTS = {
     "from ml_modelcontrol import ops": "ml_modelcontrol.ops",
     "from ml_modelcontrol.external import HuggingFaceModel": (
         "ml_modelcontrol.external"
+    ),
+    "from ml_modelcontrol.quantize import FSQ": "ml_modelcontrol.quantize",
+    "from ml_modelcontrol.quantize import FSQCodes": (
+        "ml_modelcontrol.quantize"
     )
 }
 

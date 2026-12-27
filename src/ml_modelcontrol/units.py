@@ -9,6 +9,7 @@ from ml_modelcontrol.external import (
     load_geometric_units, load_huggingface_units
 )
 from ml_modelcontrol.libraries import load_library_units
+from ml_modelcontrol.quantize import load_quantize_units
 from ml_modelcontrol.registry import (
     REGISTRY, ParamSpec, PortSpec, UnitSpec, apply_notes, describe_params,
     needs_module, params_from_init, ports_from_forward, register
@@ -466,6 +467,7 @@ def load_builtin_units() -> None:
         register_torch_unit(cls)
     for name, cls, description, variadic in OPS:
         register_op(name, cls, description, variadic)
+    load_quantize_units()
     load_geometric_units()
     load_huggingface_units()
     load_library_units()

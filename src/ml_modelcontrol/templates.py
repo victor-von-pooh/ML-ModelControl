@@ -126,6 +126,22 @@ TEMPLATE_ARGS: dict[str, dict[str, list[tuple[str, str, Any, int]]]] = {
                         ("param", "conv1", "in_channels", 1)],
         "outputs": [("param", "head", "out_features", 1)],
     },
+    "image_vae": {
+        "channels": [("input", "x", 1, 1),
+                     ("param", "enc_in", "in_channels", 1),
+                     ("param", "dec_out", "out_channels", 1)],
+        "latent_channels": [("param", "enc_out", "out_channels", 2),
+                            ("param", "dec_in", "in_channels", 1)],
+        "last_stride": [("param", "enc_down3", "stride", 1),
+                        ("param", "dec_up1", "scale_factor", 1)],
+    },
+    "image_tokenizer": {
+        "channels": [("input", "x", 1, 1),
+                     ("param", "enc_in", "in_channels", 1),
+                     ("param", "dec_out", "out_channels", 1)],
+        "last_stride": [("param", "enc_down3", "stride", 1),
+                        ("param", "dec_up1", "scale_factor", 1)],
+    },
 }
 
 
@@ -153,6 +169,8 @@ ARG_NAMES: dict[str, str] = {
     "width": "出す配列の幅",
     "length": "出す配列の長さ",
     "outputs": "出力の数",
+    "latent_channels": "潜在のチャンネル数",
+    "last_stride": "3 回目に縮める倍率",
 }
 
 
