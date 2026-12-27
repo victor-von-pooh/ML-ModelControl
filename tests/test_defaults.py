@@ -1,0 +1,522 @@
+import copy
+import itertools
+import math
+import subprocess
+import sys
+
+import pytest
+import torch
+import yaml
+from torch import nn, optim
+
+from ml_modelcontrol import (
+    KIND_NAMES, build_model, default_spec, dump_spec, export_python, load_spec,
+    validate
+)
+from ml_modelcontrol.validate import EXPORT_NAMES
+from test_screen_text import assert_screen_sentence
+
+# 受け取るものの例. 縦と横が違う形, 割り切れない大きさ, 縮める所の無い小さな
+# 形, 数 1 つを (バッチ,) で渡す形を含む
+INPUTS = {
+    "numbers": {"shape": [5]},
+    "single": {"shape": []},
+    "x": {"shape": [1], "kind": "coordinate"},
+    "image": {"shape": [3, 17, 40]},
+    "wave": {"shape": [2, 100]},
+    "series": {"shape": [30, 4]},
+    "plane": {"shape": [2, 3, 3], "kind": "grid"},
+    "volume": {"shape": [1, 5, 6, 9]},
+    "points": {"shape": [20, 3], "kind": "points"},
+}
+
+# 出すものの例. 入力と同じ大きさ, 入力より小さい大きさと大きい大きさを含む
+OUTPUTS = {
+    "values": {"shape": [4]},
+    "value": {"shape": []},
+    "same_image": {"shape": [1, 17, 40]},
+    "small_image": {"shape": [2, 5, 3]},
+    "large_image": {"shape": [1, 45, 20]},
+    "long_wave": {"shape": [1, 300]},
+    "same_series": {"shape": [30, 2]},
+    "volume_out": {"shape": [2, 7, 8, 5]},
+    "same_points": {"shape": [20, 2], "kind": "points"},
+    "new_points": {"shape": [11, 3], "kind": "points"},
+}
+
+# 受け取るものの組 (1 つと 2 つの全てと, 全てを一緒に)
+MIXES = [
+    *itertools.combinations(INPUTS, 1), *itertools.combinations(INPUTS, 2),
+    tuple(INPUTS)
+]
+
+
+def run_spec(spec: dict, count: int = 3) -> tuple[nn.Module, dict, dict]:
+    """
+    定義を確かめて組み立て, 名前を付けて 1 回計算する関数
+
+    Parameters
+    ----------
+    spec: dict
+        モデルの定義
+    count: int = 3
+        バッチの大きさ (定義の例の 2 と違う大きさ)
+
+    Returns
+    ----------
+    model: nn.Module
+        組み立てたモデル
+    batch: dict
+        入力の名前ごとの乱数の値 (勾配を持つ)
+    result: dict
+        出力の名前ごとの値
+    """
+    # 注意も出ない定義
+    assert validate(spec) == []
+    model = build_model(spec, seed=0)
+    batch = {
+        name: torch.randn(count, *item["shape"][1:], requires_grad=True)
+        for name, item in spec["inputs"].items()
+    }
+    result = model(**batch)
+    if not isinstance(result, dict):
+        result = {next(iter(spec["outputs"])): result}
+
+    return model, batch, result
+
+
+@pytest.mark.parametrize("names", MIXES, ids="-".join)
+def test_every_pair(names: tuple[str, ...]) -> None:
+    """
+    受け取るものと出すもののどの組でも, 定義の検査を通り, 出力が求めた形に
+    なり, 全ての重みと入力に勾配が届くことを確かめる関数
+
+    Parameters
+    ----------
+    names: tuple[str, ...]
+        受け取るものの名前
+
+    Returns
+    ----------
+    None
+    """
+    # 出すものを 1 つずつと, 全てを一緒に
+    inputs = {name: INPUTS[name] for name in names}
+    for wanted in [*([name] for name in OUTPUTS), list(OUTPUTS)]:
+        outputs = {name: OUTPUTS[name] for name in wanted}
+        spec = default_spec(inputs, outputs, width=16, depth=2)
+        model, batch, result = run_spec(spec)
+        assert {name: list(value.shape) for name, value in result.items()} == {
+            name: [3, *item["shape"]] for name, item in outputs.items()
+        }
+
+        # 使わない枝と, 途中で勾配が切れる所が無い
+        sum(value.square().mean() for value in result.values()).backward()
+        tensors = {**dict(model.named_parameters()), **batch}
+        for name, tensor in tensors.items():
+            assert tensor.grad is not None, (wanted, name)
+            assert tensor.grad.isfinite().all(), (wanted, name)
+            assert tensor.grad.abs().sum() > 0, (wanted, name)
+
+
+@pytest.mark.parametrize("inputs, outputs", [
+    # 方程式の座標
+    ({"x": {"shape": [1]}, "t": {"shape": [1]}}, {"u": {"shape": [1]}}),
+    # 状態と行動から次の状態
+    ({"state": {"shape": [4]}, "action": {"shape": [2]}},
+     {"next": {"shape": [4]}}),
+    # 点の集まりから, 1 件の値と点ごとの値
+    ({"points": INPUTS["points"]}, {"value": {"shape": [2]}}),
+    ({"points": INPUTS["points"], "force": {"shape": [2]}},
+     {"moved": OUTPUTS["same_points"], "fresh": OUTPUTS["new_points"]}),
+    # 行列と, 数 1 つを (バッチ,) で渡す形
+    ({"matrix": {"shape": [3, 3], "kind": "vector"}, "gain": {"shape": []}},
+     {"turned": {"shape": [3, 3], "kind": "vector"}, "size": {"shape": []}}),
+    ({"cube": {"shape": [2, 3, 4], "kind": "vector"}},
+     {"cube_out": {"shape": [4, 3, 2], "kind": "vector"}}),
+], ids=["equation", "state", "points", "each_point", "matrix", "cube"])
+@pytest.mark.parametrize("steps", [5, 3, 1])
+def test_leading_axis(inputs: dict, outputs: dict, steps: int) -> None:
+    """
+    バッチの前に回数の軸を足して渡すと, 1 回ずつ渡した値を並べたものと同じ
+    値と形になることを確かめる関数
+
+    Parameters
+    ----------
+    inputs: dict
+        受け取るもの
+    outputs: dict
+        出すもの
+    steps: int
+        回数 (3 は, バッチの大きさと同じで, 軸を取り違えてもエラーに
+        ならない回数)
+
+    Returns
+    ----------
+    None
+    """
+    model = build_model(default_spec(inputs, outputs, width=16), seed=0)
+    batch = {
+        name: torch.randn(steps, 3, *item["shape"])
+        for name, item in inputs.items()
+    }
+    result = model(**batch)
+    each = [
+        model(**{name: value[step] for name, value in batch.items()})
+        for step in range(steps)
+    ]
+    if len(outputs) == 1:
+        result = {next(iter(outputs)): result}
+        each = [{next(iter(outputs)): value} for value in each]
+
+    for name, item in outputs.items():
+        assert list(result[name].shape) == [steps, 3, *item["shape"]]
+        wanted = torch.stack([value[name] for value in each])
+        assert torch.allclose(result[name], wanted, atol=1e-5)
+
+
+@pytest.mark.parametrize("name", [
+    "image", "wave", "series", "plane", "volume", "same_image", "small_image",
+    "long_wave", "same_series", "volume_out"
+])
+def test_leading_axis_of_field(name: str) -> None:
+    """
+    画像, 波形, 時系列, 格子があるときは, バッチの前に軸を足した値を, 違う形で
+    返さずにエラーにすることを確かめる関数
+
+    Parameters
+    ----------
+    name: str
+        受け取るものか出すものの名前
+
+    Returns
+    ----------
+    None
+    """
+    # バッチの大きさが 1 だと, 軸を取り違えた計算が通りやすい
+    inputs = {"numbers": INPUTS["numbers"]}
+    outputs = {"values": OUTPUTS["values"]}
+    if name in INPUTS:
+        inputs[name] = INPUTS[name]
+    else:
+        outputs[name] = OUTPUTS[name]
+    model = build_model(default_spec(inputs, outputs, width=16), seed=0)
+    for count in (1, 3):
+        batch = {
+            key: torch.randn(3, count, *item["shape"])
+            for key, item in inputs.items()
+        }
+        with pytest.raises((RuntimeError, ValueError)):
+            model(**batch)
+
+
+@pytest.mark.parametrize("name", OUTPUTS)
+def test_second_derivative(name: str) -> None:
+    """
+    どの出力も, 座標で 2 回微分した値が 0 につぶれないことを確かめる関数
+
+    Parameters
+    ----------
+    name: str
+        出すものの名前
+
+    Returns
+    ----------
+    None
+    """
+    # 座標だけのときと, 画像と数の並びも一緒に受け取るとき
+    for others in ([], ["image", "numbers"]):
+        inputs = {key: INPUTS[key] for key in ["x", *others]}
+        inputs["t"] = {"shape": [1], "kind": "coordinate"}
+        spec = default_spec(inputs, {name: OUTPUTS[name]}, width=16)
+        _, batch, result = run_spec(spec)
+        slope = torch.autograd.grad(
+            result[name].sum(), batch["x"], create_graph=True
+        )[0]
+        curve = torch.autograd.grad(slope.sum(), batch["x"])[0]
+        assert curve.isfinite().all()
+        assert (curve != 0).all()
+
+
+def test_learn_equation() -> None:
+    """
+    座標だけを受け取る定義が, 正解のデータ無しで方程式を解けることを
+    確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # u'' = -pi^2 sin(pi x), 両端は 0. 解は sin(pi x)
+    spec = default_spec({"x": {"shape": [1]}}, {"u": {"shape": [1]}}, width=32)
+    model = build_model(spec, seed=0)
+    optimizer = optim.Adam(model.parameters(), lr=5e-3)
+    grid = torch.linspace(0, 1, 32).unsqueeze(1).requires_grad_()
+    answer = torch.sin(math.pi * grid.detach())
+    ends = torch.tensor([[0.0], [1.0]])
+    for _ in range(400):
+        u = model(x=grid)
+        slope = torch.autograd.grad(u.sum(), grid, create_graph=True)[0]
+        curve = torch.autograd.grad(slope.sum(), grid, create_graph=True)[0]
+        loss = (
+            (curve + math.pi ** 2 * answer).square().mean()
+            + 10 * model(x=ends).square().mean()
+        )
+        optimizer.zero_grad()
+        loss.backward()
+        optimizer.step()
+
+    assert (model(x=grid) - answer).abs().max() < 0.1
+
+
+def test_learn_field_from_image_and_numbers() -> None:
+    """
+    画像と数の並びの両方を使わないと出せない画像を学べることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 明るさの倍率を数で渡し, 倍率を掛けた画像を出す
+    torch.manual_seed(0)
+    image = torch.randn(64, 1, 12, 12)
+    gain = torch.rand(64, 1) * 2 - 1
+    target = image * gain[:, :, None, None]
+    spec = default_spec(
+        {"image": {"shape": [1, 12, 12]},
+         "gain": {"shape": [1], "kind": "vector"}},
+        {"scaled": {"shape": [1, 12, 12]}}, width=32
+    )
+    model = build_model(spec, seed=0)
+    optimizer = optim.Adam(model.parameters(), lr=3e-3)
+    for _ in range(150):
+        loss = nn.MSELoss()(model(image=image, gain=gain), target)
+        optimizer.zero_grad()
+        loss.backward()
+        optimizer.step()
+
+    # いつも 0 を出す場合の誤差は, 正解の 2 乗の平均
+    assert loss < target.square().mean() * 0.3
+
+
+def test_point_order() -> None:
+    """
+    点の集まりの並び順を変えても 1 件の値は変わらず, 点ごとの値は点と一緒に
+    並び替わることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    spec = default_spec(
+        {"points": INPUTS["points"]},
+        {"value": {"shape": [2]}, "each": {"shape": [20, 3]}}, width=16
+    )
+    model, batch, result = run_spec(spec)
+    order = torch.randperm(20)
+    moved = model(points=batch["points"][:, order])
+
+    assert torch.allclose(moved["value"], result["value"], atol=1e-5)
+    assert torch.allclose(moved["each"], result["each"][:, order], atol=1e-5)
+
+
+def test_guess_kinds() -> None:
+    """
+    省いた種類を, 形と受け取るものから決めることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 説明に出る種類の呼び名で比べる
+    cases = [
+        ({"x": [1], "t": []}, {"u": [1]}, "座標", "数の並び"),
+        ({"x": [1], "a": [8]}, {"u": [1]}, "数の並び", "数の並び"),
+        ({"x": [2, 90]}, {"u": [1, 90]}, "波形", "波形"),
+        ({"x": [90, 2]}, {"u": [24, 90]}, "時系列", "波形"),
+        ({"x": [24, 90]}, {"u": [1, 45]}, "波形", "波形"),
+        ({"x": [90, 24]}, {"u": [90, 200]}, "時系列", "時系列"),
+        ({"x": [3, 8, 8]}, {"u": [1, 4, 8, 8]}, "画像", "格子"),
+    ]
+    for inputs, outputs, received, produced in cases:
+        spec = default_spec(
+            {name: {"shape": shape} for name, shape in inputs.items()},
+            {name: {"shape": shape} for name, shape in outputs.items()}
+        )
+        text = spec["description"]
+        assert_screen_sentence(text)
+        assert f"x ({received}" in text
+        assert f"u ({produced}" in text
+
+
+def test_spec_is_plain() -> None:
+    """
+    定義を YAML で保存して読み直しても同じで, 渡した形を書き換えず, 書き出した
+    Python のコードも同じ計算をすることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # タプルや NumPy の数が残ると, YAML に書けない
+    inputs, outputs = copy.deepcopy(INPUTS), copy.deepcopy(OUTPUTS)
+    spec = default_spec(inputs, outputs, width=16)
+    assert (inputs, outputs) == (INPUTS, OUTPUTS)
+    assert load_spec(yaml.safe_load(dump_spec(spec))) == load_spec(spec)
+
+    # 書き出したコードに同じ重みを入れて計算
+    model, batch, result = run_spec(spec)
+    space: dict = {}
+    exec(export_python(spec, class_name="Starter"), space)
+    copied = space["Starter"]()
+    copied.load_state_dict(model.state_dict())
+    for name, value in copied(**batch).items():
+        assert torch.allclose(value, result[name], atol=1e-5)
+
+
+def test_names_never_clash() -> None:
+    """
+    受け取るものの名前が, 自動で付けるノードの名前と重なっても定義の検査を
+    通ることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    names = ["mix1", "join", "numbers", "u_head", "mix1_act"]
+    spec = default_spec(
+        {name: {"shape": [2]} for name in names}
+        | {"u": {"shape": [1, 8, 8]}, "u_fc": {"shape": [1, 8, 8]}},
+        {"u": {"shape": [1]}, "mix1": {"shape": [1, 8, 8]}}, width=16
+    )
+    run_spec(spec)
+
+
+@pytest.mark.parametrize("name", sorted(EXPORT_NAMES))
+def test_names_in_code(name: str) -> None:
+    """
+    モデルのコードで使う名前を, 受け取るものでは断り, 出すものでは使えることを
+    確かめる関数
+
+    Parameters
+    ----------
+    name: str
+        モデルのコードで使う名前
+
+    Returns
+    ----------
+    None
+    """
+    with pytest.raises(ValueError, match=f"{name}_input のような") as error:
+        default_spec({name: {"shape": [1]}}, {"u": {"shape": [1]}})
+    assert_screen_sentence(str(error.value))
+
+    spec = default_spec({"x": {"shape": [1]}}, {name: {"shape": [1]}})
+    run_spec(spec)
+    assert export_python(spec)
+
+
+@pytest.mark.parametrize("inputs, outputs, options, message", [
+    ({}, {"u": {"shape": [1]}}, {}, "受け取るものを 1 つ以上"),
+    ({"x": {"shape": [1]}}, {}, {}, "出すものを 1 つ以上"),
+    ({"温度": {"shape": [1]}}, {"u": {"shape": [1]}}, {}, "英字か _ で始まり"),
+    ({"x": {"shape": [1]}}, {"in": {"shape": [1]}}, {}, "予約語を除く"),
+    ({"x": [1]}, {"u": {"shape": [1]}}, {}, "shape と kind"),
+    ({"x": {"kind": "image"}}, {"u": {"shape": [1]}}, {}, "shape と kind"),
+    ({"x": {"shape": [1], "size": 2}}, {"u": {"shape": [1]}}, {},
+     "shape と kind"),
+    ({"x": {"shape": [None, 3]}}, {"u": {"shape": [1]}}, {}, "読めません"),
+    ({"x": {"shape": [0]}}, {"u": {"shape": [1]}}, {}, "読めません"),
+    ({"x": {"shape": [True]}}, {"u": {"shape": [1]}}, {}, "読めません"),
+    ({"x": {"shape": 3}}, {"u": {"shape": [1]}}, {}, "読めません"),
+    ({"x": {"shape": [1], "kind": "text"}}, {"u": {"shape": [1]}}, {},
+     "使えるのは"),
+    ({"x": {"shape": [1], "kind": ["wave"]}}, {"u": {"shape": [1]}}, {},
+     "使えるのは"),
+    ({"x": {"shape": [8, 8], "kind": "image"}}, {"u": {"shape": [1]}}, {},
+     "チャンネル、高さ、幅"),
+    ({"x": {"shape": [1]}}, {"u": {"shape": [1], "kind": "coordinate"}}, {},
+     "vector にしてください"),
+    ({"x": {"shape": [1]}}, {"u": {"shape": [1]}}, {"width": 0}, "width"),
+    ({"x": {"shape": [1]}}, {"u": {"shape": [1]}}, {"depth": 1.5}, "depth"),
+])
+def test_unreadable_shapes(
+    inputs: dict, outputs: dict, options: dict, message: str
+) -> None:
+    """
+    読めない名前, 形, 種類を, 直し方の分かる文で断ることを確かめる関数
+
+    Parameters
+    ----------
+    inputs: dict
+        受け取るもの
+    outputs: dict
+        出すもの
+    options: dict
+        width か depth
+    message: str
+        エラーの文に入る言葉
+
+    Returns
+    ----------
+    None
+    """
+    with pytest.raises(ValueError, match=message) as error:
+        default_spec(inputs, outputs, **options)
+    assert_screen_sentence(str(error.value))
+
+
+@pytest.mark.parametrize("hide_torch", [False, True])
+def test_without_torch(hide_torch: bool) -> None:
+    """
+    定義を書くだけなら PyTorch を読み込まず, PyTorch が無い環境でも書ける
+    ことを確かめる関数
+
+    Parameters
+    ----------
+    hide_torch: bool
+        真なら, torch を読めない環境にしてから書く
+
+    Returns
+    ----------
+    None
+    """
+    # sys.modules に None を置くと, その名前の import は ImportError になる
+    hide = "sys.modules['torch'] = None; " if hide_torch else ""
+    code = (
+        f"import sys; {hide}"
+        "from ml_modelcontrol import KIND_NAMES, default_spec, dump_spec; "
+        "text = dump_spec(default_spec("
+        "{'x': {'shape': [3, 32, 32]}}, {'y': {'shape': [1, 32, 32]}})); "
+        "print(len(KIND_NAMES), sys.modules.get('torch') is not None, "
+        "'nn.Conv2d' in text)"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.split() == [str(len(KIND_NAMES)), "False", "True"]
