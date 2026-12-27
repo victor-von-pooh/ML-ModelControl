@@ -91,7 +91,8 @@ def test_example_names() -> None:
         "mlp", "cnn_classifier", "gcn_graph_classifier",
         "unet_segmentation", "point_cloud_predictor",
         "point_cloud_classifier", "denoise_audio",
-        "field_to_field_2d", "field_to_field_1d"
+        "field_to_field_2d", "field_to_field_1d",
+        "field_to_value_2d", "field_to_value_1d"
     } <= names
     with pytest.raises(KeyError):
         load_example("../pyproject")
@@ -945,6 +946,134 @@ def test_field_to_field_circular(
                 continue
             with pytest.raises(RuntimeError, match="wrapping"):
                 model(torch.zeros(1, *shape))
+
+
+def train_single(
+    model: nn.Module, inputs: torch.Tensor, answers: torch.Tensor,
+    loss: nn.Module
+) -> torch.Tensor:
+    """
+    1 件に 1 つの値やクラスを出すモデルを学習し, 残した件の出力を返す関数
+
+    Parameters
+    ----------
+    model: nn.Module
+        学習するモデル
+    inputs: torch.Tensor
+        入力の配列 (後ろの 32 件は学習に使わない)
+    answers: torch.Tensor
+        正解 (値は (件数, 1), クラスは番号)
+    loss: nn.Module
+        学習に使う loss
+
+    Returns
+    ----------
+    outputs: torch.Tensor
+        学習に使わない 32 件の出力
+    """
+    # 小さいバッチで 20 エポック
+    torch.manual_seed(0)
+    optimizer = torch.optim.Adam(model.parameters(), lr=0.003)
+    for _ in range(20):
+        for index in torch.randperm(len(inputs) - 32).split(16):
+            optimizer.zero_grad()
+            loss(model(inputs[index]), answers[index]).backward()
+            optimizer.step()
+    model.eval()
+    with torch.no_grad():
+        outputs = model(inputs[-32:])
+
+    return outputs
+
+
+def test_field_to_value_example() -> None:
+    """
+    2 次元の場から値を出す例が, 山の位置と高さで決まる値を学習し, 学習に使わ
+    ない件で, 学習用の平均を返すモデルより正解に近づくことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 2 チャンネルの場. 値は, 1 つ目の山の横の位置と 2 つ目の山の高さの和
+    generator = torch.Generator().manual_seed(0)
+    place, height = torch.rand(2, 160, generator=generator)
+    points = (torch.arange(16) + 0.5) / 16
+    rows = torch.exp(-((points - 0.5) ** 2) / 0.02)
+    moved = torch.exp(-((points - place[:, None]) ** 2) / 0.02)
+    fixed = height[:, None] * rows
+    x = torch.stack([
+        torch.einsum("a,nb->nab", rows, moved),
+        torch.einsum("a,nb->nab", rows, fixed)
+    ], dim=1)
+    y = (place + height).unsqueeze(1)
+    y = (y - y[:-32].mean()) / y[:-32].std()
+    name = "field_to_value_2d"
+    spec = adapt_example(name, array_values(name, x.shape[1:], outputs=1))
+    assert list(spec["inputs"]) == ["x"] and list(spec["outputs"]) == ["y"]
+
+    # 標準化した正解なので, 平均を返すモデルの出力は 0
+    mse = nn.MSELoss()
+    found = train_single(build_model(spec, seed=0), x, y, mse)
+    assert mse(found, y[-32:]) < 0.1 * mse(torch.zeros_like(found), y[-32:])
+
+
+def test_wave_to_class_example() -> None:
+    """
+    1 次元の波形からクラスを出す例が, 波の細かさの違う 3 つのクラスを学習し,
+    学習に使わない件を見分けることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 3 チャンネルの波形. クラスごとに波の数が違い, 位相は件ごとに違う
+    generator = torch.Generator().manual_seed(0)
+    labels = torch.arange(160) % 3
+    phase = 2 * torch.pi * torch.rand(160, 3, 1, generator=generator)
+    waves = torch.tensor([4.0, 8.0, 16.0])[labels].reshape(160, 1, 1)
+    points = 2 * torch.pi * torch.arange(128) / 128
+    x = torch.sin(waves * points + phase)
+    x = x + 0.3 * torch.randn(x.shape, generator=generator)
+    name = "field_to_value_1d"
+    spec = adapt_example(name, array_values(name, x.shape[1:], outputs=3))
+    found = train_single(
+        build_model(spec, seed=0), x, labels, nn.CrossEntropyLoss()
+    )
+    assert (found.argmax(dim=1) == labels[-32:]).float().mean() > 0.9
+
+
+def test_wave_example_width() -> None:
+    """
+    1 次元の例の 1 か所の特徴に使う点の数が, 説明に書いた数と合うことを確かめる
+    関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 真ん中の特徴 1 つの勾配が 0 でない入力の点の範囲. 最大値を取る層は
+    # 選んだ点にしか勾配を流さないので, 件を多くして重ねる
+    spec = load_example("field_to_value_1d")
+    spec["outputs"] = {"y": "act3"}
+    torch.manual_seed(0)
+    x = torch.randn(256, 1, 256, requires_grad=True)
+    build_model(spec, seed=0)(x)[:, :, 32].sum().backward()
+    used = x.grad.abs().sum(dim=(0, 1)).nonzero().flatten()
+    width = int(used.max() - used.min()) + 1
+    assert f"まわり {width} 点まで" in spec["description"]
 
 
 def test_tabular_autoencoder_example() -> None:

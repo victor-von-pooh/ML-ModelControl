@@ -7,7 +7,9 @@ from ml_modelcontrol import (
     infer, load_example, validate
 )
 from ml_modelcontrol.infer import example_input
-from ml_modelcontrol.templates import ARRAY_AXES, read_place, write_place
+from ml_modelcontrol.templates import (
+    ARRAY_AXES, VALUE_AXES, read_place, write_place
+)
 from test_screen_text import assert_screen_sentence
 
 
@@ -32,6 +34,8 @@ OUTPUT_WIDTHS = {
     "field_to_field_2d": [("y", 1, "channels_out"), ("y", 2, "height"),
                           ("y", 3, "width")],
     "field_to_field_1d": [("y", 1, "channels_out"), ("y", 2, "length")],
+    "field_to_value_2d": [("y", 1, "outputs")],
+    "field_to_value_1d": [("y", 1, "outputs")],
 }
 
 
@@ -247,6 +251,98 @@ def test_array_values(
     assert all(type(value) is int for value in found.values())
 
 
+@pytest.mark.parametrize("name, given, outputs", [
+    # 値 1 つ, 複数のチャンネルとクラス, 一番小さい大きさ, 4 の倍数でない大きさ
+    ("field_to_value_2d", (1, 32, 32), 1),
+    ("field_to_value_2d", (3, 16, 24), 5),
+    ("field_to_value_2d", [2, 4, 33], 3),
+    ("field_to_value_1d", (1, 256), 1),
+    ("field_to_value_1d", (3, 50), 4),
+    ("field_to_value_1d", [2, 4], 3),
+])
+def test_array_values_of_single(
+    name: str, given: tuple, outputs: int
+) -> None:
+    """
+    入力の形と出力の数から求めた引数の値で書き換えた定義が, 1 件に出力の数
+    だけの値を出すことを確かめる関数
+
+    Parameters
+    ----------
+    name: str
+        雛形の名前
+    given: tuple
+        入力の 1 件の形
+    outputs: int
+        出力の数
+
+    Returns
+    ----------
+    None
+    """
+    # 正解の形は要らない. 渡しても使わない
+    found = array_values(name, given, outputs=outputs)
+    assert found == {"channels_in": given[0], "outputs": outputs}
+    assert set(found) == set(TEMPLATE_ARGS[name])
+    assert array_values(name, given, given, outputs) == found
+    spec = adapt_example(name, found)
+    assert validate(spec) == []
+    assert infer(spec)["outputs"]["y"]["shape"][1:] == [outputs]
+
+    # 入力の例と違う高さと幅の入力でも, 出力の数は同じ
+    model = build_model(spec, seed=0)
+    with torch.no_grad():
+        assert model(torch.randn(2, *given)).shape == (2, outputs)
+
+    # NumPy の整数も受け付け, Python の整数で返す
+    found = array_values(name, np.array(given), outputs=np.int64(outputs))
+    assert all(type(value) is int for value in found.values())
+
+
+def test_array_values_of_single_errors() -> None:
+    """
+    値やクラスを出す雛形で, 出力の数が無い場合, 空間の軸の数が合わない場合と
+    小さすぎる場合に, 直し方の分かる画面の文で止まることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 雛形, 入力の形, 出力の数と, 文に入る直し方
+    flat, line = "field_to_value_2d", "field_to_value_1d"
+    cases = [
+        (flat, (1, 32, 32), None, "クラスを予測するならクラスの数"),
+        (flat, (1, 32, 32), 0, "出力の数 0 を読めません"),
+        (flat, (1, 32, 32), 2.0, "1 以上の整数に"),
+        (flat, (1, 32, 32), True, "1 以上の整数に"),
+        (flat, (1, 256), 3, f"雛形を {line} に替えて"),
+        (line, (1, 32, 32), 3, f"雛形を {flat} に替えて"),
+        (line, (200, 1, 256), 3, COUNTED),
+        (flat, (200, 1, 32, 32), 3, COUNTED),
+        (flat, (1, 8, 8, 8), 3, "断面ごとに 1 件に分けて"),
+        (line, (32,), 3, "表の列として扱って"),
+        (flat, (1, 3, 32), 3, "4 以上の、細かく刻んだ配列"),
+        (line, (1, 3), 3, "4 以上の、細かく刻んだ配列"),
+        (line, (None, 1, 256), 3, "バッチの軸を除いた"),
+    ]
+    for name, given, outputs, text in cases:
+        with pytest.raises(ValueError) as error:
+            array_values(name, given, outputs=outputs)
+        message = str(error.value)
+        assert text in message, (given, outputs, message)
+        assert_screen_sentence(message)
+
+    # 正解の配列が無いのに配列を出す雛形を選んだときは, 値を出す雛形も案内
+    for name, other in (("field_to_field_2d", flat),
+                        ("field_to_field_1d", line)):
+        with pytest.raises(ValueError, match=f"雛形を {other} に替えて"):
+            array_values(name, (1, 32, 32), None)
+
+
 def test_array_values_errors() -> None:
     """
     正解の形が無い場合, 空間の軸の数が合わない場合, 小さすぎる場合と形を
@@ -316,3 +412,8 @@ def test_array_axes_cover_templates() -> None:
         assert set(names) <= set(TEMPLATE_ARGS[name])
         shape = load_example(name)["inputs"]["x"]["shape"]
         assert len(shape) == len(names) + 2
+    for name, count in VALUE_AXES.items():
+        assert set(TEMPLATE_ARGS[name]) == {"channels_in", "outputs"}
+        shape = load_example(name)["inputs"]["x"]["shape"]
+        assert len(shape) == count + 2
+    assert not set(ARRAY_AXES) & set(VALUE_AXES)
