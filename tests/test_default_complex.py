@@ -178,6 +178,41 @@ def test_second_derivative() -> None:
         assert curve.isfinite().all() and (curve != 0).all()
 
 
+def test_learn_with_silent_wave() -> None:
+    """
+    音源の振幅がちょうど 0 の件が混ざっていても, 音源と位置から音の波を求める
+    式 (出力を位置で 2 回微分する) を学べる. 重みは nan や無限大にならない
+    """
+    # d2p/dx2 + 4 p = -s. 振幅 s が 0 の件と, 0 でない件 (それぞれ 9 か所)
+    spec = default_spec(
+        {"x": {"shape": [1], "kind": "coordinate", "low": -1, "high": 1},
+         "s": {"shape": [1], "complex": True}},
+        {"p": {"shape": [1], "complex": True}}, width=16
+    )
+    model = build_model(spec, seed=0)
+    optimizer = optim.Adam(model.parameters(), lr=5e-3)
+    grid = torch.linspace(-1, 1, 9).repeat(2).unsqueeze(1).requires_grad_()
+    source = torch.tensor([0, 1 + 1j]).repeat_interleave(9).unsqueeze(1)
+    losses = []
+    for _ in range(100):
+        wave = model(x=grid, s=source)
+        curve = torch.complex(*(
+            torch.autograd.grad(
+                torch.autograd.grad(part.sum(), grid, create_graph=True)[0]
+                .sum(), grid, create_graph=True
+            )[0] for part in (wave.real, wave.imag)
+        ))
+        loss = (curve + 4 * wave + source).abs().square().mean()
+        losses.append(loss.item())
+        optimizer.zero_grad()
+        loss.backward()
+        assert all(weight.grad.abs().isfinite().all()
+                   for weight in model.parameters())
+        optimizer.step()
+
+    assert losses[-1] < 0.1 * losses[0]
+
+
 def test_description_and_code() -> None:
     """
     定義の説明に複素数の値だと書き, 入力の dtype を複素数にする. コードも書

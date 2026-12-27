@@ -443,6 +443,73 @@ def test_activations() -> None:
         assert torch.view_as_real(zero.grad).isfinite().all()
 
 
+@pytest.mark.parametrize("unit", [
+    *PHASE_KEEPING, *PHASE_DEPENDENT, complex_units.ModReLU(3, init=0.5),
+    complex_units.ToPolar()
+], ids=lambda unit: type(unit).__name__)
+def test_second_derivative_at_zero(unit: nn.Module) -> None:
+    """
+    値がちょうど 0 の件があっても, 出力を 2 回微分する式の重みの勾配が, nan
+    や無限大にならないことを確かめる関数
+
+    Parameters
+    ----------
+    unit: nn.Module
+        複素数を受け取る部品
+
+    Returns
+    ----------
+    None
+    """
+    # 時刻が 0 の件では, 部品に入る値がちょうど 0 になる
+    time = torch.tensor([[0.0], [0.5], [-0.8]], requires_grad=True)
+    weight = random_complex(2, 3).requires_grad_()
+    value = torch.cat([time, time.square()], dim=1).to(weight.dtype) @ weight
+    assert (value[0] == 0).all() and (value[1:] != 0).all()
+    outputs = unit(value)
+    outputs = outputs if isinstance(outputs, tuple) else (outputs,)
+    parts = [
+        part for output in outputs for part in (
+            [output.real, output.imag] if output.is_complex() else [output]
+        )
+    ]
+    for part in parts:
+        assert (part[0] == 0).all()
+        slope, = torch.autograd.grad(part.sum(), time, create_graph=True)
+        curve, = torch.autograd.grad(slope.sum(), time, create_graph=True)
+        loss = slope.square().sum() + curve.square().sum()
+        found, = torch.autograd.grad(loss, weight, retain_graph=True)
+        assert loss.isfinite() and found.abs().isfinite().all()
+
+        # 0 の件だけ微分が何桁も大きいと, loss がその件だけで決まってしまう
+        assert max(slope[0].abs(), curve[0].abs()) < 1e4
+
+
+def test_flat_gain_at_zero() -> None:
+    """
+    値がちょうど 0 の所では, 活性化関数の倍率が入力で変わらないとみなし, 2 回
+    微分に余分な値を足さないことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 足す値が負の modReLU は, 0 の近くの値と同じ 0 倍. cardioid は半分
+    weight = random_complex(3)
+    for unit, gain in ((complex_units.ModReLU(3, init=-0.4), 0.0),
+                       (complex_units.Cardioid(), 0.5)):
+        time = torch.zeros(1, 1, requires_grad=True)
+        output = unit(time * weight).real.sum()
+        slope, = torch.autograd.grad(output, time, create_graph=True)
+        curve, = torch.autograd.grad(slope.sum(), time)
+        assert torch.allclose(slope, gain * weight.real.sum())
+        assert curve == 0
+
+
 def test_phase_rotation() -> None:
     """
     入力の位相を回したとき, 位相を変えない部品では出力も同じだけ回り, 位相に
