@@ -137,6 +137,32 @@ def init_complex(layer: nn.Module, criterion: str) -> None:
             layer.bias.zero_()
 
 
+def fill_zeros(value: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    """
+    ちょうど 0 の値を 1 に替えた複素数と, 0 だった所を返す関数
+
+    大きさと位相は, 値が 0 の所では微分が決まらない. 0 のまま計算すると, 出力
+    を 2 回微分する式を学ぶときに, 重みの勾配が nan か無限大になる. 1 に替えて
+    計算し, 0 だった所の結果を定数に戻せば, そこからは勾配が流れない
+
+    Parameters
+    ----------
+    value: torch.Tensor
+        複素数の値
+
+    Returns
+    ----------
+    filled: torch.Tensor
+        0 の値だけを 1 に替えた複素数
+    zero: torch.Tensor
+        値がちょうど 0 の所が True のテンソル
+    """
+    zero = value == 0
+    filled = torch.where(zero, torch.ones_like(value), value)
+
+    return filled, zero
+
+
 class ComplexLinear(nn.Linear):
     def __init__(
         self, in_features: int, out_features: int, bias: bool = True,
@@ -455,7 +481,8 @@ class ModReLU(nn.Module):
         """
         大きさに学習する値を足して ReLU を通し, 位相はそのまま残す関数
 
-        足す値が負のチャンネルでは, 大きさがその絶対値より小さい値が 0 になる
+        足す値が負のチャンネルでは, 大きさがその絶対値より小さい値が 0 になる.
+        値がちょうど 0 の所は, 位相が決まらないので 0 のまま返す
 
         Parameters
         ----------
@@ -469,9 +496,11 @@ class ModReLU(nn.Module):
         """
         require_complex(input, "complex.ModReLU")
         shape = [1, -1] + [1] * (input.dim() - 2)
-        size = input.abs()
+        filled, zero = fill_zeros(input)
+        size = filled.abs()
         kept = (size + self.bias.view(shape)).clamp_min(0.0)
-        output = input * (kept / (size + self.eps))
+        ratio = (kept / (size + self.eps)).masked_fill(zero, 0.0)
+        output = input * ratio
 
         return output
 
@@ -554,7 +583,11 @@ class Cardioid(nn.Module):
             同じ形の複素数の出力
         """
         require_complex(input, "complex.Cardioid")
-        cosine = input.real / (input.abs() + self.eps)
+
+        # 値が 0 の所は位相が決まらないので, cos は 0 とする
+        filled, zero = fill_zeros(input)
+        cosine = input.real / (filled.abs() + self.eps)
+        cosine = cosine.masked_fill(zero, 0.0)
         output = input * (0.5 * (1.0 + cosine))
 
         return output
@@ -643,10 +676,12 @@ class ToPolar(nn.Module):
         magnitude: torch.Tensor
             大きさ (入力と同じ形)
         phase: torch.Tensor
-            位相 (-π から π. 入力と同じ形)
+            位相 (-π から π. 入力と同じ形. 値が 0 の所は 0)
         """
         require_complex(input, "complex.ToPolar")
-        magnitude, phase = input.abs(), input.angle()
+        filled, zero = fill_zeros(input)
+        magnitude = filled.abs().masked_fill(zero, 0.0)
+        phase = filled.angle()
 
         return magnitude, phase
 
