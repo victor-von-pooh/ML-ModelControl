@@ -65,6 +65,13 @@ def test_cycles_only_change_first_scale_and_activation() -> None:
     assert "x (座標、範囲 0〜10、上下する回数 20)" in spec["description"]
     assert_screen_sentence(spec["description"])
 
+    # 出すものの範囲と一緒にも書ける
+    ranged = default_spec({**plain, "x": WAVY},
+                          {"u": {"shape": [1], "low": -5, "high": 5}})
+    assert ranged["nodes"].pop(ranged["outputs"]["u"])["unit"] == "op.ToRange"
+    ranged["nodes"].pop("x_cycles")
+    assert ranged["nodes"] == nodes
+
 
 def test_first_layer_moves_as_many_times() -> None:
     """
@@ -133,7 +140,7 @@ def test_learn_fine_wave() -> None:
 
 @pytest.mark.parametrize("inputs, message", [
     ({"x": {"shape": [4], "cycles": 3}}, "kind を coordinate に"),
-    ({"x": {"shape": [1], "cycles": 0}}, "0 より大きい数"),
+    ({"x": {"shape": [1], "cycles": 0}}, r"\(山と谷の 1 組で 1 回\) を、0 より"),
     ({"x": {"shape": [1], "cycles": -2}}, "0 より大きい数"),
     ({"x": {"shape": [1], "cycles": math.inf}}, "0 より大きい数"),
     ({"x": {"shape": [1], "cycles": math.nan}}, "0 より大きい数"),
@@ -141,6 +148,7 @@ def test_learn_fine_wave() -> None:
     ({"x": {"shape": [1], "cycles": "20"}}, "0 より大きい数"),
     ({"x": {"shape": [2], "kind": "coordinate", "cycles": [1, 2]}},
      "0 より大きい数"),
+    ({"x": {"shape": [1], "cycle": 3}}, "座標なら low、high と cycles も書け"),
     ({"x": {"shape": [1], "kind": "coordinate", "cycles": 3},
       "w": {"shape": [4], "complex": True}}, "複素数を受け取るモデル"),
 ])

@@ -5,9 +5,10 @@ import torch
 import yaml
 
 from ml_modelcontrol import (
-    build_model, describe_units, export_python, get_unit, infer, ops,
-    validate
+    build_model, describe_units, dump_spec, export_python, get_unit, infer,
+    load_spec, ops, validate
 )
+from test_screen_text import assert_screen_sentence
 
 # VAE の符号化と再パラメータ化, 拡散の時刻の埋め込み, 対照学習の類似度を
 # 演算の部品だけで組んだ定義
@@ -314,6 +315,157 @@ def test_sine() -> None:
     assert listed.category == "op" and listed.description
     assert [param.name for param in listed.params] == ["frequency"]
     assert listed.params[0].default == 1.0 and listed.params[0].description
+
+
+@pytest.mark.parametrize("low, high, ends", [
+    # 数 1 つなら, どの形の値にも同じ範囲
+    (-5, 15, ([-5.0, -5.0], [15.0, 15.0])),
+    # 大きさの違う要素と, 片方か両方の端が無い要素
+    ([0, 0], [0.01, 1000], ([0.0, 0.0], [0.01, 1000.0])),
+    ([0, 100], [None, 110], ([-1.0, 100.0], [1.0, 110.0])),
+    ([None, -1], [None, 1], ([-1.0, -1.0], [1.0, 1.0])),
+])
+def test_to_range(low: object, high: object, ends: tuple) -> None:
+    """
+    op.ToRange が -1 と 1 を範囲の両端に広げ, 端の無い要素はそのまま返し,
+    定義と書き出したコードでも同じ値になることを確かめる関数
+
+    Parameters
+    ----------
+    low: object
+        範囲の下の端
+    high: object
+        範囲の上の端
+    ends: tuple
+        -1 と 1 を渡したときの, 要素ごとの値
+
+    Returns
+    ----------
+    None
+    """
+    spec = {
+        "inputs": {"x": {"shape": [2, 2]}}, "outputs": {"y": "wide"},
+        "nodes": {"wide": {
+            "unit": "op.ToRange", "params": {"low": low, "high": high},
+            "inputs": "x"
+        }}
+    }
+    assert validate(spec) == []
+    model = build_model(spec)
+    value = torch.tensor([[-1.0, -1.0], [1.0, 1.0]])
+    assert torch.allclose(model(value), torch.tensor(ends))
+
+    # 範囲の外の値も, 切らずに同じ割合で広げる. 真ん中と半分の幅は, 重みの
+    # ファイルに残る
+    saved = model.state_dict()
+    assert sorted(saved) == [
+        "nodes.wide.action_center", "nodes.wide.action_scale"
+    ]
+    assert torch.allclose(model(value * 3) - model(value * 2),
+                          value * saved["nodes.wide.action_scale"])
+
+    # 保存した定義とコードでも同じ値
+    again = build_model(load_spec(yaml.safe_load(dump_spec(spec))))
+    space: dict = {}
+    exec(export_python(spec), space)
+    value = torch.randn(3, 4, 2)
+    assert torch.equal(again(value), model(value))
+    assert torch.equal(space["Model"]()(value), model(value))
+
+    # 別の範囲で作ったモデルも, 重みを読めば, 学習したときの範囲に戻る
+    spec["nodes"]["wide"]["params"] = {"low": [2, 2], "high": [7, 7]}
+    other = build_model(spec)
+    if isinstance(low, list):
+        other.load_state_dict(saved)
+        assert torch.equal(other(value), model(value))
+
+
+def test_to_range_of_unit_range() -> None:
+    """
+    範囲が -1 から 1 なら, op.ToRange を通しても値が全く変わらないことを確か
+    める関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    value = torch.randn(1000, 3) * 10
+    for low, high in ((-1, 1), ([-1.0] * 3, [1.0] * 3)):
+        assert torch.equal(ops.ToRange(low, high)(value), value)
+
+
+@pytest.mark.parametrize("low, high, message", [
+    (1, 1, "low 1 は high 1 より小さく"),
+    ([0, 3], [1, 2], "low 3 は high 2 より小さくしてください (2 個目の要素)"),
+    (0, [1, 2], "同じ数だけ並べて"),
+    ([0], [1, 2], "同じ数だけ並べて"),
+    ([], [], "同じ数だけ並べて"),
+    ([0, "a"], [1, 1], "有限の数"),
+    ([0, True], [1, 2], "有限の数"),
+    # 32 bit で計算すると, 幅が無限大か 0 になる範囲
+    ([0, -1e39], [1, 1e39], "3.4e+38 の数にして"),
+    (0, 1e-46, "1e-37 以上離して"),
+    (0, 10**400, "3.4e+38 の数にして"),
+])
+def test_unreadable_range(low: object, high: object, message: str) -> None:
+    """
+    op.ToRange の読めない範囲を, 組み立てる前に, 直し方の分かる文で断ること
+    を確かめる関数
+
+    Parameters
+    ----------
+    low: object
+        範囲の下の端
+    high: object
+        範囲の上の端
+    message: str
+        エラーの文に入る言葉
+
+    Returns
+    ----------
+    None
+    """
+    spec = {
+        "inputs": {"x": {"shape": [2, 2]}}, "outputs": {"y": "wide"},
+        "nodes": {"wide": {
+            "unit": "op.ToRange", "params": {"low": low, "high": high},
+            "inputs": "x"
+        }}
+    }
+    found = validate(spec)
+    assert [(issue["code"], issue["location"]) for issue in found] == [
+        ("invalid_combination", "params.low")
+    ]
+    assert message in found[0]["message"]
+    assert_screen_sentence(found[0]["message"])
+
+
+def test_to_range_of_other_size() -> None:
+    """
+    並べた範囲の数と, 値の最後の次元の大きさが違うと, 値を引き伸ばさずに
+    断ることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    unit = ops.ToRange([0, 0], [1, 2])
+    for size in (1, 3):
+        with pytest.raises(ValueError, match="最後の次元の大きさ") as error:
+            unit(torch.zeros(4, size))
+        assert_screen_sentence(str(error.value))
+    with pytest.raises(ValueError, match="小さく"):
+        ops.ToRange([0, 2], [1, 2])
+    with pytest.raises(ValueError, match="同じ数"):
+        ops.ToRange([0, 0], [1])
 
 
 def test_variadic_port_notes() -> None:

@@ -11,6 +11,7 @@ from ml_modelcontrol.external import (
 )
 from ml_modelcontrol.libraries import load_library_units
 from ml_modelcontrol.quantize import load_quantize_units
+from ml_modelcontrol.ranges import range_problem
 from ml_modelcontrol.registry import (
     REGISTRY, ParamSpec, PortSpec, UnitSpec, apply_notes, describe_params,
     needs_module, params_from_init, ports_from_forward, register
@@ -312,6 +313,9 @@ OPS = [
     ("Rescale", ops.Rescale,
      "low から high の値を -1 から 1 に直す (例: 座標や時刻の範囲をそろえる)",
      False),
+    ("ToRange", ops.ToRange,
+     "-1 から 1 の値を low から high に広げる (例: 方策の行動を元の単位で出す)",
+     False),
     ("Chunk", ops.Chunk,
      "dim の次元を chunks 個に等分し、index 番目を取り出す (例: VAE の平均"
      "と対数分散)", False),
@@ -386,6 +390,13 @@ OP_PARAM_NOTES = {
     "Rescale": {
         "low": {"description": "範囲の下の端 (-1 に直す値)"},
         "high": {"description": "範囲の上の端 (1 に直す値)"}
+    },
+    "ToRange": {
+        "low": {"description": "範囲の下の端 (入力が -1 のときに返す値。要素ご"
+                               "とに変えるなら [0, -50] のように並べる。low か "
+                               "high が null の要素は広げない)"},
+        "high": {"description": "範囲の上の端 (入力が 1 のときに返す値。low と"
+                                "同じ数だけ書く)"}
     },
     "Chunk": {
         "chunks": {"description": "等分する数 (次元の大きさを割り切る)",
@@ -487,8 +498,36 @@ def check_rescale(params: dict) -> list[tuple[str, str]]:
     return found
 
 
+def check_to_range(params: dict) -> list[tuple[str, str]]:
+    """
+    op.ToRange の範囲を読めるかを確かめる関数
+
+    Parameters
+    ----------
+    params: dict
+        定義の params
+
+    Returns
+    ----------
+    found: list[tuple[str, str]]
+        エラーの場所と説明の組
+    """
+    # 数か並びで書かれた場合だけ確認 (ほかは, 引数の種類の確認がエラーにする)
+    found = []
+    ends = [params.get("low"), params.get("high")]
+    if all(isinstance(end, (int, float, list)) and not isinstance(end, bool)
+           for end in ends):
+        problem = range_problem(*ends)
+        if problem:
+            found.append(("params.low", problem))
+
+    return found
+
+
 # 演算の引数の組み合わせを確かめる関数
-OP_CHECKERS = {"Chunk": check_chunk, "Rescale": check_rescale}
+OP_CHECKERS = {
+    "Chunk": check_chunk, "Rescale": check_rescale, "ToRange": check_to_range
+}
 
 # 組み込みの部品を読み込んだかどうかの目印
 LOADED = {"done": False}

@@ -9,6 +9,8 @@ from dataclasses import dataclass, field
 from numbers import Integral, Real
 from typing import Any, Optional, Union
 
+from ml_modelcontrol.ranges import range_problem
+
 # 種類の名前と, 画面に出す呼び名. 形はどれも, バッチの軸を除いた 1 件の形
 KIND_NAMES: dict[str, str] = {
     "vector": "数の並び",
@@ -51,7 +53,7 @@ NAME_PATTERN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 # EXPORT_NAMES と同じ)
 EXPORT_NAMES = ("self", "torch", "nn", "ops", "result", "_pick")
 
-# 座標の範囲の, 下の端と上の端を書く項目
+# 座標と出すものの範囲の, 下の端と上の端を書く項目
 LIMIT_KEYS = ("low", "high")
 
 # 座標が範囲の端から端まで動く間に, 値が何回上下するか (山と谷の 1 組で 1
@@ -66,13 +68,14 @@ SINE_FREQUENCY = 2.5
 
 @dataclass
 class Part:
-    # 受け取るものか出すもの 1 つの, 名前, 種類, 1 件の形, 座標の範囲 (下の
-    # 端, 上の端. 書いていなければ None), 値が複素数か, 座標の範囲の中で値
-    # が上下する回数 (書いていなければ None)
+    # 受け取るものか出すもの 1 つの, 名前, 種類, 1 件の形, 座標か出すものの範
+    # 囲 (下の端, 上の端. 書いていなければ None. 出すものは, 要素ごとに並べた
+    # 端と, 端が無い要素の None もある), 値が複素数か, 座標の範囲の中で値が上
+    # 下する回数 (書いていなければ None)
     name: str
     kind: str
     shape: tuple[int, ...]
-    limits: Optional[tuple[Union[int, float], Union[int, float]]] = None
+    limits: Optional[tuple[Any, Any]] = None
     complex: bool = False
     cycles: Optional[Union[int, float]] = None
 
@@ -239,9 +242,11 @@ def default_spec(
     座標は, low と high に範囲を書くと, モデルの先頭で -1 から 1 に直す
     (範囲は定義に残り, 出力は元の座標で微分できる). ほかの値の標準化は
     しない. 範囲を書かない座標と数の並びは, -1 から 1 ほどの範囲にそろえて
-    渡す. 出すものの正解も, 平均 0, 標準偏差 1 ほどに標準化してから学び,
-    出した値を元の範囲に戻して使う (平均 300, 幅 10 の正解は, そのままでは
-    学べない)
+    渡す. 出すものは, low と high に範囲を書くと, -1 から 1 ほどの値をモデル
+    の最後で元の範囲に広げるので, 元の単位のまま学べる (範囲の外の値も出せ
+    る). 範囲を書かないときは, 正解を平均 0, 標準偏差 1 ほどに標準化してから
+    学び, 出した値を元の範囲に戻して使う (平均 300, 幅 10 の正解は, そのまま
+    では学べない)
 
     座標が端から端まで動く間に値が何回も上下する課題 (細かい波や模様など) は,
     tanh では学べない. 座標の cycles に, 上下するおよその回数を書くと, 全結
@@ -263,11 +268,15 @@ def default_spec(
         guess_input の決まりで決める). 座標には, 範囲の low と high も
         書ける (例: {"shape": [1], "kind": "coordinate", "low": 0,
         "high": 100}). 範囲の中で値が上下する回数 (山と谷の 1 組で 1 回)
-        の cycles も書ける (例: "cycles": 20). 座標のほかは, 複素数なら complex に True を書く
-        (例: {"shape": [1, 64], "kind": "wave", "complex": True})
+        の cycles も書ける (例: "cycles": 20). 座標のほかは, 複素数なら
+        complex に True を書く (例: {"shape": [1, 64], "kind": "wave",
+        "complex": True})
     outputs: Mapping[str, Mapping]
         出すものの名前ごとの shape と kind (省くと guess_output の決まりで
-        決める. 座標は選べない). 複素数なら complex に True を書く
+        決める. 座標は選べない). 複素数なら complex に True を書く. 実数なら,
+        範囲の low と high も, 数 1 つか, 最後の軸の要素ごとの並び (端の無い
+        要素は None) で書ける (例: {"shape": [2], "low": [0, -50],
+        "high": [0.08, 50]})
     width: int = 64
         特徴の幅 (全結合の層の幅と, 畳み込みのチャンネルの数の上限)
     depth: int = 3
@@ -321,6 +330,12 @@ def default_spec(
             )
         else:
             heads[part.name] = write_vector(draft, part, shared)
+        if part.limits:
+            low, high = part.limits
+            heads[part.name] = draft.add(
+                f"{part.name}_range", "op.ToRange", heads[part.name], low=low,
+                high=high
+            )
     spec = {
         "format_version": 1, "name": "default",
         "description": describe_parts(received, produced),
@@ -359,7 +374,8 @@ def is_size(value: Any) -> bool:
 
 
 def read_part(
-    name: Any, item: Any, label: str, extra: tuple[str, ...] = ()
+    name: Any, item: Any, label: str, extra: tuple[str, ...] = (),
+    owner: str = "座標なら"
 ) -> Part:
     """
     受け取るものか出すもの 1 つの, 名前と形と種類を読む関数
@@ -374,6 +390,8 @@ def read_part(
         エラーの文での呼び方 (受け取るもの か 出すもの)
     extra: tuple[str, ...] = ()
         shape と kind のほかに書ける項目の名前
+    owner: str = "座標なら"
+        extra の項目を書ける場合を表す言葉 (エラーの文に使う)
 
     Returns
     ----------
@@ -399,7 +417,8 @@ def read_part(
         "shape", "kind", "complex", *extra
     }:
         more = "。複素数なら complex も書けます" + (
-            f"。座標なら {'、'.join(extra)} も書けます" if extra else ""
+            f"。{owner} {'、'.join(extra[:-1])} と {extra[-1]} も書けます"
+            if extra else ""
         )
         raise ValueError(
             f"{label} {name} は、shape と kind (省略可) の辞書にしてください"
@@ -556,6 +575,71 @@ def read_cycles(
     return cycles
 
 
+def read_output_limits(part: Part, item: Mapping) -> Optional[tuple]:
+    """
+    出すものの範囲を読む関数
+
+    Parameters
+    ----------
+    part: Part
+        出すもの (種類は決めた後)
+    item: Mapping
+        出すものの辞書
+
+    Returns
+    ----------
+    limits: Optional[tuple]
+        範囲の下の端と上の端 (Python の数か, 要素ごとの数と None の並び.
+        どの要素にも端が無ければ None)
+
+    Raises
+    ----------
+    ValueError
+        複素数に書いた場合, 片方だけの場合, 有限の数でない場合, low が high
+        以上の場合と, 並べた数が最後の軸の要素の数と違う場合
+    """
+    # 定義に書けるように, NumPy の数と配列は Python の数と並びにする
+    low, high = (
+        value.tolist() if hasattr(value, "tolist") else value
+        for value in (item.get(key) for key in LIMIT_KEYS)
+    )
+    if low is None and high is None:
+        return None
+    if part.complex:
+        raise ValueError(
+            f"出すもの {part.name} は複素数なので、low と high を書けません。範"
+            "囲を決めるなら、実部と虚部を、別々の実数の出すものにしてください。"
+        )
+    problem = range_problem(low, high)
+    if problem:
+        raise ValueError(f"出すもの {part.name} の範囲を読めません。{problem}")
+    if not isinstance(low, (list, tuple)):
+        return low, high
+
+    # 要素ごとの範囲は, 要素が最後の軸に並ぶ種類だけ
+    low, high = (
+        [value.item() if hasattr(value, "item") else value for value in ends]
+        for ends in (low, high)
+    )
+    if part.kind in CHANNEL_FIRST or not part.shape:
+        raise ValueError(
+            f"出すもの {part.name} の範囲を読めません。要素ごとの low と high "
+            "を書けるのは、数の並び、時系列、点の集まりだけです。ほかの形には、"
+            "数を 1 つずつ書いてください。"
+        )
+    if len(low) != part.shape[-1]:
+        raise ValueError(
+            f"出すもの {part.name} の範囲を読めません。low と high の数が合いま"
+            f"せん。shape の最後の数と同じ {part.shape[-1]} 個ずつ並べてくださ"
+            "い。"
+        )
+    limits = None if all(
+        None in ends for ends in zip(low, high)
+    ) else (low, high)
+
+    return limits
+
+
 def read_inputs(inputs: Any) -> list[Part]:
     """
     受け取るものを全て読み, 省いた種類を決める関数
@@ -654,12 +738,14 @@ def read_outputs(outputs: Any, received: list[Part]) -> list[Part]:
     Raises
     ----------
     ValueError
-        1 つも無い場合, 読めないものがある場合と, 種類に座標を選んだ場合
+        1 つも無い場合, 読めないものがある場合, 種類に座標を選んだ場合と,
+        範囲を読めない場合
     """
     if not isinstance(outputs, Mapping) or not outputs:
         raise ValueError("出すものを 1 つ以上書いてください。")
     produced = [
-        read_part(name, item, "出すもの") for name, item in outputs.items()
+        read_part(name, item, "出すもの", LIMIT_KEYS, "実数の範囲を決めるなら")
+        for name, item in outputs.items()
     ]
     for part in produced:
         if part.kind == "coordinate":
@@ -668,6 +754,7 @@ def read_outputs(outputs: Any, received: list[Part]) -> list[Part]:
                 "座標の値を出すなら vector にしてください。"
             )
         part.kind = part.kind or guess_output(part.shape, received)
+        part.limits = read_output_limits(part, outputs[part.name])
 
     return produced
 
@@ -754,7 +841,7 @@ def enter_part(draft: Draft, part: Part) -> str:
         # -1 から 1 の間に sin が 1 回上下するのは, 中の値が 2 pi 動くとき
         node = draft.add(
             f"{part.name}_cycles", "op.Scale", node,
-            factor=round(math.pi * part.cycles / SINE_FREQUENCY, 6)
+            factor=float(f"{math.pi * part.cycles / SINE_FREQUENCY:.6g}")
         )
     if draft.complex and not part.complex:
         node = draft.add(f"{part.name}_complex", "complex.FromRealImag",
@@ -1467,7 +1554,7 @@ def describe_parts(received: list[Part], produced: list[Part]) -> str:
     text: str
         画面に出す説明
     """
-    # 名前, 種類, 形, 座標の範囲と上下する回数の並び (数 1 つなら形は書かな
+    # 名前, 種類, 形, 範囲と, 座標で上下する回数の並び (数 1 つなら形は書かな
     # い)
     lists = []
     for parts in (received, produced):
@@ -1476,7 +1563,10 @@ def describe_parts(received: list[Part], produced: list[Part]) -> str:
             sizes = " × ".join(str(size) for size in part.shape)
             shown = f" {sizes}" if math.prod(part.shape) > 1 else ""
             if part.limits:
-                shown += f"、範囲 {part.limits[0]}〜{part.limits[1]}"
+                low, high = part.limits
+                shown += "、範囲は要素ごと" if isinstance(low, list) else (
+                    f"、範囲 {low}〜{high}"
+                )
             if part.cycles:
                 shown += f"、上下する回数 {part.cycles}"
             kind = KIND_NAMES[part.kind]
