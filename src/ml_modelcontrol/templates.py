@@ -116,6 +116,16 @@ TEMPLATE_ARGS: dict[str, dict[str, list[tuple[str, str, Any, int]]]] = {
         "length": [("param", "up1", "size", 1), ("param", "up2", "size", 1),
                    ("param", "up3", "size", 1), ("param", "up_x", "size", 1)],
     },
+    "field_to_value_2d": {
+        "channels_in": [("input", "x", 1, 1),
+                        ("param", "conv1", "in_channels", 1)],
+        "outputs": [("param", "head", "out_features", 1)],
+    },
+    "field_to_value_1d": {
+        "channels_in": [("input", "x", 1, 1),
+                        ("param", "conv1", "in_channels", 1)],
+        "outputs": [("param", "head", "out_features", 1)],
+    },
 }
 
 
@@ -142,6 +152,7 @@ ARG_NAMES: dict[str, str] = {
     "height": "出す配列の高さ",
     "width": "出す配列の幅",
     "length": "出す配列の長さ",
+    "outputs": "出力の数",
 }
 
 
@@ -152,9 +163,20 @@ ARRAY_AXES: dict[str, tuple[str, ...]] = {
 }
 
 
+# 数値の配列から 1 件に 1 つの値やクラスを出す雛形ごとの, 空間の軸の数
+VALUE_AXES: dict[str, int] = {"field_to_value_2d": 2, "field_to_value_1d": 1}
+
+
 # 数値の配列の雛形の, 入力の空間の軸ごとの一番小さい大きさ. 1/2 に 2 回
 # 縮めるので, これより小さいと縮めた格子に点が残らない
 MIN_ARRAY_SIZE = 4
+
+
+# 軸が雛形より 1 つ多いときの, 件の軸を残した形の直し方
+COUNTED_SHAPE = (
+    "渡した形の先頭が件の数かバッチの大きさなら、それを除いた 1 件の形を"
+    "渡してください。"
+)
 
 
 def example_args(name: str) -> dict[str, int]:
@@ -241,7 +263,8 @@ def adapt_example(name: str, values: dict[str, Any]) -> dict:
 
 def array_values(
     name: str, input_shape: Sequence[int],
-    target_shape: Optional[Sequence[int]]
+    target_shape: Optional[Sequence[int]] = None,
+    outputs: Optional[int] = None
 ) -> dict[str, int]:
     """
     数値の配列の雛形の, 入力と正解の形に合わせた引数の値を求める関数
@@ -253,51 +276,53 @@ def array_values(
     Parameters
     ----------
     name: str
-        雛形の名前 (ARRAY_AXES にある同梱の例)
+        雛形の名前 (ARRAY_AXES か VALUE_AXES にある同梱の例)
     input_shape: Sequence[int]
         入力の 1 件の形. (チャンネル, 空間...) の順で, バッチの軸は除く
-    target_shape: Optional[Sequence[int]]
-        正解の 1 件の形 (並びは入力と同じ. 正解の無いデータセットは None)
+    target_shape: Optional[Sequence[int]] = None
+        正解の 1 件の形 (並びは入力と同じ. 正解の配列の無いデータセットは
+        None)
+    outputs: Optional[int] = None
+        1 件に出す数の個数 (クラスの数, 値の数か分位点の数. VALUE_AXES の
+        雛形だけが使う)
 
     Returns
     ----------
     values: dict[str, int]
         引数の名前ごとの値 (チャンネルの数は channels_in と channels_out,
-        正解の大きさは空間が 2 次元なら height と width, 1 次元なら length)
+        正解の大きさは空間が 2 次元なら height と width, 1 次元なら length.
+        VALUE_AXES の雛形は channels_in と outputs)
 
     Raises
     ----------
     KeyError
         数値の配列の雛形でない場合
     ValueError
-        正解の形が無い場合, 形を読めない場合, 空間の軸の数が雛形と違う場合と,
-        入力が小さすぎる場合
+        雛形が要る正解の形か出力の数が無い場合, 形を読めない場合, 空間の軸の
+        数が雛形と違う場合と, 入力が小さすぎる場合
     """
     # 雛形の確認と, 形の読み取り
+    if name in VALUE_AXES:
+        return single_values(name, input_shape, outputs)
     if name not in ARRAY_AXES:
         raise KeyError(
             f"{name} は数値の配列の雛形ではありません (雛形: "
-            f"{'、'.join(ARRAY_AXES)})。"
+            f"{'、'.join([*ARRAY_AXES, *VALUE_AXES])})。"
         )
     if target_shape is None:
+        single = "、".join(fitting_templates(len(ARRAY_AXES[name]), VALUE_AXES))
         raise ValueError(
             f"正解の配列の形がありません。{name} は、入力の配列から正解の配列"
             "を出すように学ぶ雛形です。データの分析の段階で正解の配列も選んで、"
-            "データセットを書き出し直してください。"
+            "データセットを書き出し直してください。1 件に 1 つの値やクラスを"
+            f"予測する課題なら、雛形を {single} に替えてください。"
         )
     given = read_array_shape(input_shape, "入力")
     wanted = read_array_shape(target_shape, "正解")
 
     # 空間の軸の数と, 縮められる大きさかの確認
     check_array_axes(name, len(given) - 1, len(wanted) - 1)
-    if min(given[1:]) < MIN_ARRAY_SIZE:
-        raise ValueError(
-            f"入力の配列の空間の大きさ {size_text(given[1:])} が小さすぎます。"
-            f"{name} は 1/4 まで縮めて特徴を取るので、空間の軸がどれも "
-            f"{MIN_ARRAY_SIZE} 以上の、細かく刻んだ配列を使ってください。短い軸"
-            "が空間でなくチャンネルなら、データの分析の段階でチャンネルの軸を"
-            "選び直してください。"
-        )
+    check_array_size(name, given[1:])
 
     # チャンネルの数と, 正解の空間の大きさ
     values = {
@@ -306,6 +331,149 @@ def array_values(
     }
 
     return values
+
+
+def single_values(
+    name: str, input_shape: Sequence[int], outputs: Optional[int]
+) -> dict[str, int]:
+    """
+    1 件に 1 つの値やクラスを出す雛形の, 引数の値を求める関数
+
+    Parameters
+    ----------
+    name: str
+        雛形の名前 (VALUE_AXES にある同梱の例)
+    input_shape: Sequence[int]
+        入力の 1 件の形. (チャンネル, 空間...) の順で, バッチの軸は除く
+    outputs: Optional[int]
+        1 件に出す数の個数
+
+    Returns
+    ----------
+    values: dict[str, int]
+        channels_in と outputs
+
+    Raises
+    ----------
+    ValueError
+        出力の数が無いか 1 以上の整数でない場合, 形を読めない場合, 空間の軸の
+        数が雛形と違う場合と, 入力が小さすぎる場合
+    """
+    # 出力の数の確認 (真偽値と小数は断る)
+    if outputs is None:
+        raise ValueError(
+            f"出力の数がありません。{name} には、クラスを予測するならクラスの数、"
+            "値を予測するなら値の数を渡してください。"
+        )
+    if isinstance(outputs, bool) or not isinstance(outputs, Integral) or (
+        outputs < 1
+    ):
+        raise ValueError(
+            f"出力の数 {outputs} を読めません。1 以上の整数にしてください。"
+        )
+
+    # 形の読み取りと, 空間の軸の数と大きさの確認
+    given = read_array_shape(input_shape, "入力")
+    axes = len(given) - 1
+    if axes != VALUE_AXES[name]:
+        extra = COUNTED_SHAPE if axes == VALUE_AXES[name] + 1 else ""
+        raise ValueError(axes_message(name, axes, VALUE_AXES) + extra)
+    check_array_size(name, given[1:])
+    values = {"channels_in": given[0], "outputs": int(outputs)}
+
+    return values
+
+
+def fitting_templates(given: int, axes: dict[str, int]) -> list[str]:
+    """
+    空間の軸の数に合う雛形の名前を返す関数
+
+    Parameters
+    ----------
+    given: int
+        入力の空間の軸の数
+    axes: dict[str, int]
+        雛形ごとの空間の軸の数
+
+    Returns
+    ----------
+    names: list[str]
+        合う雛形の名前 (無ければ空)
+    """
+    names = [name for name, count in axes.items() if count == given]
+
+    return names
+
+
+def axes_message(name: str, given: int, axes: dict[str, int]) -> str:
+    """
+    空間の軸の数が雛形と違うことと, 直し方の文を返す関数
+
+    Parameters
+    ----------
+    name: str
+        選んだ雛形の名前
+    given: int
+        入力の空間の軸の数
+    axes: dict[str, int]
+        替える先に選べる雛形ごとの, 空間の軸の数 (選んだ雛形も含む)
+
+    Returns
+    ----------
+    message: str
+        画面の文
+    """
+    # 軸の数に合う雛形があればその名前, 無ければ形の直し方
+    fitting = fitting_templates(given, axes)
+    if fitting:
+        advice = f"雛形を {'、'.join(fitting)} に替えてください。"
+    elif given == 0:
+        advice = (
+            "データの分析の段階で、チャンネルの軸の選び方を確認してください。"
+            "位置や時刻の並びでない数値なら、表の列として扱ってください。"
+        )
+    else:
+        advice = (
+            f"空間の軸が {given} の配列に使える雛形はありません。断面ごとに "
+            "1 件に分けて、空間の軸を 2 にしてください。"
+        )
+    message = (
+        f"配列の空間の軸の数が {given} なので、空間の軸が {axes[name]} の配列に"
+        f"使う {name} には合いません。{advice}"
+    )
+
+    return message
+
+
+def check_array_size(name: str, sizes: Sequence[int]) -> None:
+    """
+    入力の空間の大きさが, 雛形で縮められる大きさかを確かめる関数
+
+    Parameters
+    ----------
+    name: str
+        雛形の名前
+    sizes: Sequence[int]
+        入力の空間の軸ごとの大きさ
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    ValueError
+        MIN_ARRAY_SIZE より小さい軸がある場合
+    """
+    # 短い軸は, チャンネルの軸の選び違いのことがある
+    if min(sizes) < MIN_ARRAY_SIZE:
+        raise ValueError(
+            f"入力の配列の空間の大きさ {size_text(sizes)} が小さすぎます。"
+            f"{name} は 1/4 まで縮めて特徴を取るので、空間の軸がどれも "
+            f"{MIN_ARRAY_SIZE} 以上の、細かく刻んだ配列を使ってください。短い軸"
+            "が空間でなくチャンネルなら、データの分析の段階でチャンネルの軸を"
+            "選び直してください。"
+        )
 
 
 def read_array_shape(shape: Sequence[int], label: str) -> tuple[int, ...]:
@@ -371,10 +539,7 @@ def check_array_axes(name: str, given: int, wanted: int) -> None:
     """
     # 軸が雛形より 1 つ多いのは, 先頭に件の軸を残した形のことがある
     axes = len(ARRAY_AXES[name])
-    extra = (
-        "渡した形の先頭が件の数かバッチの大きさなら、それを除いた 1 件の形を"
-        "渡してください。" if axes + 1 in (given, wanted) else ""
-    )
+    extra = COUNTED_SHAPE if axes + 1 in (given, wanted) else ""
 
     # 入力と正解で違うのは, チャンネルの軸の選び違いが多いので先に案内
     if given != wanted:
@@ -387,26 +552,8 @@ def check_array_axes(name: str, given: int, wanted: int) -> None:
     if given == axes:
         return
 
-    # 軸の数に合う雛形があればその名前, 無ければ形の直し方
-    fitting = [
-        other for other, names in ARRAY_AXES.items() if len(names) == given
-    ]
-    if fitting:
-        advice = f"雛形を {'、'.join(fitting)} に替えてください。"
-    elif given == 0:
-        advice = (
-            "データの分析の段階で、チャンネルの軸の選び方を確認してください。"
-            "位置や時刻の並びでない数値なら、表の列として扱ってください。"
-        )
-    else:
-        advice = (
-            f"空間の軸が {given} の配列に使える雛形はありません。断面ごとに "
-            "1 件に分けて、空間の軸を 2 にしてください。"
-        )
-    raise ValueError(
-        f"配列の空間の軸の数が {given} なので、空間の軸が {axes} の配列に使う "
-        f"{name} には合いません。{advice}{extra}"
-    )
+    counts = {other: len(names) for other, names in ARRAY_AXES.items()}
+    raise ValueError(axes_message(name, given, counts) + extra)
 
 
 def size_text(sizes: Sequence[int]) -> str:

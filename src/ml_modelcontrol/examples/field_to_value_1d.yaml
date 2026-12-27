@@ -1,0 +1,83 @@
+format_version: 1
+name: field_to_value_1d
+description: "\
+  数値の配列から、1 件に 1 つの値やクラスを予測する雛形 (空間が 1 次元)。\
+  センサーの信号から故障の種類を分ける、スペクトルから濃度を求めるなど、\
+  並びの全体から 1 つの答えを出す課題に使う。出力の数は、\
+  クラスを予測するならクラスの数、値を予測するなら値の数、\
+  分位点を予測するなら分位点の数にする。入力の長さは 4 以上にする。\
+  並びを 4 つの区間にまとめてから答えを出す。1 か所の特徴を求めるのに使うのは、\
+  まわり 46 点まで。もっと長い周期で決まる課題では、\
+  畳み込みの kernel_size と padding を大きくする。学習の step では、\
+  クラスなら cross entropy、値なら標準化した正解との MSE か L1、\
+  分位点なら pinball loss を計算する。既製の重みは読まない。\
+  チャンネルの数と出力の数は、array_values で求めて adapt_example に\
+  渡すと合わせられる。"
+inputs:
+  x: {shape: [4, 1, 256], ui: {x: 0, y: 80}}
+nodes:
+  conv1:
+    unit: nn.Conv1d
+    params: {in_channels: 1, out_channels: 24, kernel_size: 7, padding: 3}
+    inputs: x
+    ui: {x: 220, y: 80}
+  act1:
+    unit: nn.GELU
+    inputs: conv1
+    ui: {x: 470, y: 80}
+  pool1:
+    unit: nn.MaxPool1d
+    params: {kernel_size: 2}
+    inputs: act1
+    ui: {x: 720, y: 80}
+  conv2:
+    unit: nn.Conv1d
+    params: {in_channels: 24, out_channels: 48, kernel_size: 7, padding: 3}
+    inputs: pool1
+    ui: {x: 970, y: 80}
+  act2:
+    unit: nn.GELU
+    inputs: conv2
+    ui: {x: 1220, y: 80}
+  pool2:
+    unit: nn.MaxPool1d
+    params: {kernel_size: 2}
+    inputs: act2
+    ui: {x: 1470, y: 80}
+  conv3:
+    unit: nn.Conv1d
+    params: {in_channels: 48, out_channels: 48, kernel_size: 7, padding: 3}
+    inputs: pool2
+    ui: {x: 1720, y: 80}
+  act3:
+    unit: nn.GELU
+    inputs: conv3
+    ui: {x: 1970, y: 80}
+  gap:
+    unit: nn.AdaptiveAvgPool1d
+    params: {output_size: 4}
+    inputs: act3
+    ui: {x: 2220, y: 80}
+  flat:
+    unit: nn.Flatten
+    inputs: gap
+    ui: {x: 2470, y: 80}
+  fc1:
+    unit: nn.Linear
+    params: {in_features: 192, out_features: 64}
+    inputs: flat
+    ui: {x: 2720, y: 80}
+  fc1_act:
+    unit: nn.GELU
+    inputs: fc1
+    ui: {x: 2970, y: 80}
+  head:
+    unit: nn.Linear
+    params: {in_features: 64, out_features: 1}
+    inputs: fc1_act
+    ui: {x: 3220, y: 80}
+outputs:
+  y: head
+ui:
+  outputs:
+    y: {x: 3470, y: 80}
