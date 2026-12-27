@@ -253,7 +253,8 @@ def default_spec(
     合の層の活性化関数を sin に替え, その細かさから学び始める. 山と谷の 1 組
     を 1 回と数える (sin の 1 周期). 座標ごとに違う回数を書ける. 範囲を書か
     ない座標では, -1 から 1 の間の回数とみなす. 複素数を受け取るモデルには書
-    けない
+    けない. 一緒に渡す座標以外の数は, 大きさ 1 ほどに直して渡す (温度 300 のよ
+    うな大きな値のままでは, sin のモデルの誤差が大きくなる)
 
     バッチの軸の前には, (時刻, バッチ, 列) のように軸を足して渡せる. 足せる
     のは, 受け取るものも出すものも, 数の並び (行列と数 1 つを含む), 座標,
@@ -738,11 +739,18 @@ def read_outputs(outputs: Any, received: list[Part]) -> list[Part]:
     Raises
     ----------
     ValueError
-        1 つも無い場合, 読めないものがある場合, 種類に座標を選んだ場合と,
-        範囲を読めない場合
+        1 つも無い場合, 読めないものがある場合, 種類に座標を選んだ場合, 上下
+        する回数を書いた場合と, 範囲を読めない場合
     """
     if not isinstance(outputs, Mapping) or not outputs:
         raise ValueError("出すものを 1 つ以上書いてください。")
+    for name, item in outputs.items():
+        if isinstance(item, Mapping) and CYCLE_KEY in item:
+            raise ValueError(
+                f"出すもの {name} には、cycles を書けません。値が上下する回数 "
+                "(山と谷の 1 組で 1 回) は、受け取るもののうち座標の方に書いて"
+                "ください。"
+            )
     produced = [
         read_part(name, item, "出すもの", LIMIT_KEYS, "実数の範囲を決めるなら")
         for name, item in outputs.items()

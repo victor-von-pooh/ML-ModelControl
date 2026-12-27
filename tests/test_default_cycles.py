@@ -91,6 +91,15 @@ def test_first_layer_moves_as_many_times() -> None:
                           atol=1e-3)
 
 
+def test_tiny_cycles_keep_coordinate() -> None:
+    """
+    とても小さい回数を書いても, 掛ける数が 0 に丸まらず, 座標が残る
+    """
+    spec = default_spec({"x": {**WAVY, "cycles": 1e-9}}, {"u": {"shape": [1]}})
+    factor = spec["nodes"]["x_cycles"]["params"]["factor"]
+    assert factor == pytest.approx(math.pi * 1e-9 / 2.5, rel=1e-5)
+
+
 def test_derivatives_and_code() -> None:
     """
     2 回微分した値が消えず, NumPy の数で書いた回数も YAML に残り, 書き出した
@@ -174,7 +183,8 @@ def test_unreadable_cycles(inputs: dict[str, Any], message: str) -> None:
 
 def test_cycles_are_not_for_outputs() -> None:
     """
-    出すものには, 上下する回数を書けない
+    出すものに上下する回数を書くと, 座標の方に書くように伝える
     """
-    with pytest.raises(ValueError, match="shape と kind"):
-        default_spec({"x": {"shape": [1]}}, {"u": {"shape": [1], "cycles": 3}})
+    with pytest.raises(ValueError, match="u には、cycles.*座標の方に") as error:
+        default_spec({"x": WAVY}, {"u": {"shape": [1], "cycles": 3}})
+    assert_screen_sentence(str(error.value))
