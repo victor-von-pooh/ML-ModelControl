@@ -57,12 +57,13 @@ LIMIT_KEYS = ("low", "high")
 
 @dataclass
 class Part:
-    # 受け取るものか出すもの 1 つの, 名前, 種類, 1 件の形と, 座標の範囲
-    # (下の端, 上の端. 書いていなければ None)
+    # 受け取るものか出すもの 1 つの, 名前, 種類, 1 件の形, 座標の範囲 (下の
+    # 端, 上の端. 書いていなければ None) と, 値が複素数か
     name: str
     kind: str
     shape: tuple[int, ...]
     limits: Optional[tuple[Union[int, float], Union[int, float]]] = None
+    complex: bool = False
 
 
 @dataclass
@@ -82,16 +83,18 @@ class Field:
 
 @dataclass
 class Draft:
-    # 書きかけの定義のノードと, 使った名前 (入力の名前を含む)
+    # 書きかけの定義のノードと, 使った名前 (入力の名前を含む). complex なら,
+    # 途中の値も重みも複素数にする
     width: int
     depth: int
     activation: str
+    complex: bool = False
     nodes: dict[str, dict] = field(default_factory=dict)
     taken: set[str] = field(default_factory=set)
 
     def add(
-        self, name: str, unit: str, source: Union[str, list[str]],
-        **params: Any
+        self, name: str, unit: str,
+        source: Union[str, list[str], dict[str, str]], **params: Any
     ) -> str:
         """
         ノードを 1 つ足す関数
@@ -102,8 +105,9 @@ class Draft:
             付けたい名前 (使った名前と重なるときは, 後ろに番号を付ける)
         unit: str
             部品の名前
-        source: Union[str, list[str]]
-            入力元の名前 (並びなら, 複数を受け取る部品に全てつなぐ)
+        source: Union[str, list[str], dict[str, str]]
+            入力元の名前 (並びなら, 複数を受け取る部品に全てつなぐ. 辞書な
+            ら, 部品が受け取る値の名前ごとにつなぐ)
         **params: Any
             部品の引数
 
@@ -123,7 +127,7 @@ class Draft:
         if params:
             self.nodes[node]["params"] = params
         self.nodes[node]["inputs"] = (
-            source if isinstance(source, str) else {"xs": list(source)}
+            {"xs": list(source)} if isinstance(source, list) else source
         )
 
         return node
@@ -136,7 +140,9 @@ class Draft:
         重みを持つ層と活性化関数を続けて足す関数
 
         活性化関数は, 式の中で出力を入力で 2 回微分しても値が消えないように,
-        滑らかなものだけを使う (ReLU は 2 回微分すると 0 になる)
+        滑らかなものだけを使う (ReLU は 2 回微分すると 0 になる). 複素数の計
+        算では, 活性化関数を, 位相を残したまま大きさだけを変える
+        complex.Cardioid に替える
 
         Parameters
         ----------
@@ -156,11 +162,32 @@ class Draft:
         node: str
             活性化関数のノードの名前
         """
+        if self.complex:
+            unit, activation = as_complex(unit), "complex.Cardioid"
         node = self.add(
             f"{name}_act", activation, self.add(name, unit, source, **params)
         )
 
         return node
+
+
+def as_complex(unit: str) -> str:
+    """
+    実数の層の部品の名前を, 複素数の重みの部品の名前にする関数
+
+    Parameters
+    ----------
+    unit: str
+        nn.Linear, nn.Conv1d, nn.Conv2d, nn.Conv3d のどれか
+
+    Returns
+    ----------
+    name: str
+        例: complex.Linear
+    """
+    name = f"complex.{unit.removeprefix('nn.')}"
+
+    return name
 
 
 def default_spec(
@@ -186,6 +213,14 @@ def default_spec(
     活性化関数は何回でも微分できるものだけを使うので, 出力を座標で 2 回微分
     する式も学べる. 座標があるときは, 全結合の層に tanh を使う
 
+    電波や光の波のような複素数の値には, complex に True と書く. 複素数を受け
+    取るモデルは, 途中の値も重みも複素数のまま計算し, 活性化関数を, 位相を残
+    して大きさだけを変える complex.Cardioid に替える. 一緒に受け取る実数は,
+    虚部が 0 の複素数にして混ぜる. 実数を出すときは, 実部, 虚部, 大きさから
+    求める. 受け取るのが実数だけで複素数を出すモデルは, 途中を実数で計算し,
+    最後の層で実部と虚部を別々に出す. 複素数の重みは 1 つが 2 つの数 (実部と
+    虚部) を持つので, 同じ width でも, 実数のモデルより 2 倍ほど大きくなる
+
     座標は, low と high に範囲を書くと, モデルの先頭で -1 から 1 に直す
     (範囲は定義に残り, 出力は元の座標で微分できる). ほかの値の標準化は
     しない. 範囲を書かない座標と数の並びは, -1 から 1 ほどの範囲にそろえて
@@ -205,10 +240,11 @@ def default_spec(
         (バッチ,) で渡すなら []) と kind (KIND_NAMES の種類. 省くと
         guess_input の決まりで決める). 座標には, 範囲の low と high も
         書ける (例: {"shape": [1], "kind": "coordinate", "low": 0,
-        "high": 100})
+        "high": 100}). 座標のほかは, 複素数なら complex に True を書く
+        (例: {"shape": [1, 64], "kind": "wave", "complex": True})
     outputs: Mapping[str, Mapping]
         出すものの名前ごとの shape と kind (省くと guess_output の決まりで
-        決める. 座標は選べない)
+        決める. 座標は選べない). 複素数なら complex に True を書く
     width: int = 64
         特徴の幅 (全結合の層の幅と, 畳み込みのチャンネルの数の上限)
     depth: int = 3
@@ -222,8 +258,8 @@ def default_spec(
     Raises
     ----------
     ValueError
-        名前, 形, 種類, 範囲, width, depth を読めない場合と, 受け取るものか
-        出すものが無い場合
+        名前, 形, 種類, 範囲, complex, width, depth を読めない場合と, 受け
+        取るものか出すものが無い場合
     """
     # 名前と形と種類の読み取り
     for label, value in (("width", width), ("depth", depth)):
@@ -236,6 +272,7 @@ def default_spec(
     given_coordinate = any(part.kind == "coordinate" for part in received)
     draft = Draft(
         int(width), int(depth), "nn.Tanh" if given_coordinate else "nn.GELU",
+        any(part.complex for part in received),
         taken={part.name for part in received}
     )
     fields = read_fields(draft, received, produced)
@@ -261,7 +298,10 @@ def default_spec(
         "format_version": 1, "name": "default",
         "description": describe_parts(received, produced),
         "inputs": {
-            part.name: {"shape": [2, *part.shape]} for part in received
+            part.name: {
+                "shape": [2, *part.shape],
+                **({"dtype": "complex64"} if part.complex else {})
+            } for part in received
         },
         "nodes": draft.nodes, "outputs": heads
     }
@@ -329,9 +369,11 @@ def read_part(
 
     # 項目と形
     if not isinstance(item, Mapping) or not {"shape"} <= set(item) <= {
-        "shape", "kind", *extra
+        "shape", "kind", "complex", *extra
     }:
-        more = f"。座標なら {' と '.join(extra)} も書けます" if extra else ""
+        more = "。複素数なら complex も書けます" + (
+            f"。座標なら {' と '.join(extra)} も書けます" if extra else ""
+        )
         raise ValueError(
             f"{label} {name} は、shape と kind (省略可) の辞書にしてください"
             f"{more}。"
@@ -361,7 +403,19 @@ def read_part(
                 "で書いてください。"
             )
 
-    part = Part(name, kind, sizes)
+    # 値が複素数か
+    imaginary = item.get("complex", False)
+    if not isinstance(imaginary, bool):
+        raise ValueError(
+            f"{label} {name} の complex は、true か false にしてください: "
+            f"{imaginary!r}。"
+        )
+    if imaginary and kind == "coordinate":
+        raise ValueError(
+            f"{label} {name} は座標なので、complex を書けません。複素数の値な"
+            "ら kind を vector にしてください。"
+        )
+    part = Part(name, kind, sizes, complex=imaginary)
 
     return part
 
@@ -459,7 +513,9 @@ def read_inputs(inputs: Any) -> list[Part]:
     single = all(math.prod(part.shape) == 1 and len(part.shape) < 2
                  for part in received)
     for part in received:
-        part.kind = part.kind or guess_input(part.shape, single)
+        part.kind = part.kind or guess_input(
+            part.shape, single and not part.complex
+        )
         part.limits = read_limits(part, inputs[part.name])
 
     return received
@@ -586,6 +642,37 @@ def field_shape(part: Part) -> tuple[int, ...]:
     return shape
 
 
+def enter_part(draft: Draft, part: Part) -> str:
+    """
+    受け取るものを, 最初の層が読める値にする関数
+
+    範囲を書いた座標は -1 から 1 に直す. 複素数の計算に混ぜる実数の値は, 虚
+    部が 0 の複素数にする
+
+    Parameters
+    ----------
+    draft: Draft
+        書きかけの定義 (ノードを足す)
+    part: Part
+        受け取るもの
+
+    Returns
+    ----------
+    node: str
+        最初の層が読む, 入力かノードの名前
+    """
+    node = part.name
+    if part.limits:
+        low, high = part.limits
+        node = draft.add(f"{node}_range", "op.Rescale", node, low=low,
+                         high=high)
+    if draft.complex and not part.complex:
+        node = draft.add(f"{part.name}_complex", "complex.FromRealImag",
+                         {"real": node})
+
+    return node
+
+
 def read_fields(
     draft: Draft, received: list[Part], produced: list[Part]
 ) -> list[Field]:
@@ -613,7 +700,7 @@ def read_fields(
         if part.kind not in (*CHANNEL_FIRST, *CHANNEL_LAST):
             continue
         channels, *sizes = field_shape(part)
-        node = part.name
+        node = enter_part(draft, part)
         if part.kind in CHANNEL_LAST:
             node = draft.add(f"{node}_swap", "op.Transpose", node, dim0=1,
                              dim1=2)
@@ -817,7 +904,7 @@ def read_points(draft: Draft, part: Part) -> str:
     """
     # 全結合は最後の軸にかかるので, 点ごとに同じ重みで読む
     first = draft.layer(
-        f"{part.name}_point1", "nn.Linear", part.name,
+        f"{part.name}_point1", "nn.Linear", enter_part(draft, part),
         in_features=part.shape[1], out_features=draft.width
     )
     node = draft.layer(
@@ -857,11 +944,7 @@ def mix_features(
     for part in received:
         if part.kind not in ("vector", "coordinate"):
             continue
-        node = part.name
-        if part.limits:
-            low, high = part.limits
-            node = draft.add(f"{node}_range", "op.Rescale", node, low=low,
-                             high=high)
+        node = enter_part(draft, part)
         if not part.shape:
             node = draft.add(f"{node}_column", "nn.Unflatten", node, dim=-1,
                              unflattened_size=[-1, 1])
@@ -882,8 +965,12 @@ def mix_features(
             in_features=cells, out_features=draft.width
         ), draft.width, ()))
     for name, node in clouds.items():
+        # 複素数には大小が無いので, 平均でまとめる
+        label, unit = ("mean", "op.Mean") if draft.complex else (
+            "max", "op.Max"
+        )
         ends.append(Feature(
-            draft.add(f"{name}_max", "op.Max", node, dim=-2), draft.width, ()
+            draft.add(f"{name}_{label}", unit, node, dim=-2), draft.width, ()
         ))
 
     # ほかの特徴とつなぐ数の並びは, 特徴の数の差で埋もれないよう幅をそろえる
@@ -900,6 +987,54 @@ def mix_features(
             in_features=size, out_features=draft.width
         )
         size = draft.width
+
+    return node
+
+
+def add_head(
+    draft: Draft, part: Part, unit: str, source: str, **params: Any
+) -> str:
+    """
+    特徴から, 実数か複素数の値を出す層を足す関数
+
+    Parameters
+    ----------
+    draft: Draft
+        書きかけの定義 (ノードを足す)
+    part: Part
+        出すもの
+    unit: str
+        実数の層の部品の名前
+    source: str
+        特徴のノードの名前
+    **params: Any
+        層の引数
+
+    Returns
+    ----------
+    node: str
+        値を出すノードの名前
+    """
+    name = part.name
+    if draft.complex == part.complex:
+        node = draft.add(f"{name}_head",
+                         as_complex(unit) if part.complex else unit, source,
+                         **params)
+    elif part.complex:
+        # 途中の値が実数なら, 実部と虚部を別の層で出して組にする
+        node = draft.add(f"{name}_head", "complex.FromRealImag", {
+            side: draft.add(f"{name}_{side}", unit, source, **params)
+            for side in ("real", "imag")
+        })
+    else:
+        # 途中の値が複素数なら, 実部, 虚部, 大きさから実数を出す
+        pair = draft.add(f"{name}_pair", "complex.ToRealImag", source)
+        polar = draft.add(f"{name}_polar", "complex.ToPolar", source)
+        node = draft.add(f"{name}_head", "op.Add", [
+            draft.add(f"{name}_{side}", unit, f"{split}:{side}", **params)
+            for split, side in ((pair, "real"), (pair, "imag"),
+                                (polar, "magnitude"))
+        ])
 
     return node
 
@@ -922,8 +1057,8 @@ def write_vector(draft: Draft, part: Part, shared: str) -> str:
     node: str
         出力のノードの名前
     """
-    node = draft.add(
-        f"{part.name}_head", "nn.Linear", shared, in_features=draft.width,
+    node = add_head(
+        draft, part, "nn.Linear", shared, in_features=draft.width,
         out_features=math.prod(part.shape)
     )
     if not part.shape:
@@ -990,8 +1125,8 @@ def write_points(draft: Draft, part: Part, shared: str, cloud: str) -> str:
         f"{part.name}_fc", "nn.Linear", both, in_features=draft.width,
         out_features=draft.width
     )
-    node = draft.add(
-        f"{part.name}_head", "nn.Linear", hidden, in_features=draft.width,
+    node = add_head(
+        draft, part, "nn.Linear", hidden, in_features=draft.width,
         out_features=part.shape[1]
     )
 
@@ -1044,8 +1179,8 @@ def write_field(
                            feature.channels)
 
     # 値を出す畳み込みと, 時系列の軸の並び
-    node = draft.add(
-        f"{part.name}_head", f"nn.Conv{len(wanted)}d", feature.node,
+    node = add_head(
+        draft, part, f"nn.Conv{len(wanted)}d", feature.node,
         in_channels=feature.channels, out_channels=channels, kernel_size=1
     )
     if part.kind in CHANNEL_LAST:
@@ -1119,7 +1254,8 @@ def climb_levels(
     # 全体の特徴を, 空間の軸を 1 にして全ての位置に足す
     *finer, last = main.levels
     whole = draft.add(
-        f"{name}_fc", "nn.Linear", shared, in_features=draft.width,
+        f"{name}_fc", as_complex("nn.Linear") if draft.complex else
+        "nn.Linear", shared, in_features=draft.width,
         out_features=last.channels
     )
     spread = draft.add(f"{name}_whole", "op.Reshape", whole,
@@ -1210,10 +1346,16 @@ def resize(
     if feature.sizes == sizes:
         return feature
     mode = {1: "linear", 2: "bilinear", 3: "trilinear"}[len(sizes)]
+    node = feature.node
+    if draft.complex:
+        # 補間は複素数を受け取らないので, 実部と虚部を並べて渡す
+        node = draft.add(f"{name}_real", "complex.ToChannels", node)
     node = draft.add(
-        name, "nn.Upsample", feature.node,
+        name, "nn.Upsample", node,
         size=sizes[0] if len(sizes) == 1 else list(sizes), mode=mode
     )
+    if draft.complex:
+        node = draft.add(f"{name}_complex", "complex.FromChannels", node)
     resized = Feature(node, feature.channels, sizes)
 
     return resized
@@ -1244,7 +1386,11 @@ def describe_parts(received: list[Part], produced: list[Part]) -> str:
             shown = f" {sizes}" if math.prod(part.shape) > 1 else ""
             if part.limits:
                 shown += f"、範囲 {part.limits[0]}〜{part.limits[1]}"
-            items.append(f"{part.name} ({KIND_NAMES[part.kind]}{shown})")
+            kind = KIND_NAMES[part.kind]
+            if part.complex:
+                # 「複素数の数の並び」とは書かない
+                kind = "複素数の" + kind.removeprefix("数の")
+            items.append(f"{part.name} ({kind}{shown})")
         lists.append("、".join(items))
     text = (
         "受け取るものと出すものの形から自動で書いた、学習を始めるための出発点。"
