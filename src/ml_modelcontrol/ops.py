@@ -522,6 +522,36 @@ class Exp(nn.Module):
         return output
 
 
+class Sine(nn.Module):
+    def __init__(self, frequency: float = 1.0):
+        # 親クラスのコンストラクタを呼び出す
+        super(Sine, self).__init__()
+
+        # sin の中で掛ける定数を保存
+        self.frequency = frequency
+
+    def forward(self, input: torch.Tensor) -> torch.Tensor:
+        """
+        入力を frequency 倍してから, 要素ごとに sin を取る関数
+
+        座標を受け取る全結合の層の活性化関数に使うと, 値が細かく上下する波や
+        模様も学べる. 何回微分しても滑らかなので, 微分方程式の課題にも使える
+
+        Parameters
+        ----------
+        input: torch.Tensor
+            sin を取るテンソル
+
+        Returns
+        ----------
+        output: torch.Tensor
+            同じ形の, -1 から 1 のテンソル
+        """
+        output = torch.sin(self.frequency * input)
+
+        return output
+
+
 class Scale(nn.Module):
     def __init__(self, factor: float = 1.0):
         # 親クラスのコンストラクタを呼び出す
