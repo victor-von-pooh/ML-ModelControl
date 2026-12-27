@@ -340,6 +340,71 @@ def test_batch_norm_whitens() -> None:
     assert_screen_sentence(str(error.value))
 
 
+def test_batch_norm_proportional_parts() -> None:
+    """
+    実部と虚部が比例する大きい値でも, バッチ正規化の出力, 勾配, 記録に nan が
+    出ないことを, 組み立てたモデルと書き出したコードの両方で確かめる関数
+
+    実数だけのデータに複素数の倍率を掛けると, 実部と虚部は必ず比例する
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 幅 1000 の実数から, チャンネルごとに位相だけが違う波を作るモデル
+    spec = {
+        "format_version": 1,
+        "name": "proportional",
+        "inputs": {"x": {"shape": [8, 1, 64]}},
+        "nodes": {
+            "start": {
+                "unit": "complex.FromRealImag", "inputs": {"real": "x"}
+            },
+            "conv": {
+                "unit": "complex.Conv1d",
+                "params": {
+                    "in_channels": 1, "out_channels": 16, "kernel_size": 1
+                },
+                "inputs": "start"
+            },
+            "norm": {
+                "unit": "complex.BatchNorm", "params": {"num_features": 16},
+                "inputs": "conv"
+            }
+        },
+        "outputs": {"y": "norm"}
+    }
+    space: dict = {}
+    exec(compile(export_python(spec), "exported.py", "exec"), space)
+    model = build_model(spec, seed=0)
+    exported = space["Model"]()
+    exported.load_state_dict(model.state_dict())
+    value = 1000.0 * random_complex(8, 1, 64).real
+
+    # 学習のときの出力, 勾配と記録. 比例する値は 1 つの向きにしか広がらない
+    # ので, 大きさの 2 乗の平均は, 2 つの向きに広がる値の 1 の半分
+    for module in (model, exported):
+        output = module(value)
+        assert torch.isfinite(torch.view_as_real(output)).all()
+        power = output.abs().square().mean().item()
+        assert power == pytest.approx(0.5, rel=0.01)
+        output.abs().square().mean().backward()
+        for part in (*module.parameters(), *module.buffers()):
+            for tensor in (part, part.grad):
+                assert tensor is None or torch.isfinite(tensor).all()
+
+    # 評価のときの出力 (学習のときの記録を使う)
+    model.eval()
+    exported.eval()
+    output = model(value)
+    assert torch.isfinite(torch.view_as_real(output)).all()
+    assert torch.allclose(exported(value), output)
+
+
 def test_activations() -> None:
     """
     活性化関数の計算を, 手で計算した値と比べる関数
@@ -549,6 +614,35 @@ def test_infer_errors() -> None:
     }
     assert "実数だけ" not in infer(spec)["nodes"]["act"]["error"]
 
+    # 複素数も通す層の形の食い違いと, 複素数の部分モデルの中の形の食い違い
+    # でも, 型の案内を出さない
+    spec = copy.deepcopy(CHAIN)
+    spec["nodes"]["act"] = {
+        "unit": "nn.Unflatten",
+        "params": {"dim": 1, "unflattened_size": [3, 2]}, "inputs": "norm"
+    }
+    assert "実数だけ" not in infer(spec)["nodes"]["act"]["error"]
+    spec = copy.deepcopy(CHAIN)
+    spec["format_version"] = 2
+    spec["subgraphs"] = {"block": {
+        "inputs": {"x": {"shape": [4, 3, 16], "dtype": "complex64"}},
+        "nodes": {"conv": {**CHAIN["nodes"]["conv"], "params": {
+            "in_channels": 3, "out_channels": 4, "kernel_size": 3
+        }}},
+        "outputs": {"out": "conv"}
+    }}
+    spec["nodes"]["act"] = {"unit": "sub.block", "inputs": "norm"}
+    assert "実数だけ" not in infer(spec)["nodes"]["act"]["error"]
+
+    # 大小の無い複素数の最大値は, 大きさに直す案内
+    spec = copy.deepcopy(CHAIN)
+    spec["nodes"]["act"] = {
+        "unit": "op.Max", "params": {"dim": 1}, "inputs": "norm"
+    }
+    error = infer(spec)["nodes"]["act"]["error"]
+    assert "complex.ToPolar" in error and "実数だけ" not in error
+    assert_screen_sentence(error.partition(" → ")[2])
+
     # 選択肢に無い値と, 使えない dtype は計算の前に確認
     spec = copy.deepcopy(CHAIN)
     spec["nodes"]["conv"]["params"]["init_criterion"] = "xavier"
@@ -556,6 +650,51 @@ def test_infer_errors() -> None:
     spec = copy.deepcopy(CHAIN)
     spec["inputs"]["x"]["dtype"] = "complex128"
     assert [issue["code"] for issue in validate(spec)] == ["invalid_dtype"]
+
+
+@pytest.mark.parametrize("unit", [
+    "nn.Tanh", "nn.Sigmoid", "nn.SiLU", "nn.Tanhshrink"
+])
+def test_complex_activation_warning(unit: str) -> None:
+    """
+    複素数では出力がとても大きくなり得る活性化関数に, 複素数を入力したとき
+    だけ注意が出ることを確かめる関数
+
+    Parameters
+    ----------
+    unit: str
+        活性化関数の部品の名前
+
+    Returns
+    ----------
+    None
+    """
+    # 入力の大きさが 5 未満でも, 出力が 100 を超える値がある
+    layer = getattr(nn, unit.removeprefix("nn."))()
+    points = torch.polar(torch.tensor(1.0), torch.tensor(math.pi / 2)) * (
+        torch.tensor([math.pi / 2, math.pi]) - 0.005
+    )
+    assert layer(points).abs().max() > 100
+
+    # 計算はでき, 直し方の分かる注意が 1 つだけ出る
+    spec = copy.deepcopy(CHAIN)
+    spec["nodes"]["act"]["unit"] = unit
+    result = infer(spec)
+    assert result["ok"]
+    [issue] = result["issues"]
+    assert (issue["severity"], issue["code"], issue["node"]) == (
+        "warning", "complex_activation", "act"
+    )
+    assert "complex.Cardioid" in issue["message"]
+    assert "complex.ToChannels" in issue["message"]
+    assert_screen_sentence(issue["message"])
+
+    # 注意の案内どおりに実部と虚部を分けて通すと, 注意は出ない
+    spec["nodes"]["split"] = {"unit": "complex.ToChannels", "inputs": "norm"}
+    spec["nodes"]["bound"] = {"unit": unit, "inputs": "split"}
+    spec["nodes"]["act"] = {"unit": "complex.FromChannels", "inputs": "bound"}
+    result = infer(spec)
+    assert result["ok"] and result["issues"] == []
 
 
 def test_frozen_batch_norm_warning() -> None:
@@ -904,6 +1043,53 @@ def test_wave_example_with_real_input() -> None:
         result = infer(spec)
         assert result["ok"], result
         assert result["outputs"]["y"]["dtype"] == "complex64"
+
+
+def test_wave_example_with_channel_pairs() -> None:
+    """
+    例の説明どおりに, 実部と虚部を別々のチャンネルに並べたデータを受け取り,
+    同じ並べ方で出すモデルに替えられることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    for name, space in (("wave_to_wave_2d", (16, 20)),
+                        ("wave_to_wave_1d", (40,))):
+        assert "complex.FromChannels、後ろに complex.ToChannels" in (
+            load_example(name)["description"]
+        )
+
+        # 複素数で 2 チャンネルのデータを, 実数の 4 チャンネルに並べた入力
+        shape = (2, *space)
+        plain = adapt_example(name, array_values(name, shape, shape))
+        spec = copy.deepcopy(plain)
+        spec["inputs"]["x"] = {"shape": [4, 4, *space], "dtype": "float32"}
+        spec["nodes"]["start"] = {
+            "unit": "complex.FromChannels", "inputs": "x"
+        }
+        spec["nodes"]["lift"]["inputs"] = "start"
+        spec["nodes"]["x_split"]["inputs"] = "start"
+        spec["nodes"]["end"] = {
+            "unit": "complex.ToChannels", "inputs": spec["outputs"]["y"]
+        }
+        spec["outputs"]["y"] = "end"
+        assert validate(spec) == []
+        assert infer(spec)["ok"]
+
+        # 複素数のまま計算したモデルの出力を並べた値と同じ
+        value = random_complex(3, *shape)
+        output = build_model(spec, seed=0)(
+            torch.cat([value.real, value.imag], dim=1)
+        )
+        wanted = build_model(plain, seed=0)(value)
+        assert torch.allclose(
+            output, torch.cat([wanted.real, wanted.imag], dim=1)
+        )
 
 
 def test_real_example_between_channels() -> None:

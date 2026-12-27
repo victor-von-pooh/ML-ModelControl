@@ -377,7 +377,12 @@ class ComplexBatchNorm(nn.Module):
         real_var = cov[:, 0] + self.eps
         imag_var = cov[:, 1] + self.eps
         cross = cov[:, 2]
-        root = (real_var * imag_var - cross.square()).sqrt()
+        # 行列式の平方根. 実部と虚部が比例する大きい値では, 行列式が 32 bit の
+        # 丸めで負になり平方根が nan になるので, 分散の積の百万分の一を下限に
+        product = real_var * imag_var
+        root = torch.maximum(
+            product - cross.square(), 1e-6 * product
+        ).sqrt()
         scale = 1.0 / (root * (real_var + imag_var + 2.0 * root).sqrt())
         to_real = ((imag_var + root) * scale).view(shape)
         to_imag = ((real_var + root) * scale).view(shape)
