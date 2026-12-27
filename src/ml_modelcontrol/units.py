@@ -5,6 +5,7 @@ from typing import Callable, Optional, Union
 from torch import nn
 
 from ml_modelcontrol import ops
+from ml_modelcontrol.complex_units import load_complex_units
 from ml_modelcontrol.external import (
     load_geometric_units, load_huggingface_units
 )
@@ -469,12 +470,13 @@ def load_builtin_units() -> None:
         return
     LOADED["done"] = True
 
-    # torch.nn の層, 演算, 外部のライブラリの部品の登録
+    # torch.nn の層, 演算, 複素数の部品, 外部のライブラリの部品の登録
     for cls in torch_unit_classes():
         register_torch_unit(cls)
     for name, cls, description, variadic in OPS:
         register_op(name, cls, description, variadic)
     load_quantize_units()
+    load_complex_units()
     load_geometric_units()
     load_huggingface_units()
     load_library_units()
@@ -687,7 +689,7 @@ def registered_names() -> list[str]:
 # 部品が増えた場合に重ならないため)
 BUILTIN_PREFIXES = {
     "nn", "op", "pyg", "hf", "tv", "timm", "audio", "einops", "kornia",
-    "monai", "smp", "sub"
+    "monai", "smp", "sub", "complex"
 }
 
 # 自作の部品の名前 (識別子を . でつないだもの)

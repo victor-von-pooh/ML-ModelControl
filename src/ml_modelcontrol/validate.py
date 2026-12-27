@@ -32,7 +32,9 @@ EXPORT_NAMES = {"self", "torch", "nn", "ops", "result", "_pick"}
 COMBINING_UNITS = {"op.Add", "op.Multiply", "op.Concat", "op.Stack"}
 
 # 統計を持つ正規化の部品の名前の頭 (凍結しても統計は動くので注意)
-NORM_STATS_PREFIXES = ("nn.BatchNorm", "nn.SyncBatchNorm")
+NORM_STATS_PREFIXES = (
+    "nn.BatchNorm", "nn.SyncBatchNorm", "complex.BatchNorm"
+)
 
 # ノードのパラメータの状態の項目 (定義のバージョン 2. 名前の一覧は
 # spec.STATE_KEYS) の意味
@@ -72,7 +74,8 @@ SHARED_SETTINGS = ("train", "eval_mode", "zero_init", "weights")
 
 # 入力の例に使える型と, 値の作り方
 DTYPES = {
-    "float32", "float64", "float16", "bfloat16", "int64", "int32", "bool"
+    "float32", "float64", "float16", "bfloat16", "int64", "int32", "bool",
+    "complex64"
 }
 FILLS = {"zeros", "ones", "arange"}
 

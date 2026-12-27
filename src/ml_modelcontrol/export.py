@@ -4,6 +4,7 @@ import keyword
 import re
 import warnings
 from pathlib import Path
+from types import ModuleType
 from typing import Any, Optional, Union
 
 from ml_modelcontrol.model import SpecError, to_arg
@@ -87,6 +88,9 @@ PICK_CODE = [
 # (単独で動くコードではクラスの定義を書き写して置き換える)
 OWN_IMPORTS = {
     "from ml_modelcontrol import ops": "ml_modelcontrol.ops",
+    "from ml_modelcontrol import complex_units": (
+        "ml_modelcontrol.complex_units"
+    ),
     "from ml_modelcontrol.external import HuggingFaceModel": (
         "ml_modelcontrol.external"
     ),
@@ -302,9 +306,10 @@ def copy_own_classes(
     """
     このライブラリの部品の読み込みをクラスの定義の書き写しに置き換える関数
 
-    書き写すクラスが使う名前 (torch, Any, Optional, importlib) の import を
-    クラスの中身から決めて加える. クラスの中身を読めない環境 (ソースの無い
-    インストール) では, 書き写さずに読み込む行を残して注意を出す
+    書き写すクラスが呼ぶ同じモジュールの関数も, クラスの前に書き写す. 使う名前
+    (torch, Any, Optional, Union, importlib) の import を中身から決めて
+    加える. クラスの中身を読めない環境 (ソースの無いインストール) では,
+    書き写さずに読み込む行を残して注意を出す
 
     Parameters
     ----------
@@ -321,7 +326,7 @@ def copy_own_classes(
         このライブラリの読み込みを除き, 書き写したクラスが使う行を加えた
         読み込む行 (標準ライブラリ, torch, その他の順)
     copied: list[str]
-        書き写したクラスの定義 (使う順)
+        書き写した関数とクラスの定義 (使う順)
     renames: dict[str, str]
         部品を作る式の名前の置き換え (ops.Add を Add に)
 
@@ -371,11 +376,22 @@ def copy_own_classes(
                 "クラスの名前と重なります。名前を変えるか、"
                 "standalone=False で書き出してください。"
             )
+        # クラスが呼ぶ同じモジュールの関数 (何度使っても 1 回だけ) と, クラス
+        helpers = helper_sources(module, source)
+        for helper, text in helpers.items():
+            if text not in copied:
+                copied.append(text)
+            used.add(helper)
         copied.append(source)
         renames[unit.code_name] = short
         used |= {
-            word for word in ("importlib", "torch", "Any", "Optional")
-            if re.search(rf"\b{word}\b", source)
+            word for word in (
+                "importlib", "torch", "Any", "Optional", "Union"
+            )
+            if any(
+                re.search(rf"\b{word}\b", text)
+                for text in (*helpers.values(), source)
+            )
         }
 
     # 書き写したクラスが使う名前と, 書き出すクラスの名前の重なりの確認
@@ -388,7 +404,9 @@ def copy_own_classes(
 
     # 標準ライブラリ, torch, その他の順の読み込む行
     standard = ["import importlib"] if "importlib" in used else []
-    typing_names = [name for name in ("Any", "Optional") if name in used]
+    typing_names = [
+        name for name in ("Any", "Optional", "Union") if name in used
+    ]
     if typing_names:
         standard.append(f"from typing import {', '.join(typing_names)}")
     first = ["import torch"] if "torch" in used else []
@@ -399,6 +417,42 @@ def copy_own_classes(
     ]
 
     return imports, copied, renames
+
+
+def helper_sources(module: ModuleType, source: str) -> dict[str, str]:
+    """
+    クラスが呼ぶ関数のうち, 同じモジュールで定義したもののコードを集める関数
+
+    Parameters
+    ----------
+    module: ModuleType
+        クラスを定義したモジュール
+    source: str
+        クラスのコード
+
+    Returns
+    ----------
+    helpers: dict[str, str]
+        関数の名前ごとのコード (関数の中から呼ぶ関数も含む)
+    """
+    # クラスから始めて, 見つけた関数の中もたどる (同じ関数は 1 回だけ)
+    functions = {
+        name: inspect.getsource(function)
+        for name, function in inspect.getmembers(module, inspect.isfunction)
+        if function.__module__ == module.__name__
+    }
+    helpers: dict[str, str] = {}
+    pending = [source]
+    while pending:
+        text = pending.pop()
+        for name, code in functions.items():
+            if name not in helpers and (
+                re.search(rf"(?<![\w.]){name}\(", text) is not None
+            ):
+                helpers[name] = code
+                pending.append(code)
+
+    return helpers
 
 
 def class_code(

@@ -92,7 +92,8 @@ def test_example_names() -> None:
         "unet_segmentation", "point_cloud_predictor",
         "point_cloud_classifier", "denoise_audio",
         "field_to_field_2d", "field_to_field_1d",
-        "field_to_value_2d", "field_to_value_1d"
+        "field_to_value_2d", "field_to_value_1d",
+        "wave_to_wave_2d", "wave_to_wave_1d"
     } <= names
     with pytest.raises(KeyError):
         load_example("../pyproject")

@@ -282,6 +282,16 @@ def shape_hint(
         hints.append(
             f"入力が {dtype} です。小数 (float32) の値を入力してください。"
         )
+    # 複素数を受け取らない層 (演算の部品は複素数のまま計算できるので除外)
+    elif dtype.startswith("complex") and (
+        not unit.startswith(("complex.", "op."))
+    ):
+        hints.append(
+            f"入力が {dtype} (複素数) です。{unit} は実数だけを受け取るので、"
+            "名前が complex. で始まる複素数の部品に替えるか、前に "
+            "complex.ToChannels を置いて実部と虚部を別々のチャンネルに"
+            "分けてください。"
+        )
 
     # 次元と引数の食い違い
     for key, (axis, label) in SHAPE_PARAMS.items():
