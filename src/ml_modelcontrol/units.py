@@ -305,6 +305,9 @@ OPS = [
      "値が value に等しい所を True にする (例: パディングの番号から注意のマスク)",
      False),
     ("Exp", ops.Exp, "要素ごとに指数を取る (例: 対数分散から分散)", False),
+    ("Sine", ops.Sine,
+     "frequency 倍してから要素ごとに sin を取る (例: 座標から細かい波や模様を出すモデ"
+     "ルの活性化関数)", False),
     ("Scale", ops.Scale, "factor 倍にする (例: 0.5 倍、温度で割る)", False),
     ("Rescale", ops.Rescale,
      "low から high の値を -1 から 1 に直す (例: 座標や時刻の範囲をそろえる)",
@@ -375,6 +378,10 @@ OP_PARAM_NOTES = {
         "value": {"description": "比べる値 (例: パディングの番号 0)"}
     },
     "FeatureMean": {}, "Exp": {}, "MatMul": {}, "Detach": {},
+    "Sine": {
+        "frequency": {"description": "sin の中で掛ける定数 (大きいほど細かく"
+                                     "上下する)"}
+    },
     "Scale": {"factor": {"description": "掛ける定数 (例: 0.5)"}},
     "Rescale": {
         "low": {"description": "範囲の下の端 (-1 に直す値)"},

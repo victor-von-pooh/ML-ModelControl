@@ -294,6 +294,28 @@ def test_rescale() -> None:
         ops.Rescale(low=3, high=1)
 
 
+def test_sine() -> None:
+    """
+    op.Sine が入力を frequency 倍してから sin を取り, 引数の説明を持つことを
+    確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    x = torch.linspace(-3, 3, 13)
+    assert torch.allclose(ops.Sine()(x), torch.sin(x))
+    assert torch.allclose(ops.Sine(frequency=30.0)(x), torch.sin(30 * x))
+    listed = get_unit("op.Sine")
+    assert listed.category == "op" and listed.description
+    assert [param.name for param in listed.params] == ["frequency"]
+    assert listed.params[0].default == 1.0 and listed.params[0].description
+
+
 def test_variadic_port_notes() -> None:
     """
     可変のポートの説明が, 順に意味がある演算と無い演算で違うことを確かめる関数
