@@ -1,0 +1,227 @@
+format_version: 2
+name: image_vae
+description: "\
+  画像を小さな潜在に縮めて、元の画像に戻す VAE。\
+  潜在拡散モデルで使う autoencoder を小さくした形。\
+  画像の潜在空間を作り、その上で生成や検索のモデルを学ぶときに使う。\
+  例の設定では、64×64 の 3 チャンネルの画像が、\
+  8×8 の 4 チャンネルの潜在になる。1/8 でなく 1/4 に縮めるときは、\
+  enc_down3 の stride と dec_up1 の scale_factor を両方とも 1 に、\
+  enc_size の multiple を 4 にする。\
+  潜在のチャンネル数を変えるときは、dec_in の in_channels をその数に、\
+  enc_out の out_channels をその 2 倍にする。\
+  画像の高さと幅は 8 で割り切れる大きさにし (1/4 なら 4)、\
+  値は -1 から 1 にそろえる。学習の step では、\
+  recon と入力の誤差に、mu と logvar から求めた KL を小さな重みで足す。\
+  縮める側だけを使うときは x から latent を、\
+  戻す側だけを使うときは latent から recon を求める。"
+inputs:
+  x: {shape: [4, 3, 64, 64], ui: {x: 0, y: 200}}
+nodes:
+  # 縮めて戻した画像が入力と同じ大きさになるかの確認. enc_down3 の stride を
+  # 1 にしたら multiple は 4
+  enc_size:
+    unit: op.CheckSize
+    params: {multiple: 8}
+    inputs: x
+    ui: {x: 220, y: 200}
+  # 縮める側. 入力のチャンネル数 → 32 (元の大きさ)
+  enc_in:
+    unit: nn.Conv2d
+    params: {in_channels: 3, out_channels: 32, kernel_size: 3, padding: 1}
+    inputs: enc_size
+    ui: {x: 470, y: 200}
+  # 1/2 の大きさ (32 → 64)
+  enc_down1:
+    unit: nn.Conv2d
+    params:
+      {in_channels: 32, out_channels: 64, kernel_size: 3, stride: 2,
+       padding: 1}
+    inputs: enc_in
+    ui: {x: 720, y: 200}
+  enc_res1:
+    unit: sub.res_block
+    inputs: enc_down1
+    ui: {x: 970, y: 200}
+  # 1/4 の大きさ
+  enc_down2:
+    unit: nn.Conv2d
+    params:
+      {in_channels: 64, out_channels: 64, kernel_size: 3, stride: 2,
+       padding: 1}
+    inputs: enc_res1
+    ui: {x: 1220, y: 200}
+  enc_res2:
+    unit: sub.res_block
+    inputs: enc_down2
+    ui: {x: 1470, y: 200}
+  # 1/8 の大きさ. stride を 1 にすると 1/4 のまま
+  enc_down3:
+    unit: nn.Conv2d
+    params:
+      {in_channels: 64, out_channels: 64, kernel_size: 3, stride: 2,
+       padding: 1}
+    inputs: enc_res2
+    ui: {x: 1720, y: 200}
+  enc_res3:
+    unit: sub.res_block
+    inputs: enc_down3
+    ui: {x: 1970, y: 200}
+  enc_norm:
+    unit: nn.GroupNorm
+    params: {num_groups: 8, num_channels: 64}
+    inputs: enc_res3
+    ui: {x: 2220, y: 200}
+  enc_act:
+    unit: nn.SiLU
+    inputs: enc_norm
+    ui: {x: 2470, y: 200}
+  # 平均と対数分散を並べた 2 × 4 チャンネル
+  enc_out:
+    unit: nn.Conv2d
+    params: {in_channels: 64, out_channels: 8, kernel_size: 3, padding: 1}
+    inputs: enc_act
+    ui: {x: 2720, y: 200}
+  mu:
+    unit: op.Chunk
+    params: {chunks: 2, index: 0, dim: 1}
+    inputs: enc_out
+    ui: {x: 2970, y: 60}
+  logvar_raw:
+    unit: op.Chunk
+    params: {chunks: 2, index: 1, dim: 1}
+    inputs: enc_out
+    ui: {x: 2970, y: 340}
+  # 分散が極端な値になって loss が壊れないように, 対数分散の範囲を切る
+  logvar:
+    unit: nn.Hardtanh
+    params: {min_val: -30.0, max_val: 20.0}
+    inputs: logvar_raw
+    ui: {x: 3220, y: 340}
+  # 潜在. 学習の形では乱数を引き, 評価の形では平均のまま
+  latent:
+    unit: op.Reparameterize
+    inputs: {mu: mu, logvar: logvar}
+    ui: {x: 3470, y: 200}
+  # 戻す側. 潜在のチャンネル数 → 64
+  dec_in:
+    unit: nn.Conv2d
+    params: {in_channels: 4, out_channels: 64, kernel_size: 3, padding: 1}
+    inputs: latent
+    ui: {x: 3720, y: 200}
+  dec_res1:
+    unit: sub.res_block
+    inputs: dec_in
+    ui: {x: 3970, y: 200}
+  # 1/4 の大きさ. scale_factor は enc_down3 の stride と同じ値
+  dec_up1:
+    unit: nn.Upsample
+    params: {scale_factor: 2, mode: nearest}
+    inputs: dec_res1
+    ui: {x: 4220, y: 200}
+  dec_conv1:
+    unit: nn.Conv2d
+    params: {in_channels: 64, out_channels: 64, kernel_size: 3, padding: 1}
+    inputs: dec_up1
+    ui: {x: 4470, y: 200}
+  dec_res2:
+    unit: sub.res_block
+    inputs: dec_conv1
+    ui: {x: 4720, y: 200}
+  # 1/2 の大きさ
+  dec_up2:
+    unit: nn.Upsample
+    params: {scale_factor: 2, mode: nearest}
+    inputs: dec_res2
+    ui: {x: 4970, y: 200}
+  dec_conv2:
+    unit: nn.Conv2d
+    params: {in_channels: 64, out_channels: 64, kernel_size: 3, padding: 1}
+    inputs: dec_up2
+    ui: {x: 5220, y: 200}
+  dec_res3:
+    unit: sub.res_block
+    inputs: dec_conv2
+    ui: {x: 5470, y: 200}
+  # 元の大きさ (64 → 32 → 出力のチャンネル数)
+  dec_up3:
+    unit: nn.Upsample
+    params: {scale_factor: 2, mode: nearest}
+    inputs: dec_res3
+    ui: {x: 5720, y: 200}
+  dec_conv3:
+    unit: nn.Conv2d
+    params: {in_channels: 64, out_channels: 32, kernel_size: 3, padding: 1}
+    inputs: dec_up3
+    ui: {x: 5970, y: 200}
+  dec_norm:
+    unit: nn.GroupNorm
+    params: {num_groups: 8, num_channels: 32}
+    inputs: dec_conv3
+    ui: {x: 6220, y: 200}
+  dec_act:
+    unit: nn.SiLU
+    inputs: dec_norm
+    ui: {x: 6470, y: 200}
+  dec_out:
+    unit: nn.Conv2d
+    params: {in_channels: 32, out_channels: 3, kernel_size: 3, padding: 1}
+    inputs: dec_act
+    ui: {x: 6720, y: 200}
+# 戻した画像, KL に使う平均と対数分散, 潜在
+outputs:
+  recon: dec_out
+  mu: mu
+  logvar: logvar
+  latent: latent
+subgraphs:
+  res_block:
+    description: 正規化、SiLU、畳み込みを 2 回通してから入力を足す残差のブロック (64 チャンネル)
+    inputs:
+      x: {shape: [4, 64, 16, 16], ui: {x: 0, y: 160}}
+    nodes:
+      norm1:
+        unit: nn.GroupNorm
+        params: {num_groups: 8, num_channels: 64}
+        inputs: x
+        ui: {x: 220, y: 60}
+      act1:
+        unit: nn.SiLU
+        inputs: norm1
+        ui: {x: 470, y: 60}
+      conv1:
+        unit: nn.Conv2d
+        params: {in_channels: 64, out_channels: 64, kernel_size: 3, padding: 1}
+        inputs: act1
+        ui: {x: 720, y: 60}
+      norm2:
+        unit: nn.GroupNorm
+        params: {num_groups: 8, num_channels: 64}
+        inputs: conv1
+        ui: {x: 970, y: 60}
+      act2:
+        unit: nn.SiLU
+        inputs: norm2
+        ui: {x: 1220, y: 60}
+      conv2:
+        unit: nn.Conv2d
+        params: {in_channels: 64, out_channels: 64, kernel_size: 3, padding: 1}
+        inputs: act2
+        # 0 から始め, 学習の初めは入力をそのまま通す (学習が速く進む)
+        zero_init: [weight, bias]
+        ui: {x: 1470, y: 60}
+      add:
+        unit: op.Add
+        inputs: {xs: [x, conv2]}
+        ui: {x: 1720, y: 160}
+    outputs:
+      y: add
+    ui:
+      outputs:
+        y: {x: 1970, y: 180}
+ui:
+  outputs:
+    recon: {x: 6970, y: 220}
+    mu: {x: 3470, y: 40}
+    logvar: {x: 3470, y: 360}
+    latent: {x: 3720, y: 60}

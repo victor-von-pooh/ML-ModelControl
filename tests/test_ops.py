@@ -147,7 +147,8 @@ def test_generative_ops_registry() -> None:
     # 全ての部品が説明を持ち, 一覧にも出る
     names = [
         "op.Exp", "op.Scale", "op.Chunk", "op.L2Normalize", "op.MatMul",
-        "op.Detach", "op.SinusoidalEmbedding", "op.Reparameterize"
+        "op.Detach", "op.SinusoidalEmbedding", "op.Reparameterize",
+        "op.CheckSize"
     ]
     listed = {unit["name"]: unit for unit in describe_units()}
     for name in names:
