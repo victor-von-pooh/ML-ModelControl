@@ -366,6 +366,116 @@ def test_no_coordinate_range() -> None:
     assert params == {"low": 0.5, "high": 3}
 
 
+@pytest.mark.parametrize("item, limits", [
+    ({"shape": []}, (100, 300)), ({"shape": [1, 16, 16]}, (0, 255)),
+    ({"shape": [3]}, ([0, None, -50], [0.08, 5, 50])),
+    ({"shape": [20, 2], "kind": "points"}, ([0, 100], [1, 300])),
+    ({"shape": [30, 2]}, (np.zeros(2), np.array([1, 300]))),
+])
+def test_output_range(item: dict, limits: tuple) -> None:
+    """
+    出すものに範囲を書くと, 範囲の無いモデルの出力を範囲に広げた値になり,
+    範囲の無いモデルの重みは黙って読めず, 定義を YAML に書けることを確かめる
+    関数
+
+    Parameters
+    ----------
+    item: dict
+        出すものの形と種類
+    limits: tuple
+        範囲の下の端と上の端
+
+    Returns
+    ----------
+    None
+    """
+    inputs = {"state": {"shape": [4]}}
+    low, high = limits
+    outputs = {"action": {**item, "low": low, "high": high}}
+    spec = default_spec(inputs, outputs, width=16)
+    model, batch, _ = run_spec(spec)
+    assert_screen_sentence(spec["description"])
+    assert "範囲" in spec["description"]
+
+    # 範囲の無いモデルと, 端の無い要素を -1 と 1 とみなして広げた値
+    base = build_model(default_spec(inputs, {"action": item}, width=16))
+    with pytest.raises(RuntimeError, match="action_scale"):
+        model.load_state_dict(base.state_dict())
+    weights = {name: value for name, value in model.state_dict().items()
+               if "action_range" not in name}
+    base.load_state_dict(weights)
+    bottom, top = (
+        torch.tensor([default if None in pair else float(end)
+                      for end, pair in zip(ends, zip(low, high))])
+        if np.ndim(low) else torch.tensor(float(ends))
+        for ends, default in ((low, -1.0), (high, 1.0))
+    )
+    wanted = bottom + (top - bottom) * (base(**batch) + 1) / 2
+    assert torch.allclose(model(**batch), wanted, rtol=1e-4, atol=1e-4)
+
+    saved = yaml.safe_load(dump_spec(spec))
+    assert saved["nodes"]["action_range"]["unit"] == "op.ToRange"
+    again = build_model(saved)
+    again.load_state_dict(model.state_dict())
+    assert torch.equal(again(**batch), model(**batch))
+
+
+def test_no_output_range() -> None:
+    """
+    出すものの範囲を省くか, 全ての要素の端を None にすると, 今までと同じ定義
+    になることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    inputs = {"state": {"shape": [4]}}
+    plain = default_spec(inputs, {"action": {"shape": [2]}})
+    for low, high in ((None, None), ([None, 0], [1, None])):
+        item = {"shape": [2], "low": low, "high": high}
+        assert default_spec(inputs, {"action": item}) == plain
+
+
+def test_learn_output_of_any_unit() -> None:
+    """
+    桁の違う 2 つの値を, 範囲を書くと元の単位のまま同じ回数で学べ, 書かない
+    と学べないことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 0 から 0.01 と, 290 から 310 に動く 2 つの正解. 誤差は範囲の幅に対する
+    # 割合で, 要素ごとの loss も同じ割合にそろえる
+    state = torch.linspace(-1, 1, 129).unsqueeze(1)
+    low, high = torch.tensor([0.0, 290.0]), torch.tensor([0.01, 310.0])
+    wave = torch.cat([torch.sin(3 * state), torch.cos(3 * state)], dim=1)
+    target = low + (high - low) * (wave + 1) / 2
+    errors = []
+    for limits in ({}, {"low": [0, 290], "high": [0.01, 310]}):
+        spec = default_spec({"state": {"shape": [1], "kind": "vector"}},
+                            {"action": {"shape": [2], **limits}})
+        model = build_model(spec, seed=0)
+        optimizer = optim.Adam(model.parameters(), lr=1e-3)
+        for _ in range(300):
+            gap = (model(state=state) - target) / (high - low)
+            loss = gap.square().mean()
+            optimizer.zero_grad()
+            loss.backward()
+            optimizer.step()
+        errors.append(float(gap.detach().abs().mean()))
+
+    assert errors[0] > 0.2 and errors[1] < 0.02, errors
+
+
 def test_learn_wide_coordinate() -> None:
     """
     0 から 100 の座標の波を, 範囲を書くと学べ, 書かないと同じ回数では
@@ -610,8 +720,26 @@ def test_names_in_code(name: str) -> None:
     ({"x": {"kind": "image"}}, {"u": {"shape": [1]}}, {}, "shape と kind"),
     ({"x": {"shape": [1], "size": 2}}, {"u": {"shape": [1]}}, {},
      "shape と kind"),
-    ({"x": {"shape": [1]}}, {"u": {"shape": [1], "low": 0, "high": 1}}, {},
-     "shape と kind"),
+    ({"x": {"shape": [1]}}, {"u": {"shape": [1], "size": 2}}, {},
+     "実数の範囲を決めるなら low と high"),
+    ({"x": {"shape": [1]}}, {"u": {"shape": [1], "low": 0}}, {},
+     "low と high の両方に"),
+    ({"x": {"shape": [1]}},
+     {"u": {"shape": [2], "complex": True, "low": 0, "high": 1}}, {},
+     "u は複素数なので、low と high を書けません"),
+    ({"x": {"shape": [1]}}, {"u": {"shape": [1], "low": 2, "high": 1}}, {},
+     "より小さく"),
+    ({"x": {"shape": [1]}},
+     {"u": {"shape": [2], "low": [0, 0], "high": [1, math.inf]}}, {},
+     "2 個目の要素"),
+    ({"x": {"shape": [1]}},
+     {"u": {"shape": [3], "low": [0, 0], "high": [1, 1]}}, {},
+     "最後の数と同じ 3 個ずつ"),
+    ({"x": {"shape": [1]}}, {"u": {"shape": [], "low": [0], "high": [1]}},
+     {}, "数を 1 つずつ書いて"),
+    ({"x": {"shape": [1]}},
+     {"u": {"shape": [1, 8, 8], "low": [0] * 8, "high": [1] * 8}}, {},
+     "数を 1 つずつ書いて"),
     ({"x": {"shape": [1], "low": 0}}, {"u": {"shape": [1]}}, {},
      "low と high の両方"),
     ({"x": {"shape": [1], "low": 0, "high": "1"}}, {"u": {"shape": [1]}}, {},

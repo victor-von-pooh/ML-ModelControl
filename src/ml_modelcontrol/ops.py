@@ -1,4 +1,4 @@
-from typing import Any, Optional
+from typing import Any, Optional, Union
 
 import torch
 from torch import nn
@@ -584,6 +584,75 @@ class Rescale(nn.Module):
             low が -1, high が 1 になるテンソル
         """
         output = (input - self.low) * (2 / (self.high - self.low)) - 1
+
+        return output
+
+
+class ToRange(nn.Module):
+    def __init__(
+        self, low: Union[float, list[Optional[float]]],
+        high: Union[float, list[Optional[float]]]
+    ):
+        # 親クラスのコンストラクタを呼び出す
+        super(ToRange, self).__init__()
+
+        # 要素ごとの両端 (片方でも端が無い要素は, 値が変わらない -1 と 1)
+        listed = isinstance(low, (list, tuple))
+        ends = torch.tensor([
+            (-1, 1) if None in pair else pair
+            for pair in (zip(low, high) if listed else [(low, high)])
+        ], dtype=torch.float64)
+        bottom, top = ends.unbind(1)
+        if listed and len(low) != len(high) or not (bottom < top).all():
+            raise ValueError(
+                "low と high には同じ数の値を書き、low を high より小さくして"
+                "ください。"
+            )
+
+        # 真ん中の値と, 半分の幅を保存. 学習はしないが, 重みのファイルに残す.
+        # 範囲を広げずに学習した重みや, 別の範囲で学習した重みは, 重みの名前と
+        # 形が同じなので, 残さないと黙って読めてしまい, 出力だけが何倍にも
+        # なる. ML-Found は方策の標準偏差に action_scale を掛ける
+        center, scale = (bottom + top) / 2, (top - bottom) / 2
+        if not listed:
+            center, scale = center[0], scale[0]
+        self.register_buffer("action_center", center.float())
+        self.register_buffer("action_scale", scale.float())
+
+    def forward(self, input: torch.Tensor) -> torch.Tensor:
+        """
+        -1 から 1 の値を, low から high の値に広げる関数
+
+        -1 から 1 の外の値も, 切らずに同じ割合で広げる. モデルの最後に置くと,
+        出力の範囲が要素ごとに何桁も違っていても, 手前の層は -1 から 1 ほどの
+        値を出すだけで済む (例: 力と角度を一緒に出す方策). 片方でも端の無
+        い要素はそのまま返す (もう片方の端も使わない)
+
+        Parameters
+        ----------
+        input: torch.Tensor
+            広げるテンソル. low と high に並びを書いたときは, 最後の次元が
+            その要素
+
+        Returns
+        ----------
+        output: torch.Tensor
+            -1 が low, 1 が high になるテンソル
+
+        Raises
+        ----------
+        ValueError
+            最後の次元の大きさが, low と high に並べた数と違う場合
+        """
+        sizes = self.action_scale.shape
+        if sizes and input.shape[-1:] != sizes:
+            last = input.shape[-1] if input.dim() else "なし"
+            raise ValueError(
+                f"low と high に並べた数 {sizes[0]} が、入力の最後の次元の大き"
+                f"さ {last} と違います (入力の形は "
+                f"{list(input.shape)})。"
+            )
+        output = self.action_center + self.action_scale * input
 
         return output
 
