@@ -181,7 +181,8 @@ def test_second_derivative() -> None:
 def test_learn_with_silent_wave() -> None:
     """
     音源の振幅がちょうど 0 の件が混ざっていても, 音源と位置から音の波を求める
-    式 (出力を位置で 2 回微分する) を学べる. 重みは nan や無限大にならない
+    式 (出力を位置で 2 回微分する) を学べる. 重みの勾配は nan や無限大になら
+    ない
     """
     # d2p/dx2 + 4 p = -s. 振幅 s が 0 の件と, 0 でない件 (それぞれ 9 か所)
     spec = default_spec(

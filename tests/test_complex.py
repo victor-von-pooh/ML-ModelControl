@@ -487,8 +487,8 @@ def test_second_derivative_at_zero(unit: nn.Module) -> None:
 
 def test_flat_gain_at_zero() -> None:
     """
-    値がちょうど 0 の所では, 活性化関数の倍率が入力で変わらないとみなし, 2 回
-    微分に余分な値を足さないことを確かめる関数
+    値がちょうど 0 の所では, 活性化関数の倍率を定数とみなし, 2 回微分に余分な
+    値が足されないことを確かめる関数
 
     Parameters
     ----------
