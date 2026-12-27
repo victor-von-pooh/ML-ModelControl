@@ -610,6 +610,53 @@ class Chunk(nn.Module):
         return piece
 
 
+class CheckSize(nn.Module):
+    def __init__(self, multiple: int = 8):
+        # 親クラスのコンストラクタを呼び出す
+        super(CheckSize, self).__init__()
+
+        # 高さ, 幅, 長さを割り切る数を保存
+        self.multiple = multiple
+
+    def forward(self, input: torch.Tensor) -> torch.Tensor:
+        """
+        高さ, 幅, 長さが multiple で割り切れるかを確かめ, 値はそのまま返す
+        関数
+
+        縮めてから元の大きさに戻すモデルの先頭に置く. 割り切れないと, 戻した
+        値の大きさが入力と違ってしまう
+
+        Parameters
+        ----------
+        input: torch.Tensor
+            (バッチ, チャンネル, 高さ, 幅) か (バッチ, チャンネル, 長さ) の値
+
+        Returns
+        ----------
+        input: torch.Tensor
+            渡した値のまま
+
+        Raises
+        ----------
+        ValueError
+            割り切れない大きさがある場合
+        """
+        sizes = list(input.shape[2:])
+        if any(size % self.multiple for size in sizes):
+            fitted = [size + -size % self.multiple for size in sizes]
+            given, wanted = (
+                " × ".join(str(size) for size in shown)
+                for shown in (sizes, fitted)
+            )
+            raise ValueError(
+                f"入力の大きさ {given} は使えません。{self.multiple} で"
+                f"割り切れる大きさにしてください。{given} なら {wanted} に"
+                "すると使えます。"
+            )
+
+        return input
+
+
 class L2Normalize(nn.Module):
     def __init__(self, dim: int = -1, eps: float = 1e-12):
         # 親クラスのコンストラクタを呼び出す

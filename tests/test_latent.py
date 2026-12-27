@@ -260,6 +260,84 @@ def test_factor(name: str, factor: int) -> None:
     assert result["latent"].shape == (2, 4, 32 // factor, 48 // factor)
 
 
+@pytest.mark.parametrize("name", EXAMPLES)
+@pytest.mark.parametrize("factor, size, fitted", [
+    (8, (28, 28), (32, 32)), (8, (64, 90), (64, 96)), (4, (30, 5), (32, 8))
+])
+def test_size_not_divisible(
+    name: str, factor: int, size: tuple[int, int], fitted: tuple[int, int]
+) -> None:
+    """
+    縮める倍率で割り切れない画像を, 使える大きさを書いた文で止めることを
+    確かめる関数
+
+    Parameters
+    ----------
+    name: str
+        例の名前
+    factor: int
+        縮める倍率
+    size: tuple[int, int]
+        使えない高さと幅
+    fitted: tuple[int, int]
+        文で勧める高さと幅
+
+    Returns
+    ----------
+    None
+    """
+    # 画像を渡したとき
+    spec = with_factor(name, factor)
+    model = build_model(spec, seed=0)
+    given, wanted = (f"{high} × {wide}" for high, wide in (size, fitted))
+    advice = (
+        f"{factor} で割り切れる大きさにしてください。"
+        f"{given} なら {wanted} にすると使えます。"
+    )
+    with pytest.raises(ValueError, match=advice) as error:
+        model(torch.zeros(1, 3, *size))
+    assert_screen_sentence(str(error.value))
+
+    # 定義に書いた形の検査と, 書き出したコード
+    space: dict = {}
+    exec(export_python(spec), space)
+    with pytest.raises(ValueError, match=advice):
+        space["Model"]()(torch.zeros(1, 3, *size))
+    spec["inputs"]["x"]["shape"][2:] = list(size)
+    result = infer(spec)
+    assert not result["ok"]
+    assert advice in result["nodes"]["enc_size"]["error"]
+
+    # 勧めた大きさなら, 同じ大きさの画像に戻る
+    with torch.no_grad():
+        recon = model(torch.zeros(1, 3, *fitted))["recon"]
+    assert recon.shape == (1, 3, *fitted)
+
+
+@pytest.mark.parametrize("name", EXAMPLES)
+@pytest.mark.parametrize("stride", [0, 3, 4])
+def test_last_stride_choices(name: str, stride: int) -> None:
+    """
+    3 回目に縮める倍率は, 元の大きさに戻る 1 と 2 だけを受け付けることを
+    確かめる関数
+
+    Parameters
+    ----------
+    name: str
+        例の名前
+    stride: int
+        使えない倍率
+
+    Returns
+    ----------
+    None
+    """
+    message = "1 以上の整数" if stride < 1 else "last_stride は 1 か 2 に"
+    with pytest.raises(ValueError, match=message) as error:
+        adapt_example(name, {"last_stride": stride})
+    assert_screen_sentence(str(error.value))
+
+
 def test_change_channels_and_levels() -> None:
     """
     潜在のチャンネル数と番号の種類の数を, 定義の値だけで変えられることを

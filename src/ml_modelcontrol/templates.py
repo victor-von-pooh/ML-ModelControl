@@ -133,14 +133,16 @@ TEMPLATE_ARGS: dict[str, dict[str, list[tuple[str, str, Any, int]]]] = {
         "latent_channels": [("param", "enc_out", "out_channels", 2),
                             ("param", "dec_in", "in_channels", 1)],
         "last_stride": [("param", "enc_down3", "stride", 1),
-                        ("param", "dec_up1", "scale_factor", 1)],
+                        ("param", "dec_up1", "scale_factor", 1),
+                        ("param", "enc_size", "multiple", 4)],
     },
     "image_tokenizer": {
         "channels": [("input", "x", 1, 1),
                      ("param", "enc_in", "in_channels", 1),
                      ("param", "dec_out", "out_channels", 1)],
         "last_stride": [("param", "enc_down3", "stride", 1),
-                        ("param", "dec_up1", "scale_factor", 1)],
+                        ("param", "dec_up1", "scale_factor", 1),
+                        ("param", "enc_size", "multiple", 4)],
     },
 }
 
@@ -172,6 +174,11 @@ ARG_NAMES: dict[str, str] = {
     "latent_channels": "潜在のチャンネル数",
     "last_stride": "3 回目に縮める倍率",
 }
+
+
+# 決まった値だけを書ける引数の, 書ける値 (画像を縮める例の倍率は, 全体で
+# 1/4 と 1/8 だけ)
+ARG_CHOICES: dict[str, tuple[int, ...]] = {"last_stride": (1, 2)}
 
 
 # 数値の配列の雛形ごとの, 空間の軸の順に並べた引数の名前 (正解の大きさを書く)
@@ -252,7 +259,8 @@ def adapt_example(name: str, values: dict[str, Any]) -> dict:
     KeyError
         書き換えられる雛形でない場合
     ValueError
-        知らない引数の名前と, 1 以上の整数でない値の場合
+        知らない引数の名前, 1 以上の整数でない値と, ARG_CHOICES に無い値の
+        場合
     """
     # 名前と値の確認 (真偽値と小数は断る)
     places = template_places(name)
@@ -268,6 +276,11 @@ def adapt_example(name: str, values: dict[str, Any]) -> dict:
             value < 1
         ):
             raise ValueError(f"{arg} は 1 以上の整数にしてください。")
+        choices = ARG_CHOICES.get(arg)
+        if choices and value not in choices:
+            raise ValueError(
+                f"{arg} は {' か '.join(map(str, choices))} にしてください。"
+            )
         checked[arg] = int(value)
 
     # コピーの定義の, 引数ごとの全ての場所の書き換え

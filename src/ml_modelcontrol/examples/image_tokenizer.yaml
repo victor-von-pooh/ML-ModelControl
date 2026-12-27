@@ -10,7 +10,8 @@ description: "\
   種類を増減するときは levels の値を書き換える。\
   levels の個数も変えるときは、enc_out の out_channels と \
   dec_in の in_channels を同じ個数にする。1/8 でなく 1/4 に縮めるときは、\
-  enc_down3 の stride と dec_up1 の scale_factor を両方とも 1 にする。\
+  enc_down3 の stride と dec_up1 の scale_factor を両方とも 1 に、\
+  enc_size の multiple を 4 にする。\
   画像の高さと幅は 8 で割り切れる大きさにし (1/4 なら 4)、\
   値は -1 から 1 にそろえる。学習の step では、\
   recon と入力の誤差だけを使う。丸めのための項は要らない。\
@@ -20,12 +21,19 @@ description: "\
 inputs:
   x: {shape: [4, 3, 64, 64], ui: {x: 0, y: 200}}
 nodes:
+  # 縮めて戻した画像が入力と同じ大きさになるかの確認. enc_down3 の stride を
+  # 1 にしたら multiple は 4
+  enc_size:
+    unit: op.CheckSize
+    params: {multiple: 8}
+    inputs: x
+    ui: {x: 220, y: 200}
   # 縮める側. 入力のチャンネル数 → 32 (元の大きさ)
   enc_in:
     unit: nn.Conv2d
     params: {in_channels: 3, out_channels: 32, kernel_size: 3, padding: 1}
-    inputs: x
-    ui: {x: 220, y: 200}
+    inputs: enc_size
+    ui: {x: 470, y: 200}
   # 1/2 の大きさ (32 → 64)
   enc_down1:
     unit: nn.Conv2d
@@ -33,11 +41,11 @@ nodes:
       {in_channels: 32, out_channels: 64, kernel_size: 3, stride: 2,
        padding: 1}
     inputs: enc_in
-    ui: {x: 470, y: 200}
+    ui: {x: 720, y: 200}
   enc_res1:
     unit: sub.res_block
     inputs: enc_down1
-    ui: {x: 720, y: 200}
+    ui: {x: 970, y: 200}
   # 1/4 の大きさ
   enc_down2:
     unit: nn.Conv2d
@@ -45,11 +53,11 @@ nodes:
       {in_channels: 64, out_channels: 64, kernel_size: 3, stride: 2,
        padding: 1}
     inputs: enc_res1
-    ui: {x: 970, y: 200}
+    ui: {x: 1220, y: 200}
   enc_res2:
     unit: sub.res_block
     inputs: enc_down2
-    ui: {x: 1220, y: 200}
+    ui: {x: 1470, y: 200}
   # 1/8 の大きさ. stride を 1 にすると 1/4 のまま
   enc_down3:
     unit: nn.Conv2d
@@ -57,97 +65,97 @@ nodes:
       {in_channels: 64, out_channels: 64, kernel_size: 3, stride: 2,
        padding: 1}
     inputs: enc_res2
-    ui: {x: 1470, y: 200}
+    ui: {x: 1720, y: 200}
   enc_res3:
     unit: sub.res_block
     inputs: enc_down3
-    ui: {x: 1720, y: 200}
+    ui: {x: 1970, y: 200}
   enc_norm:
     unit: nn.GroupNorm
     params: {num_groups: 8, num_channels: 64}
     inputs: enc_res3
-    ui: {x: 1970, y: 200}
+    ui: {x: 2220, y: 200}
   enc_act:
     unit: nn.SiLU
     inputs: enc_norm
-    ui: {x: 2220, y: 200}
+    ui: {x: 2470, y: 200}
   # チャンネルの数は levels の個数
   enc_out:
     unit: nn.Conv2d
     params: {in_channels: 64, out_channels: 4, kernel_size: 3, padding: 1}
     inputs: enc_act
-    ui: {x: 2470, y: 200}
+    ui: {x: 2720, y: 200}
   # 潜在. 丸めた符号 (codes) と, その番号 (tokens)
   latent:
     unit: op.FSQ
     params: {levels: [8, 5, 5, 5], dim: 1}
     inputs: enc_out
-    ui: {x: 2720, y: 200}
+    ui: {x: 2970, y: 200}
   # 戻す側. 潜在のチャンネル数 → 64
   dec_in:
     unit: nn.Conv2d
     params: {in_channels: 4, out_channels: 64, kernel_size: 3, padding: 1}
     inputs: latent:codes
-    ui: {x: 2970, y: 200}
+    ui: {x: 3220, y: 200}
   dec_res1:
     unit: sub.res_block
     inputs: dec_in
-    ui: {x: 3220, y: 200}
+    ui: {x: 3470, y: 200}
   # 1/4 の大きさ. scale_factor は enc_down3 の stride と同じ値
   dec_up1:
     unit: nn.Upsample
     params: {scale_factor: 2, mode: nearest}
     inputs: dec_res1
-    ui: {x: 3470, y: 200}
+    ui: {x: 3720, y: 200}
   dec_conv1:
     unit: nn.Conv2d
     params: {in_channels: 64, out_channels: 64, kernel_size: 3, padding: 1}
     inputs: dec_up1
-    ui: {x: 3720, y: 200}
+    ui: {x: 3970, y: 200}
   dec_res2:
     unit: sub.res_block
     inputs: dec_conv1
-    ui: {x: 3970, y: 200}
+    ui: {x: 4220, y: 200}
   # 1/2 の大きさ
   dec_up2:
     unit: nn.Upsample
     params: {scale_factor: 2, mode: nearest}
     inputs: dec_res2
-    ui: {x: 4220, y: 200}
+    ui: {x: 4470, y: 200}
   dec_conv2:
     unit: nn.Conv2d
     params: {in_channels: 64, out_channels: 64, kernel_size: 3, padding: 1}
     inputs: dec_up2
-    ui: {x: 4470, y: 200}
+    ui: {x: 4720, y: 200}
   dec_res3:
     unit: sub.res_block
     inputs: dec_conv2
-    ui: {x: 4720, y: 200}
+    ui: {x: 4970, y: 200}
   # 元の大きさ (64 → 32 → 出力のチャンネル数)
   dec_up3:
     unit: nn.Upsample
     params: {scale_factor: 2, mode: nearest}
     inputs: dec_res3
-    ui: {x: 4970, y: 200}
+    ui: {x: 5220, y: 200}
   dec_conv3:
     unit: nn.Conv2d
     params: {in_channels: 64, out_channels: 32, kernel_size: 3, padding: 1}
     inputs: dec_up3
-    ui: {x: 5220, y: 200}
+    ui: {x: 5470, y: 200}
   dec_norm:
     unit: nn.GroupNorm
     params: {num_groups: 8, num_channels: 32}
     inputs: dec_conv3
-    ui: {x: 5470, y: 200}
+    ui: {x: 5720, y: 200}
   dec_act:
     unit: nn.SiLU
     inputs: dec_norm
-    ui: {x: 5720, y: 200}
+    ui: {x: 5970, y: 200}
   dec_out:
     unit: nn.Conv2d
     params: {in_channels: 32, out_channels: 3, kernel_size: 3, padding: 1}
     inputs: dec_act
-    ui: {x: 5970, y: 200}
+    ui: {x: 6220, y: 200}
 # 戻した画像, 潜在 (丸めた符号), 潜在の番号
 outputs:
   recon: dec_out
@@ -200,6 +208,6 @@ subgraphs:
         y: {x: 1970, y: 180}
 ui:
   outputs:
-    recon: {x: 6220, y: 220}
-    latent: {x: 2970, y: 60}
-    tokens: {x: 2970, y: 360}
+    recon: {x: 6470, y: 220}
+    latent: {x: 3220, y: 60}
+    tokens: {x: 3220, y: 360}

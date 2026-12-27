@@ -308,6 +308,9 @@ OPS = [
     ("Chunk", ops.Chunk,
      "dim の次元を chunks 個に等分し、index 番目を取り出す (例: VAE の平均"
      "と対数分散)", False),
+    ("CheckSize", ops.CheckSize,
+     "高さ、幅、長さが multiple で割り切れるかを確かめ、値はそのまま返す (例: "
+     "縮めてから元の大きさに戻すモデルの先頭)", False),
     ("L2Normalize", ops.L2Normalize,
      "dim の次元の L2 ノルムが 1 になるように割る (例: 対照学習の埋め込み)",
      False),
@@ -374,6 +377,10 @@ OP_PARAM_NOTES = {
                    "minimum": 1},
         "index": {"description": "取り出す番号 (0 から。負の数は後ろから)"},
         "dim": {"description": "分ける次元 (バッチも含む。負の数は後ろから)"}
+    },
+    "CheckSize": {
+        "multiple": {"description": "割り切れる数 (縮める倍率。例: 1/2 に 3 回"
+                                    "縮めるなら 8)", "minimum": 1}
     },
     "L2Normalize": {
         "dim": {"description": "正規化する次元 (負の数は後ろから)"},

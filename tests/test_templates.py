@@ -8,7 +8,7 @@ from ml_modelcontrol import (
 )
 from ml_modelcontrol.infer import example_input
 from ml_modelcontrol.templates import (
-    ARRAY_AXES, VALUE_AXES, read_place, write_place
+    ARG_CHOICES, ARRAY_AXES, VALUE_AXES, read_place, write_place
 )
 from test_screen_text import assert_screen_sentence
 
@@ -58,6 +58,8 @@ def test_adapt_every_template(name: str) -> None:
     current = example_args(name)
     assert set(current) == set(TEMPLATE_ARGS[name])
     values = {arg: value + 3 for arg, value in current.items()}
+    for arg in set(values) & set(ARG_CHOICES):
+        values[arg] = min(set(ARG_CHOICES[arg]) - {current[arg]})
     spec = adapt_example(name, values)
     assert validate(spec) == []
     result = infer(spec)

@@ -11,9 +11,10 @@ from torch import nn, optim
 
 from ml_modelcontrol import (
     build_model, dump_spec, embed_subgraph, export_python, infer,
-    list_examples, load_example, load_spec, validate
+    load_example, load_spec, validate
 )
 from ml_modelcontrol import pretrained, state
+from ml_modelcontrol.spec import EXAMPLES_DIR
 from ml_modelcontrol.state import remap_key
 
 
@@ -869,8 +870,8 @@ def test_share_validation() -> None:
 
 def test_versions() -> None:
     """
-    バージョン 1 の定義がそのまま読め, バージョン 2 の項目が無ければバージョン 1 で書き, バージョン 1 に
-    バージョン 2 の項目があるか新しいバージョンなら止まることを確かめる関数
+    古いバージョンの定義がそのまま読め, 使う項目に合うバージョンで書き, 書いた
+    バージョンに無い項目があるか新しいバージョンなら止まることを確かめる関数
 
     Parameters
     ----------
@@ -880,11 +881,14 @@ def test_versions() -> None:
     ----------
     None
     """
-    # 同梱の例 (バージョン 1) の読み込みと組み立て, バージョン 1 のままの保存
-    for example in list_examples():
-        spec = load_example(example["name"])
+    # 同梱の例の読み込みと組み立て, 元のファイルに書いたバージョンのままの
+    # 保存 (部分モデルの中で zero_init を使う例は 2, ほかの例は 1)
+    for path in sorted(EXAMPLES_DIR.glob("*.yaml")):
+        written = yaml.safe_load(path.read_text(encoding="utf-8"))
+        spec = load_example(path.stem)
         assert spec["format_version"] == 3
-        assert yaml.safe_load(dump_spec(spec))["format_version"] == 1
+        saved = yaml.safe_load(dump_spec(spec))
+        assert saved["format_version"] == written["format_version"], path.stem
     model = build_model(load_example("mlp"), seed=0)
     assert model.weights_report == []
 

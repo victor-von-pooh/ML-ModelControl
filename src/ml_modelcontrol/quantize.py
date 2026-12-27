@@ -41,7 +41,9 @@ class FSQ(nn.Module):
         """
         チャンネルごとの値を levels の数の値に丸め, 符号と番号を返す関数
 
-        丸めの勾配は 1 とみなして手前の層に流す (straight-through)
+        丸めの勾配は 1 とみなして手前の層に流す (straight-through). 入力が
+        bfloat16 のときは, レベル数が 256 を超えると値の刻みが足りず, 番号が
+        ずれたり範囲の外になったりする (float32 で渡す)
 
         Parameters
         ----------
@@ -152,6 +154,9 @@ class FSQCodes(nn.Module):
     def forward(self, tokens: torch.Tensor) -> torch.Tensor:
         """
         番号を符号に戻す関数 (計算は FSQ の tokens_to_codes と同じ)
+
+        範囲の外の番号 (負の数と, levels の積以上の数) を渡してもエラーに
+        ならず, 積で割った余りの番号の符号になる
 
         Parameters
         ----------
