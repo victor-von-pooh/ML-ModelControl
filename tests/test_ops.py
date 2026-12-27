@@ -252,6 +252,48 @@ def test_chunk_index_check() -> None:
     assert validate(spec) == []
 
 
+def test_rescale() -> None:
+    """
+    op.Rescale が範囲の両端を -1 と 1 に直し, 下の端が上の端以上の範囲を
+    断ることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 範囲の外の値も, 同じ割合で直す
+    unit = ops.Rescale(low=-5, high=15)
+    value = unit(torch.tensor([-5.0, 5.0, 15.0, 25.0]))
+    assert torch.allclose(value, torch.tensor([-1.0, 0.0, 1.0, 2.0]))
+
+    # 部品の一覧の説明
+    listed = get_unit("op.Rescale")
+    assert listed.description
+    assert [param.name for param in listed.params] == ["low", "high"]
+    assert all(
+        param.required and param.description for param in listed.params
+    )
+
+    # 組み立てる前の定義の確認と, 部品を直接作ったとき
+    spec = {
+        "inputs": {"x": {"shape": [2, 1]}}, "outputs": {"y": "fit"},
+        "nodes": {"fit": {
+            "unit": "op.Rescale", "params": {"low": 0, "high": 2},
+            "inputs": "x"
+        }}
+    }
+    assert validate(spec) == []
+    spec["nodes"]["fit"]["params"]["high"] = 0
+    found = [(issue["code"], issue["location"]) for issue in validate(spec)]
+    assert found == [("invalid_combination", "params.low")]
+    with pytest.raises(ValueError, match="より小さく"):
+        ops.Rescale(low=3, high=1)
+
+
 def test_variadic_port_notes() -> None:
     """
     可変のポートの説明が, 順に意味がある演算と無い演算で違うことを確かめる関数

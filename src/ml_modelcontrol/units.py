@@ -305,6 +305,9 @@ OPS = [
      False),
     ("Exp", ops.Exp, "要素ごとに指数を取る (例: 対数分散から分散)", False),
     ("Scale", ops.Scale, "factor 倍にする (例: 0.5 倍、温度で割る)", False),
+    ("Rescale", ops.Rescale,
+     "low から high の値を -1 から 1 に直す (例: 座標や時刻の範囲をそろえる)",
+     False),
     ("Chunk", ops.Chunk,
      "dim の次元を chunks 個に等分し、index 番目を取り出す (例: VAE の平均"
      "と対数分散)", False),
@@ -372,6 +375,10 @@ OP_PARAM_NOTES = {
     },
     "FeatureMean": {}, "Exp": {}, "MatMul": {}, "Detach": {},
     "Scale": {"factor": {"description": "掛ける定数 (例: 0.5)"}},
+    "Rescale": {
+        "low": {"description": "範囲の下の端 (-1 に直す値)"},
+        "high": {"description": "範囲の上の端 (1 に直す値)"}
+    },
     "Chunk": {
         "chunks": {"description": "等分する数 (次元の大きさを割り切る)",
                    "minimum": 1},
@@ -443,8 +450,37 @@ def check_chunk(params: dict) -> list[tuple[str, str]]:
     return found
 
 
+def check_rescale(params: dict) -> list[tuple[str, str]]:
+    """
+    op.Rescale の範囲の下の端が, 上の端より小さいかを確かめる関数
+
+    Parameters
+    ----------
+    params: dict
+        定義の params
+
+    Returns
+    ----------
+    found: list[tuple[str, str]]
+        エラーの場所と説明の組
+    """
+    # 数で書かれた場合だけ確認 (書いていない場合と数でない場合は, 引数の
+    # 種類の確認がエラーにする)
+    found = []
+    low, high = params.get("low"), params.get("high")
+    if (
+        isinstance(low, (int, float)) and isinstance(high, (int, float))
+        and not low < high
+    ):
+        found.append((
+            "params.low", f"low {low} は high {high} より小さくしてください。"
+        ))
+
+    return found
+
+
 # 演算の引数の組み合わせを確かめる関数
-OP_CHECKERS = {"Chunk": check_chunk}
+OP_CHECKERS = {"Chunk": check_chunk, "Rescale": check_rescale}
 
 # 組み込みの部品を読み込んだかどうかの目印
 LOADED = {"done": False}

@@ -552,6 +552,42 @@ class Scale(nn.Module):
         return output
 
 
+class Rescale(nn.Module):
+    def __init__(self, low: float, high: float):
+        # 親クラスのコンストラクタを呼び出す
+        super(Rescale, self).__init__()
+
+        # 範囲の確認と保存
+        if not low < high:
+            raise ValueError(
+                f"low {low} は high {high} より小さくしてください。"
+            )
+        self.low = low
+        self.high = high
+
+    def forward(self, input: torch.Tensor) -> torch.Tensor:
+        """
+        low から high の値を, -1 から 1 の値に直す関数
+
+        範囲の外の値も, 切らずに同じ割合で直す. 座標や時刻を受け取るモデルの
+        先頭に置くと, 出力を元の座標で微分できるまま, 学びやすい範囲で計算
+        できる
+
+        Parameters
+        ----------
+        input: torch.Tensor
+            直すテンソル
+
+        Returns
+        ----------
+        output: torch.Tensor
+            low が -1, high が 1 になるテンソル
+        """
+        output = (input - self.low) * (2 / (self.high - self.low)) - 1
+
+        return output
+
+
 class Chunk(nn.Module):
     def __init__(self, chunks: int = 2, index: int = 0, dim: int = 1):
         # 親クラスのコンストラクタを呼び出す
