@@ -1,3 +1,4 @@
+import re
 from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
@@ -223,9 +224,19 @@ SHAPE_PARAMS = {
 # 番号 (整数) を受け取る部品と, 小数を受け取る部品の分類
 INDEX_UNITS = {"nn.Embedding", "nn.EmbeddingBag"}
 
+# 値の型が原因のときの PyTorch のエラーの文 (実数だけの層に複素数が入った場合に
+# 当たり, 形だけが違う場合には当たらない)
+TYPE_ERROR = re.compile(
+    r"Complex|c10::complex|complex types|same dtype|mixed dtype"
+)
+
+# 複素数でも計算できるが, 出力がいくらでも大きくなる点を持つ活性化関数 (tanh は
+# ±iπ/2, sigmoid は ±iπ など)
+COMPLEX_POLE_UNITS = {"nn.Tanh", "nn.Sigmoid", "nn.SiLU", "nn.Tanhshrink"}
+
 
 def shape_hint(
-    model: Any, spec: dict, name: str, values: dict[str, Any]
+    model: Any, spec: dict, name: str, values: dict[str, Any], message: str
 ) -> str:
     """
     計算に失敗したノードの, よくある形と型の食い違いの直し方を返す関数
@@ -248,6 +259,8 @@ def shape_hint(
         ノードの名前
     values: dict[str, Any]
         入力と, 前に計算したノードの戻り値
+    message: str
+        計算のエラーの文 (複素数が原因かを見分けるのに使う)
 
     Returns
     ----------
@@ -281,6 +294,23 @@ def shape_hint(
     ):
         hints.append(
             f"入力が {dtype} です。小数 (float32) の値を入力してください。"
+        )
+    # 複素数を受け取らない部品 (op.Max 以外の演算の部品は, 複素数のまま計算
+    # できるので除外)
+    elif dtype.startswith("complex") and unit == "op.Max":
+        hints.append(
+            f"入力が {dtype} (複素数) です。複素数には大小が無いので、op.Max "
+            "では計算できません。前に complex.ToPolar を置いて、大きさ "
+            "(magnitude) を入力してください。"
+        )
+    elif dtype.startswith("complex") and TYPE_ERROR.search(message) and (
+        not unit.startswith(("complex.", "op."))
+    ):
+        hints.append(
+            f"入力が {dtype} (複素数) です。{unit} は実数だけを受け取るので、"
+            "名前が complex. で始まる複素数の部品に替えるか、前に "
+            "complex.ToChannels を置いて実部と虚部を別々のチャンネルに"
+            "分けてください。"
         )
 
     # 次元と引数の食い違い
@@ -316,6 +346,51 @@ def shape_hint(
     hint = f" → {''.join(hints)}" if hints else ""
 
     return hint
+
+
+def complex_pole_issue(
+    model: Any, name: str, values: dict[str, Any]
+) -> Optional[Issue]:
+    """
+    複素数では出力がとても大きくなり得る活性化関数に, 複素数が入力された
+    ときの注意を作る関数
+
+    計算はエラーにならず, 学習が不安定になって初めて分かるため
+
+    Parameters
+    ----------
+    model: Any
+        組み立てたモデル (GraphModel)
+    name: str
+        ノードの名前
+    values: dict[str, Any]
+        入力と, 前に計算したノードの戻り値
+
+    Returns
+    ----------
+    issue: Optional[Issue]
+        注意, 当てはまらない場合は None
+    """
+    # 部品の種類と, 入力された値の型の確認
+    unit = model.unit_names.get(name, "")
+    if unit not in COMPLEX_POLE_UNITS:
+        return None
+    target = next(iter(model.connections[name].values()))[0]
+    dtype = str(describe(model.resolve(values, target)).get("dtype"))
+    if not dtype.startswith("complex"):
+        return None
+
+    issue = Issue(
+        "warning", "complex_activation",
+        f"{unit} に {dtype} (複素数) が入力されています。計算はできますが、"
+        "値によっては出力がとても大きくなり、学習が不安定になります。"
+        "complex.Cardioid か complex.ModReLU に替えてください。実部と虚部に"
+        f"別々に {unit} を通す場合は、前に complex.ToChannels、後ろに "
+        "complex.FromChannels を置いてください。",
+        node=name
+    )
+
+    return issue
 
 
 def infer(
@@ -668,12 +743,15 @@ def run_nodes(
                             values[name], path, name in model.lenient
                         )
                     )
+                issue = complex_pole_issue(model, name, values)
+                if issue is not None:
+                    result["issues"].append(vars(issue))
             except Exception as error:
+                message = describe_error(error)
                 entry["status"] = "error"
                 entry["error"] = end_sentence(
-                    describe_error(error)
-                    + incoming_text(model, name, values)
-                    + shape_hint(model, spec, name, values)
+                    message + incoming_text(model, name, values)
+                    + shape_hint(model, spec, name, values, message)
                 )
                 failed[name] = entry["error"]
     result["params"] = total

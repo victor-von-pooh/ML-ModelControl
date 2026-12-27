@@ -34,6 +34,9 @@ OUTPUT_WIDTHS = {
     "field_to_field_2d": [("y", 1, "channels_out"), ("y", 2, "height"),
                           ("y", 3, "width")],
     "field_to_field_1d": [("y", 1, "channels_out"), ("y", 2, "length")],
+    "wave_to_wave_2d": [("y", 1, "channels_out"), ("y", 2, "height"),
+                        ("y", 3, "width")],
+    "wave_to_wave_1d": [("y", 1, "channels_out"), ("y", 2, "length")],
     "field_to_value_2d": [("y", 1, "outputs")],
     "field_to_value_1d": [("y", 1, "outputs")],
 }

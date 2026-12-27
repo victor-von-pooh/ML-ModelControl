@@ -116,6 +116,26 @@ TEMPLATE_ARGS: dict[str, dict[str, list[tuple[str, str, Any, int]]]] = {
         "length": [("param", "up1", "size", 1), ("param", "up2", "size", 1),
                    ("param", "up3", "size", 1), ("param", "up_x", "size", 1)],
     },
+    "wave_to_wave_2d": {
+        "channels_in": [("input", "x", 1, 1),
+                        ("param", "lift", "in_channels", 1),
+                        ("param", "skip", "in_channels", 1)],
+        "channels_out": [("param", "head", "out_channels", 1),
+                         ("param", "skip", "out_channels", 1)],
+        "height": [("item", "h_up", ("size", 0), 1),
+                   ("item", "x_up", ("size", 0), 1)],
+        "width": [("item", "h_up", ("size", 1), 1),
+                  ("item", "x_up", ("size", 1), 1)],
+    },
+    "wave_to_wave_1d": {
+        "channels_in": [("input", "x", 1, 1),
+                        ("param", "lift", "in_channels", 1),
+                        ("param", "skip", "in_channels", 1)],
+        "channels_out": [("param", "head", "out_channels", 1),
+                         ("param", "skip", "out_channels", 1)],
+        "length": [("param", "h_up", "size", 1),
+                   ("param", "x_up", "size", 1)],
+    },
     "field_to_value_2d": {
         "channels_in": [("input", "x", 1, 1),
                         ("param", "conv1", "in_channels", 1)],
@@ -185,7 +205,13 @@ ARG_CHOICES: dict[str, tuple[int, ...]] = {"last_stride": (1, 2)}
 ARRAY_AXES: dict[str, tuple[str, ...]] = {
     "field_to_field_2d": ("height", "width"),
     "field_to_field_1d": ("length",),
+    "wave_to_wave_2d": ("height", "width"),
+    "wave_to_wave_1d": ("length",),
 }
+
+
+# ARRAY_AXES のうち, 入力と正解が複素数 (complex64) の配列の雛形
+COMPLEX_ARRAYS = ("wave_to_wave_2d", "wave_to_wave_1d")
 
 
 # 数値の配列から 1 件に 1 つの値やクラスを出す雛形ごとの, 空間の軸の数
@@ -341,19 +367,24 @@ def array_values(
             f"{'、'.join([*ARRAY_AXES, *VALUE_AXES])})。"
         )
     if target_shape is None:
+        # 値を出す雛形は実数だけを受け取るので, 複素数の雛形では案内しない
         single = "、".join(fitting_templates(len(ARRAY_AXES[name]), VALUE_AXES))
+        other = "" if name in COMPLEX_ARRAYS else (
+            "1 件に 1 つの値やクラスを予測する課題なら、雛形を "
+            f"{single} に替えてください。"
+        )
         raise ValueError(
             f"正解の配列の形がありません。{name} は、入力の配列から正解の配列"
             "を出すように学ぶ雛形です。データの分析の段階で正解の配列も選んで、"
-            "データセットを書き出し直してください。1 件に 1 つの値やクラスを"
-            f"予測する課題なら、雛形を {single} に替えてください。"
+            f"データセットを書き出し直してください。{other}"
         )
     given = read_array_shape(input_shape, "入力")
     wanted = read_array_shape(target_shape, "正解")
 
-    # 空間の軸の数と, 縮められる大きさかの確認
+    # 空間の軸の数と, 縮められる大きさかの確認 (複素数の雛形は縮めない)
     check_array_axes(name, len(given) - 1, len(wanted) - 1)
-    check_array_size(name, given[1:])
+    if name not in COMPLEX_ARRAYS:
+        check_array_size(name, given[1:])
 
     # チャンネルの数と, 正解の空間の大きさ
     values = {
@@ -583,7 +614,11 @@ def check_array_axes(name: str, given: int, wanted: int) -> None:
     if given == axes:
         return
 
-    counts = {other: len(names) for other, names in ARRAY_AXES.items()}
+    # 替える先は, 選んだ雛形と同じ種類の値 (実数か複素数) を扱うもの
+    counts = {
+        other: len(names) for other, names in ARRAY_AXES.items()
+        if (other in COMPLEX_ARRAYS) == (name in COMPLEX_ARRAYS)
+    }
     raise ValueError(axes_message(name, given, counts) + extra)
 
 

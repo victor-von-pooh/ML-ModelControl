@@ -1,0 +1,183 @@
+format_version: 1
+name: wave_to_wave_2d
+description: "\
+  複素数の配列から複素数の配列を復元する雛形 (空間が 2 次元)。光や電波のように、\
+  大きさと位相の両方に意味がある波を、位相まで含めて元に戻す課題に使う。\
+  離れた所で測った光の波面から物体の面の波を求める (ホログラム)、\
+  レーダーの画像の位相のずれを直す、などが例になる。\
+  入力と正解は、同じ範囲を同じ向きで表す複素数 (complex64) の配列にする。\
+  格子の大きさとチャンネルの数は違ってもよい。\
+  入力が明るさなどの実数だけのときは、\
+  前に complex.FromRealImag を足し、入力の dtype を float32 に替える。\
+  実部と虚部を別々のチャンネルに並べたデータ \
+  (前の半分が実部、後ろの半分が虚部) では、\
+  前に complex.FromChannels、後ろに complex.ToChannels を足す。\
+  このとき入力の dtype は float32 に替え、\
+  モデルの中のチャンネルの数はデータの半分にする。\
+  出力も実数になるので、MSE はそのまま計算できる。\
+  1 か所の値を決めるのに使うのは、入力のまわり約 17 マスまで。\
+  もっと遠くまで広がった波では、\
+  dilation を大きくした畳み込みを b4_add の後ろに足す。端の外は、\
+  端の値で埋める。端と端がつながる周期的な場では、\
+  畳み込みの padding_mode を circular に替える。\
+  circular を使えるのは、入力の高さと幅がどちらも 8 以上のとき。\
+  学習の step では、出力と正解を torch.view_as_real で実部と虚部に分けてから \
+  MSE を計算する (nn.MSELoss は複素数を受け取らない)。\
+  標準化では平均を引かず、大きさだけをそろえる。既製の重みは読まない。\
+  実数のモデルより必ず良くなるわけではないので、\
+  前に complex.ToChannels、後ろに complex.FromChannels を足した \
+  field_to_field_2d とも比べるとよい。\
+  チャンネルの数と正解の大きさは、\
+  array_values で求めて adapt_example に渡すと合わせられる。"
+inputs:
+  x: {shape: [4, 1, 32, 32], dtype: complex64, ui: {x: 0, y: 220}}
+nodes:
+  # 複素数の特徴 (入力のチャンネル数 → 16)
+  lift:
+    unit: complex.Conv2d
+    params:
+      {in_channels: 1, out_channels: 16, kernel_size: 3, padding: 1,
+       padding_mode: replicate}
+    inputs: x
+    ui: {x: 220, y: 220}
+  # 足し戻しながら, 間を 1, 2, 4, 8 マスと空けて遠くまで見る
+  b1_conv:
+    unit: complex.Conv2d
+    params:
+      {in_channels: 16, out_channels: 16, kernel_size: 3, padding: 1,
+       padding_mode: replicate}
+    inputs: lift
+    ui: {x: 470, y: 220}
+  b1_act:
+    unit: complex.Cardioid
+    inputs: b1_conv
+    ui: {x: 720, y: 220}
+  b1_mix:
+    unit: complex.Conv2d
+    params: {in_channels: 16, out_channels: 16, kernel_size: 1}
+    inputs: b1_act
+    ui: {x: 970, y: 220}
+  b1_add:
+    unit: op.Add
+    inputs: {xs: [lift, b1_mix]}
+    ui: {x: 1220, y: 220}
+  b2_conv:
+    unit: complex.Conv2d
+    params:
+      {in_channels: 16, out_channels: 16, kernel_size: 3, padding: 2,
+       dilation: 2, padding_mode: replicate}
+    inputs: b1_add
+    ui: {x: 1470, y: 220}
+  b2_act:
+    unit: complex.Cardioid
+    inputs: b2_conv
+    ui: {x: 1720, y: 220}
+  b2_mix:
+    unit: complex.Conv2d
+    params: {in_channels: 16, out_channels: 16, kernel_size: 1}
+    inputs: b2_act
+    ui: {x: 1970, y: 220}
+  b2_add:
+    unit: op.Add
+    inputs: {xs: [b1_add, b2_mix]}
+    ui: {x: 2220, y: 220}
+  b3_conv:
+    unit: complex.Conv2d
+    params:
+      {in_channels: 16, out_channels: 16, kernel_size: 3, padding: 4,
+       dilation: 4, padding_mode: replicate}
+    inputs: b2_add
+    ui: {x: 2470, y: 220}
+  b3_act:
+    unit: complex.Cardioid
+    inputs: b3_conv
+    ui: {x: 2720, y: 220}
+  b3_mix:
+    unit: complex.Conv2d
+    params: {in_channels: 16, out_channels: 16, kernel_size: 1}
+    inputs: b3_act
+    ui: {x: 2970, y: 220}
+  b3_add:
+    unit: op.Add
+    inputs: {xs: [b2_add, b3_mix]}
+    ui: {x: 3220, y: 220}
+  b4_conv:
+    unit: complex.Conv2d
+    params:
+      {in_channels: 16, out_channels: 16, kernel_size: 3, padding: 8,
+       dilation: 8, padding_mode: replicate}
+    inputs: b3_add
+    ui: {x: 3470, y: 220}
+  b4_act:
+    unit: complex.Cardioid
+    inputs: b4_conv
+    ui: {x: 3720, y: 220}
+  b4_mix:
+    unit: complex.Conv2d
+    params: {in_channels: 16, out_channels: 16, kernel_size: 1}
+    inputs: b4_act
+    ui: {x: 3970, y: 220}
+  b4_add:
+    unit: op.Add
+    inputs: {xs: [b3_add, b4_mix]}
+    ui: {x: 4220, y: 220}
+  # 実部と虚部を別々のチャンネルに並べて補間し, 正解の高さと幅に合わせる
+  h_split:
+    unit: complex.ToChannels
+    inputs: b4_add
+    ui: {x: 4470, y: 220}
+  h_up:
+    unit: nn.Upsample
+    params: {size: [32, 32], mode: bilinear}
+    inputs: h_split
+    ui: {x: 4720, y: 220}
+  h_join:
+    unit: complex.FromChannels
+    inputs: h_up
+    ui: {x: 4970, y: 220}
+  # 差分の推定 (16 → 正解のチャンネル数)
+  dec:
+    unit: complex.Conv2d
+    params:
+      {in_channels: 16, out_channels: 16, kernel_size: 3, padding: 1,
+       padding_mode: replicate}
+    inputs: h_join
+    ui: {x: 5220, y: 220}
+  dec_act:
+    unit: complex.Cardioid
+    inputs: dec
+    ui: {x: 5470, y: 220}
+  head:
+    unit: complex.Conv2d
+    params: {in_channels: 16, out_channels: 1, kernel_size: 1}
+    inputs: dec_act
+    ui: {x: 5720, y: 220}
+  # 入力を正解の大きさに補間し, 複素数の倍率 (大きさと位相の回転) を掛けて
+  # 足す道
+  x_split:
+    unit: complex.ToChannels
+    inputs: x
+    ui: {x: 4470, y: 60}
+  x_up:
+    unit: nn.Upsample
+    params: {size: [32, 32], mode: bilinear}
+    inputs: x_split
+    ui: {x: 4720, y: 60}
+  x_join:
+    unit: complex.FromChannels
+    inputs: x_up
+    ui: {x: 4970, y: 60}
+  skip:
+    unit: complex.Conv2d
+    params: {in_channels: 1, out_channels: 1, kernel_size: 1}
+    inputs: x_join
+    ui: {x: 5720, y: 60}
+  add:
+    unit: op.Add
+    inputs: {xs: [skip, head]}
+    ui: {x: 5970, y: 220}
+outputs:
+  y: add
+ui:
+  outputs:
+    y: {x: 6220, y: 240}
