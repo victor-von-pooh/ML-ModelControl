@@ -1710,12 +1710,11 @@ def whole_numbers(name: str, value: Any) -> torch.Tensor:
     Raises
     ----------
     FormulaError
-        小数か複素数の場合
+        整数でない値か, 複素数がある場合
     """
-    if isinstance(value, float) and value.is_integer():
-        value = int(value)
-    numbers = plain_tensor(value)
-    if numbers.is_floating_point() or numbers.is_complex():
+    # データの列は小数の型で届くことがあるので, 値が整数なら受け付ける
+    numbers = numbers_of(plain_tensor(value))
+    if numbers is None:
         raise FormulaError(
             f"{name} の番号が整数ではありません。int( ) で囲んで整数にして"
             "ください。"
