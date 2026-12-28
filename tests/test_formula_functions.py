@@ -90,6 +90,32 @@ def value_at(text: str, values: dict) -> Any:
     return value
 
 
+def divided(value: torch.Tensor, count: int) -> torch.Tensor:
+    """
+    隣り合う行の間を等分した点を, 1 つずつ計算して並べる関数
+
+    Parameters
+    ----------
+    value: torch.Tensor
+        1 つ目の軸に行が並ぶ値
+    count: int
+        隣り合う行の間を, いくつに分けるか
+
+    Returns
+    ----------
+    result: torch.Tensor
+        等分した点も並べた値
+    """
+    rows = [
+        first + (second - first) * step / count
+        for first, second in zip(value[:-1], value[1:])
+        for step in range(count)
+    ]
+    result = torch.stack([*rows, value[-1]])
+
+    return result
+
+
 def grid_sample(value: torch.Tensor, places: torch.Tensor) -> torch.Tensor:
     """
     番号で書いた場所の値を, torch.grid_sampler で取り出す関数
@@ -515,6 +541,11 @@ CASES: list[tuple[str, str, Callable]] = [
     ("stft(s, 8, 4)", "s", spectrum),
     ("stft(s[0], 8, 4)", "s", lambda s: spectrum(s)[0]),
     ("stft(zs, 8, 4)", "zs", lambda s: spectrum(s, False)),
+    ("between(a, 4)", "a", partial(divided, count=4)),
+    ("between(za, 3)", "za", partial(divided, count=3)),
+    ("between(v, 5)", "v", partial(divided, count=5)),
+    ("between(c[:, 0], 2)", "c", lambda c: divided(c[:, 0], 2)),
+    ("between(a, 1)", "a", torch.clone),
     ("resample(s, p1)", "s p1", grid_sample),
     ("resample(g, p2)", "g p2", grid_sample),
     ("resample(g[0], p2)", "g p2",
@@ -582,6 +613,9 @@ MISTAKES = [
     ("conv(a, 2)", "軸のある値"), ("conv(v, m)", "3、w の形は 3 × 3"),
     ("conv(q, Q)", "合いません"), ("conv(a, s[0])", "置ける場所"),
     ("stft(s, 80, 4)", "長すぎ"), ("stft(s, 8, 0)", "正の整数"),
+    ("between(a[:1], 4)", "2 行以上.*1 × 3"), ("between(2, 4)", "2 行以上"),
+    ("between(a, 0)", "正の整数"), ("between(a, 2.5)", "正の整数"),
+    ("between(a, a)", "正の整数"),
     ("resample(g, p1)", "2 × 8 × 9.*3 × 7 × 1"),
     ("resample(g, p2[0])", "2 × 8 × 9.*7 × 2"),
     ("resample(g, 1)", "軸のある値"), ("resample(g, zg)", "合いません|複素数"),
@@ -615,6 +649,7 @@ MISTAKES = [
 
 # 1,000 個を超える値を作る式と, 超えない式 (作る値の数え方のテストに使う)
 SIZES = [
+    ("between", "between(zeros(3, 2), {})", 250, 249),
     ("conv", "conv(zeros(1, 1, 3), zeros({}, 1, 1), pad=12)", 40, 30),
     ("conv", "conv(zeros(1, 1, 3, 1), zeros({}, 1, 1, 1), pad=3)", 20, 15),
     ("conv", "conv(zeros(1, {}, 1, 1), ones(1, 1, 1), pad=4)", 5, 4),
@@ -768,7 +803,7 @@ def test_every_new_function_is_compared() -> None:
         "one_hot", "put", "int", "floor", "ceil", "argmin", "argmax",
         "argsort", "cumprod", "log_softmax", "logp", "cdf", "cross", "svd",
         "eigh", "expm", "einsum", "conv", "stft", "resample", "kl", "sum_at",
-        "min_at", "max_at", "solve", "lstsq"
+        "min_at", "max_at", "solve", "lstsq", "between"
     ]
     compared = " ".join(case[0] for case in CASES)
     for name in names:
