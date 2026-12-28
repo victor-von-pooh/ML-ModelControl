@@ -9,6 +9,7 @@ from ml_modelcontrol.complex_units import load_complex_units
 from ml_modelcontrol.external import (
     load_geometric_units, load_huggingface_units
 )
+from ml_modelcontrol.latents import load_latent_units
 from ml_modelcontrol.libraries import load_library_units
 from ml_modelcontrol.quantize import load_quantize_units
 from ml_modelcontrol.ranges import range_problem
@@ -572,6 +573,7 @@ def load_builtin_units() -> None:
     load_complex_units()
     load_geometric_units()
     load_huggingface_units()
+    load_latent_units()
     load_library_units()
 
 

@@ -100,6 +100,12 @@ OWN_IMPORTS = {
     "from ml_modelcontrol.external import AudioFeatures": (
         "ml_modelcontrol.external"
     ),
+    "from ml_modelcontrol.latents import LatentEncoder": (
+        "ml_modelcontrol.latents"
+    ),
+    "from ml_modelcontrol.latents import LatentDecoder": (
+        "ml_modelcontrol.latents"
+    ),
     "from ml_modelcontrol.quantize import FSQ": "ml_modelcontrol.quantize",
     "from ml_modelcontrol.quantize import FSQCodes": (
         "ml_modelcontrol.quantize"

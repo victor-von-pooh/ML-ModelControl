@@ -28,6 +28,10 @@ huggingface = [
     "transformers>=4.40",
     "pillow"
 ]
+# 公開の VAE の設定に, 潜在表現の大きさをそろえる値がそろった版から
+diffusers = [
+    "diffusers>=0.30"
+]
 torchvision = [
     "torchvision>=0.18"
 ]
@@ -53,7 +57,7 @@ smp = [
     "segmentation-models-pytorch>=0.3"
 ]
 all = [
-    "ml-modelcontrol[geometric,huggingface,torchvision,timm,torchaudio,einops,kornia,monai,smp]"
+    "ml-modelcontrol[geometric,huggingface,diffusers,torchvision,timm,torchaudio,einops,kornia,monai,smp]"
 ]
 dev = [
     "pytest"
