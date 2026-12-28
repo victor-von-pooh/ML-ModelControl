@@ -675,7 +675,9 @@ def test_named_outputs_are_matched() -> None:
 
     for names, words in (
         (("v", "w"), "v という出力がありません。使える名前: u、w。"),
-        (("速度", "向き", "圧力"), "圧力 に当たるものがありません。")
+        (("速度", "向き", "圧力"), "圧力 に当たるものがありません。"),
+        (("w", "速度"), "速度 がどの出力か決められません。2 番目の出力は、"
+                        "名前の w で選んでいます。使える名前: u、w。")
     ):
         scope = scope_with(values, curve, names)
         with pytest.raises(FormulaError, match=re.escape(words)):
