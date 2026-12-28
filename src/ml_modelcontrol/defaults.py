@@ -60,6 +60,13 @@ LIMIT_KEYS = ("low", "high")
 # 回) を書く項目
 CYCLE_KEY = "cycles"
 
+# 格子の端がつながる (右の端の先が左の端になる) ことを書く項目
+PERIODIC_KEY = "periodic"
+
+# 端がつながる格子を読む畳み込みの, 2 段目からの空ける間隔. 格子の大きさが間
+# 隔の 4 倍より小さいものは使わない (詰める幅が格子の大きさを超えないように)
+DILATIONS = (2, 4, 8, 16)
+
 # 細かく上下する値を学ぶときの, 活性化関数 sin の中で掛ける数. 層の重みを
 # 大きさ 1 / sqrt(幅) ほどの乱数で始めたときに, 層を重ねても値の広がりが
 # 保たれる大きさ
@@ -71,13 +78,14 @@ class Part:
     # 受け取るものか出すもの 1 つの, 名前, 種類, 1 件の形, 座標か出すものの範
     # 囲 (下の端, 上の端. 書いていなければ None. 出すものは, 要素ごとに並べた
     # 端と, 端が無い要素の None もある), 値が複素数か, 座標の範囲の中で値が上
-    # 下する回数 (書いていなければ None)
+    # 下する回数 (書いていなければ None), 格子の端がつながるか
     name: str
     kind: str
     shape: tuple[int, ...]
     limits: Optional[tuple[Any, Any]] = None
     complex: bool = False
     cycles: Optional[Union[int, float]] = None
+    periodic: bool = False
 
 
 @dataclass
@@ -256,6 +264,14 @@ def default_spec(
     けない. 一緒に渡す座標以外の数は, 大きさ 1 ほどに直して渡す (温度 300 のよ
     うな大きな値のままでは, sin のモデルの誤差が大きくなる)
 
+    右の端の先が左の端につながる (周期の境界の) 波形, 画像, 格子は, 受け取る
+    もの全てに periodic と True を書くと, 端を反対側の値で詰めて間隔を空けた
+    畳み込みを重ねるモデルにする. 学習と違う細かさの格子も受け取れる. 入力を
+    学習の細かさ (shape に書いた大きさ) に周期の線形補間で直して計算し, 出し
+    た値を受け取った細かさに戻す. 受け取るものと出すものは, どれも空間の大き
+    さが同じ波形, 画像, 格子で, 空間の軸の大きさは 4 以上にする. 複素数は書け
+    ない. depth は使わない
+
     バッチの軸の前には, (時刻, バッチ, 列) のように軸を足して渡せる. 足せる
     のは, 受け取るものも出すものも, 数の並び (行列と数 1 つを含む), 座標,
     点の集まりだけのときで, 受け取るもの全てに同じ軸を足す. 画像, 波形,
@@ -269,7 +285,9 @@ def default_spec(
         guess_input の決まりで決める). 座標には, 範囲の low と high も
         書ける (例: {"shape": [1], "kind": "coordinate", "low": 0,
         "high": 100}). 範囲の中で値が上下する回数 (山と谷の 1 組で 1 回)
-        の cycles も書ける (例: "cycles": 20). 座標のほかは, 複素数なら
+        の cycles も書ける (例: "cycles": 20). 端がつながる格子には
+        periodic を書ける (例: {"shape": [1, 64], "kind": "wave",
+        "periodic": True}). 座標のほかは, 複素数なら
         complex に True を書く (例: {"shape": [1, 64], "kind": "wave",
         "complex": True})
     outputs: Mapping[str, Mapping]
@@ -291,8 +309,8 @@ def default_spec(
     Raises
     ----------
     ValueError
-        名前, 形, 種類, 範囲, cycles, complex, width, depth を読めない場合と,
-        受け取るものか出すものが無い場合
+        名前, 形, 種類, 範囲, cycles, periodic, complex, width, depth を読めな
+        い場合と, 受け取るものか出すものが無い場合
     """
     # 名前と形と種類の読み取り
     for label, value in (("width", width), ("depth", depth)):
@@ -312,25 +330,11 @@ def default_spec(
         any(part.complex for part in received),
         taken={part.name for part in received}
     )
-    fields = read_fields(draft, received, produced)
-    clouds = {
-        part.name: read_points(draft, part)
-        for part in received if part.kind == "points"
-    }
-    shared = mix_features(draft, received, fields, clouds)
-
-    # 出すものごとの頭
-    heads = {}
+    if any(part.periodic for part in received):
+        heads = write_periodic(draft, received, produced)
+    else:
+        heads = write_heads(draft, received, produced)
     for part in produced:
-        cloud = matching_cloud(part, received)
-        if part.kind in (*CHANNEL_FIRST, *CHANNEL_LAST):
-            heads[part.name] = write_field(draft, part, shared, fields)
-        elif cloud is not None:
-            heads[part.name] = write_points(
-                draft, part, shared, clouds[cloud.name]
-            )
-        else:
-            heads[part.name] = write_vector(draft, part, shared)
         if part.limits:
             low, high = part.limits
             heads[part.name] = draft.add(
@@ -350,6 +354,145 @@ def default_spec(
     }
 
     return spec
+
+
+def write_heads(
+    draft: Draft, received: list[Part], produced: list[Part]
+) -> dict[str, str]:
+    """
+    受け取るものを 1 本の特徴にまとめ, 出すものごとの頭を書く関数
+
+    Parameters
+    ----------
+    draft: Draft
+        書きかけの定義 (ノードを足す)
+    received: list[Part]
+        受け取るもの
+    produced: list[Part]
+        出すもの
+
+    Returns
+    ----------
+    heads: dict[str, str]
+        出すものの名前ごとの, 値を出すノードの名前
+    """
+    fields = read_fields(draft, received, produced)
+    clouds = {
+        part.name: read_points(draft, part)
+        for part in received if part.kind == "points"
+    }
+    shared = mix_features(draft, received, fields, clouds)
+    heads = {}
+    for part in produced:
+        cloud = matching_cloud(part, received)
+        if part.kind in (*CHANNEL_FIRST, *CHANNEL_LAST):
+            heads[part.name] = write_field(draft, part, shared, fields)
+        elif cloud is not None:
+            heads[part.name] = write_points(
+                draft, part, shared, clouds[cloud.name]
+            )
+        else:
+            heads[part.name] = write_vector(draft, part, shared)
+
+    return heads
+
+
+def write_periodic(
+    draft: Draft, received: list[Part], produced: list[Part]
+) -> dict[str, str]:
+    """
+    端がつながる格子を受け取り, 同じ大きさの格子を出すノードを書く関数
+
+    入力を学習の細かさに直してつなぎ, 端を反対側の値で詰めて間隔を空けた畳み
+    込みを重ねる. 出した値は, 1 つ目の入力の細かさに戻す
+
+    Parameters
+    ----------
+    draft: Draft
+        書きかけの定義 (ノードを足す)
+    received: list[Part]
+        受け取るもの
+    produced: list[Part]
+        出すもの
+
+    Returns
+    ----------
+    heads: dict[str, str]
+        出すものの名前ごとの, 値を出すノードの名前
+
+    Raises
+    ----------
+    ValueError
+        periodic を書いていない受け取るものがある場合, 格子でないものか複素数
+        がある場合, 空間の大きさがそろわない場合と, 4 より小さい軸がある場合
+    """
+    for part in received:
+        if not part.periodic:
+            raise ValueError(
+                f"受け取るもの {part.name} に periodic がありません。端がつながる"
+                "格子のモデルでは、受け取るもの全てに periodic を true と書いて"
+                "ください。"
+            )
+    parts = [*received, *produced]
+    for part in parts:
+        if part.kind not in CHANNEL_FIRST or part.complex:
+            raise ValueError(
+                f"{part.name} は、実数の波形、画像、格子ではありません。端がつな"
+                "がる格子のモデルは、実数の波形、画像、格子だけを受け取り、出し"
+                "ます。periodic を外してください。"
+            )
+    sizes = list(received[0].shape[1:])
+    for part in parts:
+        if list(part.shape[1:]) != sizes:
+            raise ValueError(
+                f"{part.name} の空間の大きさ {list(part.shape[1:])} が、"
+                f"{received[0].name} の {sizes} と違います。端がつながる格子の"
+                "モデルでは、受け取るものと出すものの空間の大きさをそろえて"
+                "ください。"
+            )
+    if min(sizes) < 4:
+        raise ValueError(
+            f"端がつながる格子の空間の大きさは、どの軸も 4 以上にしてください: "
+            f"{sizes}。"
+        )
+
+    # 学習の細かさに直してつなぐ
+    fine = [
+        draft.add(f"{part.name}_fine", "op.PeriodicResize", part.name,
+                  size=sizes)
+        for part in received
+    ]
+    node = fine[0] if len(fine) == 1 else draft.add(
+        "fields", "op.Concat", fine, dim=1
+    )
+
+    # 端を詰めた畳み込みを, 間隔を広げながら重ねる
+    unit = f"nn.Conv{len(sizes)}d"
+    channels = sum(part.shape[0] for part in received)
+    steps = [1, *(step for step in DILATIONS if 4 * step <= min(sizes))]
+    for index, step in enumerate(steps, start=1):
+        node = draft.layer(
+            f"conv{index}", unit, node, in_channels=channels,
+            out_channels=draft.width, kernel_size=5, padding=2 * step,
+            padding_mode="circular", **({"dilation": step} if step > 1 else {})
+        )
+        channels = draft.width
+
+    # 出すものごとに分け, 受け取った細かさに戻す
+    heads = {
+        part.name: draft.add(
+            f"{part.name}_back", "op.PeriodicResizeLike", {
+                "input": draft.add(
+                    f"{part.name}_out", unit, node, in_channels=channels,
+                    out_channels=part.shape[0], kernel_size=1
+                ),
+                "like": received[0].name
+            }
+        )
+        for part in produced
+    }
+
+    return heads
 
 
 def is_size(value: Any) -> bool:
@@ -663,8 +806,14 @@ def read_inputs(inputs: Any) -> list[Part]:
     """
     if not isinstance(inputs, Mapping) or not inputs:
         raise ValueError("受け取るものを 1 つ以上書いてください。")
+    # periodic は座標でないものに書くので, 座標の項目を案内する読み取りには渡
+    # さない
     received = [
-        read_part(name, item, "受け取るもの", (*LIMIT_KEYS, CYCLE_KEY))
+        read_part(
+            name, {key: value for key, value in item.items()
+                   if key != PERIODIC_KEY} if isinstance(item, Mapping)
+            else item, "受け取るもの", (*LIMIT_KEYS, CYCLE_KEY)
+        )
         for name, item in inputs.items()
     ]
     for part in received:
@@ -685,6 +834,13 @@ def read_inputs(inputs: Any) -> list[Part]:
         part.limits = read_limits(part, inputs[part.name])
         part.cycles = read_cycles(part, inputs[part.name],
                                   any(other.complex for other in received))
+        periodic = inputs[part.name].get(PERIODIC_KEY, False)
+        if not isinstance(periodic, bool):
+            raise ValueError(
+                f"受け取るもの {part.name} の periodic は、true か false にして"
+                f"ください: {periodic!r}。"
+            )
+        part.periodic = periodic
 
     return received
 
@@ -1577,6 +1733,8 @@ def describe_parts(received: list[Part], produced: list[Part]) -> str:
                 )
             if part.cycles:
                 shown += f"、上下する回数 {part.cycles}"
+            if part.periodic:
+                shown += "、端がつながる"
             kind = KIND_NAMES[part.kind]
             if part.complex:
                 # 「複素数の数の並び」とは書かない
