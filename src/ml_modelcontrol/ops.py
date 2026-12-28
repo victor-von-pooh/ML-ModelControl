@@ -962,3 +962,110 @@ class Reparameterize(nn.Module):
             z = mu + torch.randn_like(std) * std
 
         return z
+
+
+class PeriodicResize(nn.Module):
+    def __init__(self, size: list[int]):
+        # 親クラスのコンストラクタを呼び出す
+        super(PeriodicResize, self).__init__()
+
+        # 直した後の空間の大きさ (軸ごと)
+        if not size or any(length < 1 for length in size):
+            raise ValueError(
+                f"size には、空間の軸ごとの大きさを 1 以上で並べてください: {size}。"
+            )
+        self.size = list(size)
+
+    def forward(self, input: torch.Tensor) -> torch.Tensor:
+        """
+        端がつながる格子の値を, 別の細かさの格子の値に線形補間で直す関数
+
+        i 番目の点は, 軸の長さを 1 としたときの i / 点の数 の位置にあるとみな
+        し, 最後の点の先は最初の点につなぐ. 学習と違う細かさの入力を, 学習の
+        細かさに直すときに使う
+
+        Parameters
+        ----------
+        input: torch.Tensor
+            (バッチ, チャンネル, 空間...) のテンソル. 空間の軸の数は size と同
+            じ
+
+        Returns
+        ----------
+        output: torch.Tensor
+            (バッチ, チャンネル, *size) のテンソル
+
+        Raises
+        ----------
+        ValueError
+            空間の軸の数が size と違う場合
+        """
+        if input.dim() != len(self.size) + 2:
+            raise ValueError(
+                "(バッチ, チャンネル, 空間...) の、空間の軸が "
+                f"{len(self.size)} 個の入力を入れてください。"
+            )
+        output = input
+        for axis, length in enumerate(self.size, start=2):
+            count = output.shape[axis]
+            place = torch.arange(length, device=output.device) * count / length
+            left = place.floor().long()
+            shape = [1] * output.dim()
+            shape[axis] = length
+            weight = (place - left).reshape(shape).to(output.real.dtype)
+            output = (
+                output.index_select(axis, left % count) * (1 - weight)
+                + output.index_select(axis, (left + 1) % count) * weight
+            )
+
+        return output
+
+
+class PeriodicResizeLike(nn.Module):
+    def __init__(self):
+        # 親クラスのコンストラクタを呼び出す
+        super(PeriodicResizeLike, self).__init__()
+
+    def forward(
+        self, input: torch.Tensor, like: torch.Tensor
+    ) -> torch.Tensor:
+        """
+        端がつながる格子の値を, like と同じ細かさの格子の値に線形補間で直す
+        関数
+
+        点の位置の決め方は op.PeriodicResize と同じ. 学習の細かさで計算した
+        値を, 受け取った入力の細かさに戻すときに使う
+
+        Parameters
+        ----------
+        input: torch.Tensor
+            (バッチ, チャンネル, 空間...) のテンソル
+        like: torch.Tensor
+            空間の大きさを合わせる相手 (値は使わない). 軸の数は input と同じ
+
+        Returns
+        ----------
+        output: torch.Tensor
+            (バッチ, チャンネル, like の空間の大きさ) のテンソル
+
+        Raises
+        ----------
+        ValueError
+            軸の数が違う場合
+        """
+        if input.dim() != like.dim():
+            raise ValueError("input と like の軸の数をそろえてください。")
+        output = input
+        for axis in range(2, output.dim()):
+            count, length = output.shape[axis], like.shape[axis]
+            place = torch.arange(length, device=output.device) * count / length
+            left = place.floor().long()
+            shape = [1] * output.dim()
+            shape[axis] = length
+            weight = (place - left).reshape(shape).to(output.real.dtype)
+            output = (
+                output.index_select(axis, left % count) * (1 - weight)
+                + output.index_select(axis, (left + 1) % count) * weight
+            )
+
+        return output

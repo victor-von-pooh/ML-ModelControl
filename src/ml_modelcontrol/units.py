@@ -316,6 +316,12 @@ OPS = [
     ("ToRange", ops.ToRange,
      "-1 から 1 の値を low から high に広げる (例: 方策の行動を元の単位で出す)",
      False),
+    ("PeriodicResize", ops.PeriodicResize,
+     "端がつながる格子の値を size の細かさに線形補間で直す (例: 学習の細かさに"
+     "そろえる)", False),
+    ("PeriodicResizeLike", ops.PeriodicResizeLike,
+     "端がつながる格子の値を like と同じ細かさに線形補間で直す (例: 受け取った"
+     "細かさに戻す)", False),
     ("Chunk", ops.Chunk,
      "dim の次元を chunks 個に等分し、index 番目を取り出す (例: VAE の平均"
      "と対数分散)", False),
@@ -398,6 +404,11 @@ OP_PARAM_NOTES = {
         "high": {"description": "範囲の上の端 (入力が 1 のときに返す値。low と"
                                 "同じ数だけ書く)"}
     },
+    "PeriodicResize": {
+        "size": {"description": "直した後の空間の大きさを軸ごとに並べる (例: "
+                                "[64] か [32, 32])"}
+    },
+    "PeriodicResizeLike": {},
     "Chunk": {
         "chunks": {"description": "等分する数 (次元の大きさを割り切る)",
                    "minimum": 1},
