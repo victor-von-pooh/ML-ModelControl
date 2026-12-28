@@ -7,7 +7,7 @@ from typing import Any, Callable
 import pytest
 import torch
 
-from ml_modelcontrol.formula.compute import compute
+from ml_modelcontrol.formula.compute import compute, condition_numbers
 from ml_modelcontrol.formula.scope import Scope
 from ml_modelcontrol.formula.syntax import (
     FUNCTIONS, FormulaError, parse_formula
@@ -1262,6 +1262,54 @@ def test_units_do_not_stop_equations() -> None:
         value_at("solve(stack(m, 0 * m), v)", values)
     # 欠損の値は, 行列の形のせいにしない
     assert value_at("solve(m / (0 * m), v)", values).isnan().all()
+
+
+@pytest.mark.parametrize("kind", [torch.float64, torch.complex128])
+@pytest.mark.parametrize("shape", [(1, 1), (40, 40), (5, 7, 7), (2, 3, 4, 4)])
+def test_condition_numbers_follow_the_definition(
+    shape: tuple[int, ...], kind: torch.dtype
+) -> None:
+    """
+    条件数が, 列の大きさをそろえた A で, |A の逆行列| と |A| を掛けた表の, 一番
+    大きい行の合計と同じになることを確かめる関数
+
+    Parameters
+    ----------
+    shape: tuple[int, ...]
+        行列の形 (前に軸があれば, 行列を並べたもの)
+    kind: torch.dtype
+        値の種類
+
+    Returns
+    ----------
+    None
+    """
+    generator = torch.Generator().manual_seed(0)
+    units = torch.logspace(-3, 3, shape[-1], dtype=torch.float64)
+    matrix = torch.randn(shape, dtype=kind, generator=generator) * units
+    even = matrix / matrix.abs().amax(-2, keepdim=True)
+    whole = even.inverse().abs() @ even.abs()
+    found = condition_numbers(matrix)
+    assert found.shape == shape[:-2]
+    assert torch.allclose(found, whole.sum(-1).amax(-1), rtol=1e-12, atol=0)
+
+
+def test_condition_numbers_of_broken_tables() -> None:
+    """
+    逆行列の無い行列の条件数は無限大に, 欠損のある行列では NaN になることを, 並
+    べた行列ごとに確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    flat, lost = torch.diag(torch.tensor([1.0, 0.0])), torch.eye(2) * math.nan
+    found = condition_numbers(torch.stack([torch.eye(2), flat, lost]).double())
+    assert found[:2].tolist() == [1, math.inf] and found[2].isnan()
 
 
 def test_only_the_rounding_of_tables_stops_equations() -> None:
