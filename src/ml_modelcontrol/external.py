@@ -1159,6 +1159,12 @@ class AudioFeatures(nn.Module):
             の周波数と違う場合
         """
         transformers = importlib.import_module("transformers")
+        # 名前の間違いと接続の失敗は, 先にモデルの設定を読んで見分ける. 特徴抽
+        # 出器は, 接続できないときも, 設定が無いときと同じ文で伝えるため
+        transformers.AutoConfig.from_pretrained(
+            self.model_name, revision=revision, trust_remote_code=False,
+            local_files_only=local_files_only
+        )
         try:
             extractor = transformers.AutoFeatureExtractor.from_pretrained(
                 self.model_name, revision=revision, trust_remote_code=False,

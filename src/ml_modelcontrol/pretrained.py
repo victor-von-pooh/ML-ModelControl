@@ -211,18 +211,19 @@ class HubError(Exception):
 GATED_TEXT = {
     "no_token": (
         "環境変数 HF_TOKEN (無ければ HUGGING_FACE_HUB_TOKEN) にトークンが"
-        "設定されていない。配布元のページで利用を申請し、承認されたアカウントの "
-        "トークンを HF_TOKEN に設定してから、再起動して読み込み直す。"
+        "設定されていません。配布元のページで利用を申請し、承認されたアカウント"
+        "のトークンを HF_TOKEN に設定してから、再起動して読み込み直してくださ"
+        "い。"
     ),
     "invalid_token": (
         "環境変数 HF_TOKEN (無ければ HUGGING_FACE_HUB_TOKEN) のトークンが"
         "無効です。Hugging Face の設定のページでトークンを作り直して設定し、"
-        "再起動して読み込み直す。"
+        "再起動して読み込み直してください。"
     ),
     "not_granted": (
         "環境変数 HF_TOKEN (無ければ HUGGING_FACE_HUB_TOKEN) のトークンの"
-        "アカウントは、まだ利用を承認されていない (未申請か審査中)。"
-        "配布元のページで申請し、承認されてから読み込み直す。"
+        "アカウントは、まだ利用を承認されていません (未申請か審査中)。"
+        "配布元のページで申請し、承認されてから読み込み直してください。"
     )
 }
 
@@ -238,13 +239,165 @@ class GatedWeightsError(ValueError):
         self.hub_id = hub_id
         self.url = f"{hub_endpoint()}/{hub_id}" if hub_id else None
         where = (
-            f" (リポジトリ {hub_id}、配布元のページ {self.url})" if hub_id else ""
+            f" (リポジトリ {hub_id}、配布元のページ {self.url}) "
+            if hub_id else ""
         )
 
         # 親クラスのコンストラクタを呼び出す
         super(GatedWeightsError, self).__init__(
-            f"申請制の重み{where}を読めません: {GATED_TEXT[reason]}"
+            f"申請制の重み{where}を読めません。モデルの名前は合っていて、配布元"
+            f"にも接続できています。{GATED_TEXT[reason]}"
         )
+
+
+# Hugging Face のモデルを読めなかった理由ごとの, huggingface_hub と通信の
+# ライブラリのエラーのクラスの名前と, transformers と diffusers の文 (小文字).
+# 上から順に見る (つながりには, 後の理由のエラーも入ることがあるため)
+UNREAD_SIGNS = (
+    ("bad_form", ("HFValidationError",), "repo id must be in the form"),
+    ("no_revision", ("RevisionNotFoundError",), "not a valid git identifier"),
+    ("not_found", ("RepositoryNotFoundError",),
+     "not a valid model identifier"),
+    ("offline", ("OfflineModeIsEnabled",),
+     "outgoing traffic has been disabled"),
+    ("unreachable", (
+        "LocalEntryNotFoundError", "ConnectError", "ConnectTimeout",
+        "ReadError", "ReadTimeout"
+    ), "couldn't connect to")
+)
+
+# Hugging Face のモデルを読めなかった理由ごとの説明と次にすること
+UNREAD_TEXT = {
+    "bad_form": (
+        "{name} は、モデルの名前の形ではありません。facebook/dinov2-small のよ"
+        "うに「持ち主/名前」の形で書いてください (ページの URL では読めませ"
+        "ん)。手元のフォルダを書いたなら、その場所にフォルダがあるかを確認して"
+        "ください。"
+    ),
+    "no_revision": (
+        "{name} に、書いたリビジョンがありません。配布元のページで、ブランチか"
+        "コミットの名前を確認してください。決めていなければ main と書きます。"
+    ),
+    "not_found": (
+        "{name} は Hugging Face に見つかりません。名前に打ち間違いが無いかを確"
+        "認してください。手元のフォルダを書いたなら、その場所にフォルダがあるか"
+        "を確認してください。非公開のモデルなら、読めるアカウントのトークンを環"
+        "境変数 HF_TOKEN に設定してから、再起動して読み込み直してください。"
+    ),
+    "offline": (
+        "{name} はこの PC に保存されていません。ネットワークを使わない設定なの"
+        "で、Hugging Face からも読めません。環境変数 HF_HUB_OFFLINE を消して"
+        "再起動するか、引数 local_files_only を false にしてから、読み込み直し"
+        "てください。"
+    ),
+    "unreachable": (
+        "Hugging Face に接続できないので、{name} を読めません。名前が正しいかど"
+        "うかは、まだ分かりません。ネットワークにつながっているかを確認してか"
+        "ら、読み込み直してください。ネットワークにつながない PC で使うなら、"
+        "つながる PC でモデルをダウンロードし、そのフォルダの場所を書いてくださ"
+        "い。"
+    )
+}
+
+
+class HubReadError(ValueError):
+    def __init__(self, reason: str, name: str):
+        # 理由の印と, 定義に書いたモデルの名前
+        self.reason = reason
+        self.name = name
+
+        # 親クラスのコンストラクタを呼び出す
+        super(HubReadError, self).__init__(
+            UNREAD_TEXT[reason].format(name=name or "書いたモデル")
+        )
+
+
+def linked_errors(error: BaseException) -> list[BaseException]:
+    """
+    エラーと, その原因のエラーを, 外側から順に並べる関数
+
+    Parameters
+    ----------
+    error: BaseException
+        外部のライブラリなどのエラー
+
+    Returns
+    ----------
+    errors: list[BaseException]
+        エラーと原因の並び (同じエラーは 1 度だけ)
+    """
+    errors: list[BaseException] = []
+    item: Optional[BaseException] = error
+    while item is not None and all(item is not one for one in errors):
+        errors.append(item)
+        item = item.__cause__ or item.__context__
+
+    return errors
+
+
+def class_names(error: BaseException) -> list[str]:
+    """
+    エラーのクラスと, その親のクラスの名前を返す関数
+
+    Parameters
+    ----------
+    error: BaseException
+        エラー
+
+    Returns
+    ----------
+    names: list[str]
+        クラスの名前 (外部のライブラリを読み込まずに見分けるため)
+    """
+    names = [cls.__name__ for cls in type(error).__mro__]
+
+    return names
+
+
+def hub_read_error(error: BaseException, name: str) -> Optional[HubReadError]:
+    """
+    外部のライブラリのエラーが Hugging Face のモデルの読み込みの失敗なら, 理由
+    と次にすることを添えたエラーに直す関数
+
+    申請制の重みのエラーは gated_error が扱う (GatedRepoError は
+    RepositoryNotFoundError の子なので, 先に gated_error を見る)
+
+    Parameters
+    ----------
+    error: BaseException
+        部品の組み立てで起きたエラー (原因のエラーもたどる)
+    name: str
+        定義に書いたモデルの名前. 無ければ空
+
+    Returns
+    ----------
+    unread: Optional[HubReadError]
+        名前の形が違う (bad_form), 見つからない (not_found), リビジョンが無
+        い (no_revision), 接続できない (unreachable), ネットワークを使わない
+        設定 (offline) のどれかの理由を持つエラー. それ以外は None
+    """
+    # 部分モデルの中で直したエラーは, モデルの名前を持つのでそのまま使う
+    errors = linked_errors(error)
+    for item in errors:
+        if isinstance(item, HubReadError):
+            return item
+
+    # クラスの名前か文が合う, 最初の理由
+    classes = {one for item in errors for one in class_names(item)}
+    text = " ".join(str(item) for item in errors).lower()
+    reason = next(
+        (key for key, names, phrase in UNREAD_SIGNS
+         if classes & set(names) or phrase in text), None
+    )
+    if reason is None:
+        return None
+
+    # ネットワークを使わない設定でも, 接続のエラーとして届くことがある
+    if reason == "unreachable" and hub_offline():
+        reason = "offline"
+    unread = HubReadError(reason, name)
+
+    return unread
 
 
 def gated_error(error: BaseException) -> Optional[GatedWeightsError]:
@@ -267,26 +420,25 @@ def gated_error(error: BaseException) -> Optional[GatedWeightsError]:
     # transformers の申請制の文を探す (保存場所が無いか非公開のエラーメッセージにも
     # gated repo の語はあるので, 語だけでは見分けない)
     found: Optional[BaseException] = None
-    seen: set[int] = set()
-    item: Optional[BaseException] = error
-    while item is not None and id(item) not in seen:
-        seen.add(id(item))
-        names = [cls.__name__ for cls in type(item).__mro__]
+    for item in linked_errors(error):
         if isinstance(item, GatedWeightsError):
             return item
-        if "GatedRepoError" in names or (
+        if "GatedRepoError" in class_names(item) or (
             GATED_PHRASE in str(item).lower()
         ):
             found = item
             break
-        item = item.__cause__ or item.__context__
     if found is None:
         return None
 
     # 応答の番号 (401 はトークンが無いか無効, 403 は申請が通っていない) と
-    # トークンの有無で理由を決定
-    response = getattr(found, "response", None)
-    status = getattr(response, "status_code", None)
+    # トークンの有無で理由を決定 (包み直したエラーは番号も保存場所の名前も持た
+    # ないので, 原因のエラーから読む)
+    behind = linked_errors(found)
+    status = next(
+        (one.response.status_code for one in behind
+         if hasattr(getattr(one, "response", None), "status_code")), None
+    )
     text = str(found)
     if hub_token() is None:
         reason = "no_token"
@@ -299,14 +451,18 @@ def gated_error(error: BaseException) -> Optional[GatedWeightsError]:
 
     # 保存場所の名前はエラーの repo_id (huggingface_hub が持つ場合) か, エラーの
     # 文の URL から (API とファイルの URL のどちらも)
-    hub_id = getattr(found, "repo_id", None)
-    if not isinstance(hub_id, str):
+    hub_id = next(
+        (one.repo_id for one in behind
+         if isinstance(getattr(one, "repo_id", None), str)), None
+    )
+    if hub_id is None:
         pattern = (
             re.escape(hub_endpoint())
             + r"/(?:api/models/)?([A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)?)"
         )
         match = re.search(pattern, text)
-        hub_id = match.group(1) if match else None
+        # 文の終わりの「.」は名前に入れない
+        hub_id = match.group(1).rstrip(".") if match else None
     if hub_id is not None and not valid_hub_id(hub_id):
         hub_id = None
     gated = GatedWeightsError(reason, hub_id)
