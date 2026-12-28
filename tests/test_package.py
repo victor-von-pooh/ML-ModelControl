@@ -92,6 +92,32 @@ def test_same_name_as_module(first: str) -> None:
     assert result.returncode == 0, result.stderr
 
 
+def test_formula_book_without_torch() -> None:
+    """
+    途中の量と繰り返しの定義から, 式がたどる名前を調べる部品が, PyTorch を
+    読まずに使えることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # sys.modules に None を置くと, その名前の import は ImportError になる
+    code = (
+        "import sys; sys.modules['torch'] = None; "
+        "from ml_modelcontrol.formula.book import Book; "
+        "book = Book({'u': {'inputs': ['x']}}, {'f': 'd(u, x)'}); "
+        "assert book.reach('f') == {'f', 'u', 'x'}"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True
+    )
+    assert result.returncode == 0, result.stderr
+
+
 def test_deleted_name(monkeypatch: pytest.MonkeyPatch) -> None:
     """
     消した公開の名前を読み直さず, 戻せばまた使えることを確かめる関数
