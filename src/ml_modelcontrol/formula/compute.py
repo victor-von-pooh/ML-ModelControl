@@ -2892,10 +2892,11 @@ def condition_numbers(matrix: torch.Tensor) -> torch.Tensor:
     parts = matrix.abs()
     widths = parts.amax(-2)
     inverse, failed = torch.linalg.inv_ex(matrix)
-    spread = (inverse.abs() * widths[..., None]) @ (
-        parts / widths[..., None, :]
-    )
-    numbers = torch.where(failed > 0, math.inf, spread.sum(-1).amax(-1))
+    # 使うのは掛けた後の行の合計だけなので, 掛ける前に合計する (行列どうしを掛け
+    # ると, 解く時間より長くかかる)
+    totals = (parts / widths[..., None, :]).sum(-1, keepdim=True)
+    spread = (inverse.abs() * widths[..., None]) @ totals
+    numbers = torch.where(failed > 0, math.inf, spread[..., 0].amax(-1))
 
     return numbers
 
