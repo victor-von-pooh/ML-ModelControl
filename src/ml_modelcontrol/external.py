@@ -825,13 +825,12 @@ class ImageFeatures(nn.Module):
             local_files_only, find_missing=True
         )
         fresh = [name for name in self.body.missing if "mask" not in name]
-        lost = [name for name in fresh if "pooler" not in name]
-        if lost:
-            raise ValueError(
-                f"{model_name} の配布元の重みに、{len(lost)} 個の層の値がありま"
-                f"せん ({lost[0]} など)。乱数のままの層があると公開のモデルの特"
-                "徴にならないので、別のモデルを選んでください。"
-            )
+        refuse_fresh(
+            model_name, [name for name in fresh if "pooler" not in name]
+        )
+
+        # 半分の精度で配られた重みもあるので, 後ろの層の精度にそろえる
+        self.body.float()
 
         # 0 から 1 の RGB から, モデルが学習したときの値への直し方と, 画像全体
         # の特徴を最後の層 (pooler) から取るか. 推論のときも同じ計算になるよう
@@ -1095,6 +1094,288 @@ class ImageFeatures(nn.Module):
         )
 
 
+# 音の刻みごとの特徴を, どの音のモデルからも同じ形で取り出す部品
+class AudioFeatures(nn.Module):
+    def __init__(
+        self, model_name: str, sampling_rate: int, pretrained: bool = True,
+        revision: str = "main", local_files_only: bool = False
+    ):
+        # 親クラスのコンストラクタを呼び出す
+        super(AudioFeatures, self).__init__()
+
+        # モデルに付いている特徴抽出器. 波形の大きさのそろえ方やメルスペクトロ
+        # グラムの作り方はモデルごとに違うので, 配布元のものをそのまま使う.
+        # 周波数の違う音は重みを読む前に止める
+        self.model_name, self.rate = model_name, sampling_rate
+        self.extractor = self.read_extractor(revision, local_files_only)
+
+        # 音のモデルの本体を読み込む. 配布元の重みに無い層は乱数のままなので,
+        # 公開の特徴として使えない. 音の一部を隠す学習だけで使う値は除く
+        self.body = HuggingFaceModel(
+            "AutoAudioModel", model_name, pretrained, revision,
+            local_files_only, find_missing=True
+        )
+        refuse_fresh(model_name, [
+            name for name in self.body.missing if "mask" not in name
+        ])
+
+        # 半分の精度で配られた重みもあるので, 特徴抽出器の値の精度にそろえる
+        self.body.float()
+        self.main = getattr(self.body.model, "main_input_name", None)
+        if self.main not in ("input_values", "input_features"):
+            raise ValueError(
+                f"{model_name} は波形やメルスペクトログラムだけからは特徴を計"
+                "算できないので、この部品では使えません。HuBERT や wav2vec 2.0 "
+                "などの音のモデルを選んでください。"
+            )
+
+        # LoRA などで学ぶときに, 音の一部をでたらめに隠す設定を外す. 隠した所に
+        # 入れる値は配布元の重みに無いことがあり, 短い音では計算も止まる
+        config = self.body.model.config
+        if getattr(config, "apply_spec_augment", False):
+            config.apply_spec_augment = False
+        self.limit = self.fixed_length()
+
+    def read_extractor(self, revision: str, local_files_only: bool) -> Any:
+        """
+        モデルに付いている特徴抽出器を読み, 音の周波数が合うかを確認する関数
+
+        Parameters
+        ----------
+        revision: str
+            モデルのリビジョン
+        local_files_only: bool
+            手元のファイルだけを使うか
+
+        Returns
+        ----------
+        extractor: Any
+            transformers の特徴抽出器
+
+        Raises
+        ----------
+        ValueError
+            特徴抽出器を読めない場合と, 渡す音の周波数が, モデルが学習したとき
+            の周波数と違う場合
+        """
+        transformers = importlib.import_module("transformers")
+        try:
+            extractor = transformers.AutoFeatureExtractor.from_pretrained(
+                self.model_name, revision=revision, trust_remote_code=False,
+                local_files_only=local_files_only
+            )
+            wanted = int(extractor.sampling_rate)
+        except Exception as error:
+            raise ValueError(
+                f"{self.model_name} の音の特徴抽出の設定 "
+                "(preprocessor_config.json) を読めません。音をどう直して渡せば"
+                "よいか分からないので、この部品では使えません。"
+            ) from error
+        if wanted != self.rate:
+            raise ValueError(
+                f"{self.model_name} は {wanted:,} Hz の音で学習したモデルなの"
+                f"で、{self.rate:,} Hz の音を渡すと、違う高さと速さの音として読"
+                "みます。データの分析の「リサンプリング」で "
+                f"{wanted:,} Hz にそろえてください。"
+            )
+
+        return extractor
+
+    def extracted(self, wave: torch.Tensor) -> torch.Tensor:
+        """
+        波形を特徴抽出器に通し, モデルに渡す値にする関数
+
+        Parameters
+        ----------
+        wave: torch.Tensor
+            波形 (件数, 標本の数)
+
+        Returns
+        ----------
+        values: torch.Tensor
+            同じデバイスに置いた, 波形かメルスペクトログラム
+        """
+        rows = [row.numpy() for row in wave.detach().float().cpu()]
+        values = self.extractor(
+            rows, sampling_rate=self.rate, return_tensors="pt"
+        )[self.main].to(wave.device)
+
+        return values
+
+    def fixed_length(self) -> Optional[int]:
+        """
+        特徴抽出器が, どの音も同じ長さにそろえる標本の数を返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        limit: Optional[int]
+            標本の数. 渡した音の長さのまま計算するモデルは None
+
+        Raises
+        ----------
+        ValueError
+            そろえる長さが分からないか, 長い音の後ろを切るモデルの場合
+        """
+        # 1 秒と 2 秒の音で比べる. パラメータ数だけを数えるとき (meta デバイス)
+        # も計算する
+        with torch.device("cpu"):
+            short, long = (
+                self.extracted(torch.zeros(1, seconds * self.rate)).shape
+                for seconds in (1, 2)
+            )
+        limit = getattr(self.extractor, "n_samples", None)
+        if short != long:
+            limit = None
+        elif limit is None:
+            raise ValueError(
+                f"{self.model_name} はどの音も決まった長さに切るか、無音を足し"
+                "てから読むモデルで、特徴が音の刻みごとに並ばないので、この部品"
+                "では使えません。HuBERT や wav2vec 2.0 などの音のモデルを選んで"
+                "ください。"
+            )
+
+        return limit
+
+    def checked(self, audio: torch.Tensor) -> torch.Tensor:
+        """
+        音の形, 値の範囲, 長さが, モデルに渡せるものかを確認する関数
+
+        間違えて渡しても, モデルは止まらずに違う特徴を返すため
+
+        Parameters
+        ----------
+        audio: torch.Tensor
+            波形 (件数, 標本の数) か (件数, 1, 標本の数)
+
+        Returns
+        ----------
+        wave: torch.Tensor
+            波形 (件数, 標本の数)
+
+        Raises
+        ----------
+        ValueError
+            モデルに渡せない音の場合
+        """
+        shape = " x ".join(str(side) for side in audio.shape)
+        wave = audio.squeeze(1) if audio.ndim == 3 else audio
+        if wave.ndim != 2 or not wave.numel():
+            raise ValueError(
+                "音は (件数, 標本の数) か (件数, 1, 標本の数) の波形で渡してく"
+                f"ださい (渡した値は {shape})。ステレオの音は、データの分析の"
+                "「チャンネル数の統一」で 1 つにまとめます。"
+            )
+
+        # 数でない値 (nan) も止める. 割れる手前の音は周波数を変えると 1 を少し
+        # 超えるので, その分は見逃す
+        low, high = (float(side) for side in wave.detach().aminmax())
+        if not wave.is_floating_point() or not (low >= -1.5 and high <= 1.5):
+            raise ValueError(
+                "音の波形は -1 から 1 の小数で渡してください (渡した値は "
+                f"{low:.4g} から {high:.4g})。音の大きさのそろえ方とメルスペク"
+                "トログラムへの変換はこの部品の中で行うので、データの分析の「既"
+                "製のモデルの特徴の抽出」は使いません。"
+            )
+        if self.limit is not None and wave.shape[1] > self.limit:
+            raise ValueError(
+                f"{self.model_name} が一度に読めるのは "
+                f"{self.limit / self.rate:g} 秒までです (渡した音は "
+                f"{wave.shape[1] / self.rate:.1f} 秒)。それより後ろは黙って捨て"
+                "られるので、データの分析の「長さの統一」で短くしてください。"
+            )
+
+        # 特徴抽出器は NumPy で計算するので, 勾配が途切れる
+        if torch.is_grad_enabled() and wave.requires_grad:
+            raise ValueError(
+                "この部品は、学ぶモデルが作った音や、学ぶ値で変えた音を受け取れ"
+                "ません。音から特徴までの計算で、学習に使う勾配が途切れます。"
+            )
+
+        return wave
+
+    def forward(self, audio: torch.Tensor) -> dict:
+        """
+        波形から, 刻みごとの特徴と, 音全体の特徴を求める関数
+
+        Parameters
+        ----------
+        audio: torch.Tensor
+            波形 (件数, 標本の数) か (件数, 1, 標本の数). 値は -1 から 1
+
+        Returns
+        ----------
+        found: dict
+            features (件数, 刻み, 特徴) と summary (件数, 特徴. 刻みの平均). 特
+            徴抽出器が後ろに足した無音の刻みは入れない
+
+        Raises
+        ----------
+        ValueError
+            モデルに渡せない音の場合と, 特徴が音の刻みごとに並ばないモデルの場
+            合
+        """
+        wave = self.checked(audio)
+        length = wave.shape[1]
+        try:
+            outputs = self.body(**{self.main: self.extracted(wave)})
+        except (RuntimeError, ValueError) as error:
+            # 0.1 秒より短い音は, 層を重ねる途中で刻みが無くなることがある
+            if length >= self.rate // 10:
+                raise
+            raise ValueError(
+                f"{self.model_name} は {length:,} 個の標本 "
+                f"({length / self.rate:.3f} 秒) の音を計算できませんでした。短す"
+                "ぎるので、0.1 秒より長い音を渡してください。"
+            ) from error
+        hidden = getattr(outputs, "last_hidden_state", None)
+        if hidden is None or hidden.ndim != 3:
+            raise ValueError(
+                f"{self.model_name} の特徴は、音の刻みごとに 1 つずつ並んでいな"
+                "いので、この部品では使えません。"
+            )
+
+        # 無音を足した長さから, 渡した音に当たる刻みだけを残す (端数は切り上げ)
+        count = hidden.shape[1]
+        if self.limit is not None:
+            count = -(-length * count // self.limit)
+        features = hidden[:, :count]
+        found = {"features": features, "summary": features.mean(dim=1)}
+
+        return found
+
+
+def refuse_fresh(model_name: str, lost: list[str]) -> None:
+    """
+    配布元の重みに無い層があるモデルを断る関数
+
+    Parameters
+    ----------
+    model_name: str
+        モデルの名前
+    lost: list[str]
+        乱数のままの重みの名前
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    ValueError
+        乱数のままの重みがある場合
+    """
+    if lost:
+        raise ValueError(
+            f"{model_name} の配布元の重みに、{len(lost)} 個の層の値がありません "
+            f"({lost[0]} など)。乱数のままの層があると公開のモデルの特徴になら"
+            "ないので、別のモデルを選んでください。"
+        )
+
+
 def load_geometric_units() -> None:
     """
     PyTorch Geometric の畳み込み, 集約, 正規化の層を登録簿に読み込む関数
@@ -1262,6 +1543,40 @@ def load_huggingface_units() -> None:
         available=available, reason=reason, builder=ImageFeatures,
         code_name="ImageFeatures", code_import=(
             "from ml_modelcontrol.external import ImageFeatures"
+        ),
+        offline={"pretrained": False}
+    ))
+
+    # 音の刻みごとの特徴を, 波形から取り出す部品
+    name, *others = HUGGINGFACE_PARAMS
+    register(UnitSpec(
+        name="hf.AudioFeatures", category="huggingface",
+        source="transformers", params=[
+            ParamSpec(**vars(name)),
+            ParamSpec(
+                "sampling_rate", "int", required=True, minimum=1,
+                description=(
+                    "渡す音のサンプリング周波数 (1 秒の標本の数)。モデルが学習"
+                    "した周波数と違えば、作るときに止まる"
+                )
+            ),
+            *(ParamSpec(**vars(param)) for param in others)
+        ],
+        description=(
+            "Hugging Face の音のモデル (HuBERT、wav2vec 2.0、Whisper など) から"
+            "特徴を取り出す部品。-1 から 1 の波形を受け取り、モデルに付いている"
+            "特徴抽出器を中で通す。どのモデルでも、特徴を同じ並びで返す"
+        ),
+        inputs=[PortSpec("audio", "-1 から 1 の波形 (件数, 標本の数)")],
+        outputs=[
+            PortSpec("features", "音の刻みごとの特徴 (件数, 刻み, 特徴)",
+                     path=["features"]),
+            PortSpec("summary", "音全体の特徴 (件数, 特徴)",
+                     path=["summary"])
+        ],
+        available=available, reason=reason, builder=AudioFeatures,
+        code_name="AudioFeatures", code_import=(
+            "from ml_modelcontrol.external import AudioFeatures"
         ),
         offline={"pretrained": False}
     ))

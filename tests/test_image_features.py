@@ -396,6 +396,25 @@ def test_needs_preprocessing_record(tmp_path: Path) -> None:
         look(tmp_path, torch.rand(2, 3, 28, 28))
 
 
+def test_half_precision_weights(tmp_path: Path) -> None:
+    """
+    半分の精度で配られた重みでも, 後ろの層にそのまま渡せる精度の特徴を返すこと
+    を確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    save_eyes(tmp_path).half().save_pretrained(tmp_path)
+    found = look(tmp_path, torch.rand(2, 3, 28, 28))
+    assert found["features"].dtype == torch.float32
+
+
 def test_gradient_reaches_image(tmp_path: Path) -> None:
     """
     重みを固定しても, 特徴から画像まで微分が届くことを確かめる関数 (式で作った
