@@ -195,12 +195,6 @@ HUGGINGFACE_MODELS = [
     )
 ]
 
-# 特徴を (バッチ, 高さ, 幅, チャンネル) の並びで出す画像のモデルの種類
-# (設定の model_type). timm のモデルは, 読んだモデルの output_fmt で判定
-CHANNELS_LAST_TYPES = {
-    "sam2_hiera_det_model", "sam2_vision_model", "edgetam_vision_model"
-}
-
 # 入力の種類ごとのポート
 HUGGINGFACE_INPUTS = {
     "text": [
@@ -281,10 +275,14 @@ class HuggingFaceModel(nn.Module):
         self, kind: str, model_name: str, pretrained: bool = True,
         revision: str = "main", local_files_only: bool = False,
         num_labels: Optional[int] = None,
-        ignore_mismatched_sizes: bool = False
+        ignore_mismatched_sizes: bool = False, find_missing: bool = False
     ):
         # 親クラスのコンストラクタを呼び出す
         super(HuggingFaceModel, self).__init__()
+
+        # 配布元の重みに無く, 乱数のままになった重みの名前を調べるか
+        self.find_missing = find_missing
+        self.missing: list[str] = []
 
         # transformers のクラスで, 重みを読むか設定だけから作成
         # 外部のコード (trust_remote_code) は不使用. 音声と画像のモデルの本体
@@ -325,8 +323,8 @@ class HuggingFaceModel(nn.Module):
             # 読み方 (weights_only) で止まる. その場合は, Hub のボットが
             # safetensors に変換した重みで読み直す (安全でない読み方はしない)
             try:
-                self.model = model_cls.from_pretrained(
-                    model_name, **options, **extra,
+                self.model = self.read_model(
+                    model_cls, model_name, **options, **extra,
                     ignore_mismatched_sizes=ignore_mismatched_sizes
                 )
             except Exception as error:
@@ -343,6 +341,7 @@ class HuggingFaceModel(nn.Module):
                 model_name, **options, **extra
             )
             self.model = model_cls.from_config(config)
+        whole = self.model
 
         # エンコーダーとデコーダーを持つ音声のモデル (Whisper など) は
         # エンコーダーだけを保持
@@ -359,14 +358,28 @@ class HuggingFaceModel(nn.Module):
         ):
             self.model = self.model.vision_model
 
+        # 乱数のままの重みの名前を, 残した側の名前だけに直す
+        if self.missing:
+            fresh = [value for name, value in whole.named_parameters()
+                     if name in self.missing]
+            self.missing = [
+                name for name, value in self.model.named_parameters()
+                if any(value is item for item in fresh)
+            ]
+
         # 特徴を (バッチ, 高さ, 幅, チャンネル) の並びで出すモデル (timm の
-        # Swin, SAM 2 の画像の側など) か
+        # Swin, SAM 2 の画像の側など) か. timm のモデルは, 読んだモデルの
+        # output_fmt で判定. 種類の一覧は, 書き出したコードでも動くようにクラ
+        # スの中に置く
         layout = getattr(
             getattr(self.model, "timm_model", None), "output_fmt", None
         )
         self.channels_last = vision_only and (
             layout == "NHWC"
-            or self.model.config.model_type in CHANNELS_LAST_TYPES
+            or self.model.config.model_type in (
+                "sam2_hiera_det_model", "sam2_vision_model",
+                "edgetam_vision_model"
+            )
         )
 
         # 画像から文への部品で, 文の側を decoder_input_ids で受けないモデル
@@ -388,6 +401,35 @@ class HuggingFaceModel(nn.Module):
             "AutoModelForImageTextToText"
         )
         self.encoded: Optional[tuple] = None
+
+    def read_model(
+        self, model_cls: Any, place: str, **options: Any
+    ) -> Any:
+        """
+        学習済みの重みを読み, 頼まれていれば足りない重みの名前を残す関数
+
+        Parameters
+        ----------
+        model_cls: Any
+            transformers のクラス
+        place: str
+            モデルの名前かディレクトリ
+        **options: Any
+            from_pretrained に渡す残りの引数
+
+        Returns
+        ----------
+        model: Any
+            読んだ transformers のモデル
+        """
+        if not self.find_missing:
+            return model_cls.from_pretrained(place, **options)
+        model, report = model_cls.from_pretrained(
+            place, output_loading_info=True, **options
+        )
+        self.missing = sorted(report["missing_keys"])
+
+        return model
 
     @staticmethod
     def legacy_weights(error: BaseException) -> bool:
@@ -575,9 +617,9 @@ class HuggingFaceModel(nn.Module):
                 if isinstance(found, str):
                     (folder / name).symlink_to(pathlib.Path(found).resolve())
             (folder / "model.safetensors").symlink_to(weights)
-            model = model_cls.from_pretrained(
-                str(folder), local_files_only=True, trust_remote_code=False,
-                **options
+            model = self.read_model(
+                model_cls, str(folder), local_files_only=True,
+                trust_remote_code=False, **options
             )
 
         # 読んだ重みのファイルを残し (学習のスクリプトが作り直した層を
@@ -767,6 +809,292 @@ class HuggingFaceModel(nn.Module):
         return outputs
 
 
+# 画像の位置ごとの特徴を, どの画像のモデルからも同じ形で取り出す部品
+class ImageFeatures(nn.Module):
+    def __init__(
+        self, model_name: str, pretrained: bool = True,
+        revision: str = "main", local_files_only: bool = False
+    ):
+        # 親クラスのコンストラクタを呼び出す
+        super(ImageFeatures, self).__init__()
+
+        # 画像のモデルの本体を読み込む. 配布元の重みに無い層は乱数のままなの
+        # で, 公開の特徴として使えない. 画像の一部を隠す学習だけで使う値は除く
+        self.body = HuggingFaceModel(
+            "AutoVisionModel", model_name, pretrained, revision,
+            local_files_only, find_missing=True
+        )
+        fresh = [name for name in self.body.missing if "mask" not in name]
+        lost = [name for name in fresh if "pooler" not in name]
+        if lost:
+            raise ValueError(
+                f"{model_name} の配布元の重みに、{len(lost)} 個の層の値がありま"
+                f"せん ({lost[0]} など)。乱数のままの層があると公開のモデルの特"
+                "徴にならないので、別のモデルを選んでください。"
+            )
+
+        # 0 から 1 の RGB から, モデルが学習したときの値への直し方と, 画像全体
+        # の特徴を最後の層 (pooler) から取るか. 推論のときも同じ計算になるよう
+        # に, 重みと一緒に保存する
+        color, base, self.size = self.color_rule(
+            model_name, revision, local_files_only
+        )
+        self.register_buffer("color", color)
+        self.register_buffer("base", base)
+        self.register_buffer("pooled", torch.tensor(not fresh))
+        self.model_name = model_name
+
+        # 1 つの位置にまとめる画素の数 (縦と横. 決まっていないモデルは None).
+        # 段を重ねて縦横を半分ずつにするモデルは, 段の分も掛ける
+        config = self.body.model.config
+        step = getattr(config, "patch_stride", None) or getattr(
+            config, "patch_size", None
+        )
+        step = [step, step] if isinstance(step, int) else step
+        stages = getattr(config, "depths", None)
+        steps = [] if not isinstance(step, (list, tuple)) or (
+            len(step) != 2
+        ) else [step]
+        if steps and isinstance(stages, (list, tuple)):
+            steps.insert(0, [side * 2 ** (len(stages) - 1) for side in step])
+        self.patch = tuple(step) if steps else None
+        self.unit = next((tuple(item) for item in steps if not any(
+            whole % side for whole, side in zip(self.size, item)
+        )), None)
+
+    @staticmethod
+    def color_rule(
+        model_name: str, revision: str, local_files_only: bool
+    ) -> tuple[torch.Tensor, torch.Tensor, tuple[int, int]]:
+        """
+        モデルに付いている前処理が, 画像の値をどう直すかを調べる関数
+
+        平均と標準偏差の書き方や色の順はモデルごとに違うので, 前処理の設定は
+        読まずに, 単色の画像を通した結果から求める
+
+        Parameters
+        ----------
+        model_name: str
+            モデルの名前かディレクトリ
+        revision: str
+            モデルのリビジョン
+        local_files_only: bool
+            手元のファイルだけを使うか
+
+        Returns
+        ----------
+        color: torch.Tensor
+            0 から 1 の RGB に掛ける (3, 3) の値
+        base: torch.Tensor
+            掛けた後に足す, チャンネルごとの値
+        size: tuple[int, int]
+            前処理が作る画像の高さと幅
+
+        Raises
+        ----------
+        ValueError
+            前処理の記録を読めない場合と, 色ごとの掛け算と足し算だけでは同じ
+            値を作れない前処理の場合
+        """
+        numpy = importlib.import_module("numpy")
+        transformers = importlib.import_module("transformers")
+        try:
+            processor = transformers.AutoImageProcessor.from_pretrained(
+                model_name, revision=revision, trust_remote_code=False,
+                local_files_only=local_files_only
+            )
+        except Exception as error:
+            raise ValueError(
+                f"{model_name} の画像の前処理の設定 (preprocessor_config.json) "
+                "を読めません。値をどう直して渡せばよいか分からないので、この"
+                "部品では使えません。"
+            ) from error
+
+        # 黒, 赤, 緑, 青と, 確認に使う色. 余白を足す前処理もあるので, 画像の
+        # 真ん中を見る. パラメータ数だけを数えるとき (meta デバイス) も計算する
+        paints = [[0, 0, 0], [255, 0, 0], [0, 255, 0], [0, 0, 255],
+                  [51, 102, 204]]
+        seen = []
+        with torch.device("cpu"):
+            for paint in paints:
+                picture = numpy.full((64, 64, 3), paint, dtype=numpy.uint8)
+                values = processor(images=picture, return_tensors="pt")[
+                    "pixel_values"
+                ]
+                if values.ndim != 4 or values.shape[1] != 3:
+                    raise ValueError(
+                        f"{model_name} は、画像を (件数, 3, 高さ, 幅) の形で受"
+                        "け取らないので、この部品では使えません。"
+                    )
+                height, width = values.shape[2:]
+                seen.append(values[0, :, height // 2, width // 2].float())
+            base = seen[0]
+            color = torch.stack([value - base for value in seen[1:4]], dim=1)
+            mixed = color @ (torch.tensor(paints[4]) / 255.0) + base
+        if not torch.allclose(mixed, seen[4], atol=1e-3):
+            raise ValueError(
+                f"{model_name} の画像の前処理は、色ごとの掛け算と足し算だけでは"
+                "同じ値を作れないので、この部品では使えません。"
+            )
+
+        return color, base, (height, width)
+
+    def check_image(self, image: torch.Tensor) -> None:
+        """
+        画像の形, 値の範囲, 大きさが, モデルに渡せるものかを確認する関数
+
+        間違えて渡しても, モデルは止まらずに違う特徴を返すため
+
+        Parameters
+        ----------
+        image: torch.Tensor
+            画像
+
+        Returns
+        ----------
+        None
+
+        Raises
+        ----------
+        ValueError
+            モデルに渡せない画像の場合
+        """
+        shape = " x ".join(str(side) for side in image.shape)
+        if image.ndim != 4 or image.shape[1] != 3:
+            raise ValueError(
+                "画像は (件数, 3, 高さ, 幅) の形で渡してください (渡した値は "
+                f"{shape})。色が 1 つの画像は、データの分析の「RGB への変換」で "
+                "3 つにそろえます。"
+            )
+
+        # 数でない値 (nan) も止める. 補間などの丸めの分だけは見逃す
+        low, high = (float(side) for side in image.detach().aminmax())
+        if not image.is_floating_point() or not (
+            low >= -0.001 and high <= 1.001
+        ):
+            raise ValueError(
+                "画像の値は 0 から 1 の小数で渡してください (渡した値は "
+                f"{low:.4g} から {high:.4g})。平均と標準偏差はこの部品の中で合わ"
+                "せるので、データの分析の「画素の正規化」と「既製のモデルの画像"
+                "の前処理」は使いません。計算で作った画像は、0 から 1 に収めて"
+                "から渡してください。"
+            )
+        height, width = image.shape[2:]
+        if self.unit is not None and (
+            height % self.unit[0] or width % self.unit[1]
+            or not height or not width
+        ):
+            nearest = " x ".join(
+                str(max(round(side / unit), 1) * unit)
+                for side, unit in zip((height, width), self.unit)
+            )
+            raise ValueError(
+                f"{self.model_name} には、高さが {self.unit[0]} の倍数、幅が "
+                f"{self.unit[1]} の倍数の画像を渡してください (渡した画像は "
+                f"{height} x {width})。余った端は、使われずに捨てられます。デー"
+                f"タの分析の「画像のリサイズ」で {nearest} などにそろえてくださ"
+                f"い。このモデルが学習したときの前処理は {self.size[0]} x "
+                f"{self.size[1]} にします。"
+            )
+
+    def forward(self, image: torch.Tensor) -> dict:
+        """
+        0 から 1 の RGB の画像から, 位置ごとの特徴と, 画像全体の特徴を求める
+        関数
+
+        Parameters
+        ----------
+        image: torch.Tensor
+            画像 (件数, 3, 高さ, 幅). 値は 0 から 1
+
+        Returns
+        ----------
+        found: dict
+            features (件数, 位置, 特徴) と summary (件数, 特徴). 位置は左上から
+            右へ, 上の行から順に並べる. 画像の位置に当たらない, 先頭の印 (CLS
+            など) は features に入れない
+
+        Raises
+        ----------
+        ValueError
+            モデルに渡せない画像の場合と, 特徴が画像の位置ごとに並ばないモデ
+            ルの場合
+        """
+        self.check_image(image)
+        values = torch.einsum("cd,bdhw->bchw", self.color, image)
+        values = values + self.base[:, None, None]
+        height, width = image.shape[2:]
+        try:
+            outputs = self.body(pixel_values=values)
+        except (AssertionError, RuntimeError, ValueError) as error:
+            # 決まった大きさの画像だけを受け取るモデル
+            if (height, width) == self.size:
+                raise
+            raise ValueError(
+                f"{self.model_name} は {height} x {width} の画像を計算できませ"
+                "んでした。データの分析の「画像のリサイズ」で、このモデルが学習"
+                f"したときの {self.size[0]} x {self.size[1]} にそろえてくださ"
+                "い。"
+            ) from error
+
+        # 位置ごとの特徴. 縦横に並べて返すモデルは 1 列に並べ直す
+        hidden, first = outputs.last_hidden_state, None
+        if hidden.ndim == 4:
+            features = hidden.flatten(2).transpose(1, 2)
+        else:
+            extra = self.extra_tokens(hidden, height, width)
+            features = hidden[:, extra:]
+            first = hidden[:, 0] if extra else None
+
+        # 画像全体の特徴. モデルがまとめた値, 先頭の印, 位置の平均の順に選ぶ
+        summary = getattr(outputs, "pooler_output", None)
+        if summary is None or not self.pooled:
+            summary = features.mean(dim=1) if first is None else first
+        found = {"features": features, "summary": summary.flatten(1)}
+
+        return found
+
+    def extra_tokens(
+        self, hidden: torch.Tensor, height: int, width: int
+    ) -> int:
+        """
+        1 列に並んだ特徴の先頭にある, 画像の位置に当たらない値の数を返す関数
+
+        Parameters
+        ----------
+        hidden: torch.Tensor
+            モデルの最後の層の特徴
+        height: int
+            画像の高さ
+        width: int
+            画像の幅
+
+        Returns
+        ----------
+        extra: int
+            先頭の印 (CLS と register) の数
+
+        Raises
+        ----------
+        ValueError
+            特徴の数が, 画像の位置の数と合わない場合
+        """
+        # 段を重ねるモデルは, 縦横を半分にした位置の数だけを返す. 印は多くて
+        # も 16 個とみなす (後ろに別の目的の値を何十個も並べるモデルを除く)
+        count = hidden.shape[1] if hidden.ndim == 3 else 0
+        if self.patch is not None and count:
+            rows, columns = height // self.patch[0], width // self.patch[1]
+            if 0 <= count - rows * columns <= 16:
+                return count - rows * columns
+            if any(count == (rows >> depth) * (columns >> depth)
+                   for depth in range(1, 6)):
+                return 0
+        raise ValueError(
+            f"{self.model_name} の特徴は、画像の位置ごとに 1 つずつ並んでいない"
+            f"ので、この部品では使えません (特徴の形は {list(hidden.shape)})。"
+        )
+
+
 def load_geometric_units() -> None:
     """
     PyTorch Geometric の畳み込み, 集約, 正規化の層を登録簿に読み込む関数
@@ -872,6 +1200,10 @@ def load_huggingface_units() -> None:
     """
     # 種類ごとに, 共通の引数とポートで登録
     available = has_module("transformers")
+    reason = "" if available else (
+        "Hugging Face の transformers がインストールされていません (pip install -e "
+        "\".[huggingface]\")。"
+    )
     for name, kind, input_kind, description, outputs, labels in (
         HUGGINGFACE_MODELS
     ):
@@ -900,11 +1232,7 @@ def load_huggingface_units() -> None:
             outputs=[
                 PortSpec(port, text, path=[port]) for port, text in outputs
             ],
-            available=available,
-            reason="" if available else (
-                "Hugging Face の transformers がインストールされていません (pip install -e "
-                "\".[huggingface]\")。"
-            ),
+            available=available, reason=reason,
             builder=make_huggingface_builder(kind),
             code_name="HuggingFaceModel",
             code_import=(
@@ -912,6 +1240,31 @@ def load_huggingface_units() -> None:
             ),
             code_args=[kind], offline={"pretrained": False}
         ))
+
+    # 画像の位置ごとの特徴を, 値の範囲を合わせて取り出す部品
+    register(UnitSpec(
+        name="hf.ImageFeatures", category="huggingface",
+        source="transformers", params=[
+            ParamSpec(**vars(param)) for param in HUGGINGFACE_PARAMS
+        ],
+        description=(
+            "Hugging Face の画像のモデル (DINOv2、ViT、ResNet など) から特徴を"
+            "取り出す部品。0 から 1 の RGB の画像を受け取り、平均と標準偏差は中"
+            "で合わせる。どのモデルでも、特徴を同じ並びで返す"
+        ),
+        inputs=[PortSpec("image", "0 から 1 の画像 (件数, 3, 高さ, 幅)")],
+        outputs=[
+            PortSpec("features", "画像の位置ごとの特徴 (件数, 位置, 特徴)",
+                     path=["features"]),
+            PortSpec("summary", "画像全体の特徴 (件数, 特徴)",
+                     path=["summary"])
+        ],
+        available=available, reason=reason, builder=ImageFeatures,
+        code_name="ImageFeatures", code_import=(
+            "from ml_modelcontrol.external import ImageFeatures"
+        ),
+        offline={"pretrained": False}
+    ))
 
 
 def make_huggingface_builder(kind: str) -> Any:
