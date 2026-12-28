@@ -328,10 +328,12 @@ CASES: list[tuple[str, str, Callable]] = [
     ("put(za, i[2], v)", "za v i",
      lambda z, v, i: replaced(z, v.to(z.dtype))),
     ("put(i, 1, 9)", "i", lambda i: replaced(i, 9)),
+    ("put(a, 1.0 * i[2], 7)", "a i", lambda a, i: replaced(a, 7, int(i[2]))),
     # 番号
     ("int(3 * a)", "a", lambda a: (3 * a.detach()).trunc().long()),
     ("one_hot(i, 4)", "i", lambda i: torch.eye(4)[i]),
     ("one_hot(2, 4)", "", lambda: torch.tensor([0.0, 0.0, 1.0, 0.0])),
+    ("one_hot(1.0 * i, 4)", "i", lambda i: torch.eye(4)[i]),
     ("argmax(a, dim=1)", "a", lambda a: a.max(1).indices),
     ("argmax(a, dim=-1)", "a", lambda a: a.max(1).indices),
     ("argmax(v)", "v", lambda v: v.max(0).indices),
