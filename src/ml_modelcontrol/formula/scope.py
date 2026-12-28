@@ -244,6 +244,9 @@ class Scope:
         """
         名前を付けたモデルの出力を取り出す関数
 
+        定義の出力と同じ名前ならその出力を, 定義に付けられない日本語などの名前
+        なら, 名前を並べた順の出力を選ぶ. 2 つの名前が同じ出力になるときは断る
+
         Parameters
         ----------
         name: str
@@ -260,18 +263,29 @@ class Scope:
             モデルにその出力が無い場合
         """
         model = self.book.outputs[name]
-        order = [output for output, owner in self.book.outputs.items()
-                 if owner == model].index(name)
+        written = [output for output, owner in self.book.outputs.items()
+                   if owner == model]
+        order = written.index(name)
         value = self[model]
-        if isinstance(value, Outputs) and value.names:
-            if name not in value.names:
-                raise FormulaError(
-                    f"モデル {model} に {name} という出力がありません。使える"
-                    f"名前: {'、'.join(value.names)}。"
-                )
-            order = value.names.index(name)
-        elif not isinstance(value, Outputs):
+        if not isinstance(value, Outputs):
             value = (value,)
+        elif name in value.names:
+            order = value.names.index(name)
+        elif value.names and name.isascii():
+            # 定義の名前には英数字しか使えないので, 日本語の名前は必ず定義と違う.
+            # それは書いた順で選び, 英数字の書き間違いだけを断る
+            raise FormulaError(
+                f"モデル {model} に {name} という出力がありません。使える"
+                f"名前: {'、'.join(value.names)}。"
+            )
+        elif set(value.names[order:order + 1]) & set(written):
+            # 同じ順番の出力を, 定義と同じ名前でも選んでいる. このまま選ぶと, 2 つ
+            # の名前が同じ出力になり, 使わない出力が残る
+            raise FormulaError(
+                f"モデル {model} の {name} がどの出力か決められません。"
+                f"{order + 1} 番目の出力は、名前の {value.names[order]} で選ん"
+                f"でいます。使える名前: {'、'.join(value.names)}。"
+            )
         if order >= len(value):
             raise FormulaError(
                 f"モデル {model} の出力は {len(value)} つなので、{name} に"

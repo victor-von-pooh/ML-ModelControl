@@ -1,6 +1,7 @@
 import ast
 import copy
 import math
+import re
 import subprocess
 import sys
 from functools import partial
@@ -645,6 +646,43 @@ def test_derivatives_match_the_exact_ones(text: str, wanted: str) -> None:
         assert found.detach().flatten().tolist() == pytest.approx(
             exact.detach().flatten().tolist(), abs=1e-9
         )
+
+
+def test_named_outputs_are_matched() -> None:
+    """
+    式の側の出力の名前が, 定義と同じならその出力を, 定義に付けられない日本語なら書
+    いた順の出力を選び, 英数字の書き間違いは断ることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    values = {name: torch.tensor([[1.0], [2.0]]) for name in ("x", "t")}
+    exact = curve(values)
+    for names, wanted in (
+        (("速度", "向き"), ("u", "w")), (("w", "u"), ("w", "u")),
+        (("速度", "w"), ("u", "w")), (("u", "向き"), ("u", "w"))
+    ):
+        scope = scope_with(values, curve, names)
+        for name, right in zip(names, wanted):
+            assert torch.equal(scope[name], exact[right])
+            assert torch.equal(compute(parse_formula(name), scope),
+                               exact[right])
+
+    for names, words in (
+        (("v", "w"), "v という出力がありません。使える名前: u、w。"),
+        (("速度", "向き", "圧力"), "圧力 に当たるものがありません。"),
+        (("w", "速度"), "速度 がどの出力か決められません。2 番目の出力は、"
+                        "名前の w で選んでいます。使える名前: u、w。")
+    ):
+        scope = scope_with(values, curve, names)
+        with pytest.raises(FormulaError, match=re.escape(words)):
+            for name in names:
+                scope[name]
 
 
 def test_values_at_observed_points() -> None:
