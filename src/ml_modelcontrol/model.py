@@ -1,5 +1,5 @@
 from pathlib import Path
-from typing import Any, Optional, Union
+from typing import TYPE_CHECKING, Any, Optional, Union
 
 import torch
 from torch import nn
@@ -7,12 +7,15 @@ from torch import nn
 from ml_modelcontrol.pretrained import gated_error
 from ml_modelcontrol.registry import get_unit
 from ml_modelcontrol.sentence import end_sentence, error_text
-from ml_modelcontrol.spec import load_spec, parse_ref
+from ml_modelcontrol.spec import is_formula, load_spec, parse_ref
 from ml_modelcontrol.state import (
     LOAD_CONTEXT, load_node_weights, make_context, share_targets,
     tie_parameter, zero_parameters
 )
 from ml_modelcontrol.validate import MAX_UNIT_DEPTH, Analysis, analyze
+
+if TYPE_CHECKING:
+    from ml_modelcontrol.formula.model import FormulaModel
 
 
 class SpecError(ValueError):
@@ -137,6 +140,9 @@ class GraphModel(nn.Module):
     def __init__(self, spec: dict, analysis: Analysis):
         # 親クラスのコンストラクタを呼び出す
         super(GraphModel, self).__init__()
+
+        # 学習した後に, 重みと一緒に書き出せるように定義を保存
+        self.spec = spec
 
         # ノードの部品を作成 (名前は定義のノードの名前)
         self.nodes = nn.ModuleDict()
@@ -655,7 +661,7 @@ def build_model(
     spec: Union[str, Path, dict], seed: Optional[int] = None,
     load_weights: bool = True, base_dir: Optional[Union[str, Path]] = None,
     fetch: bool = True, weights_dirs: Optional[list] = None
-) -> GraphModel:
+) -> Union[GraphModel, "FormulaModel"]:
     """
     モデルの定義から nn.Module を組み立てる関数
 
@@ -686,8 +692,9 @@ def build_model(
 
     Returns
     ----------
-    model: GraphModel
-        組み立てたモデル
+    model: Union[GraphModel, "FormulaModel"]
+        組み立てたモデル. 式でつないだモデルの定義 (formula があるもの) なら
+        FormulaModel
 
     Raises
     ----------
@@ -712,6 +719,17 @@ def build_model(
     analysis = analyze(spec)
     if not analysis.ok:
         raise SpecError([vars(issue) for issue in analysis.issues])
+    if is_formula(spec):
+        # 式の計算は, 式でつないだモデルを使うときだけ読む
+        from ml_modelcontrol.formula.model import FormulaModel
+
+        if base_dir is None and isinstance(source, (str, Path)):
+            base_dir = Path(source).parent
+        return FormulaModel(spec, {
+            name: build_model(item["spec"], seed, load_weights, base_dir,
+                              fetch, weights_dirs)
+            for name, item in (spec.get("models") or {}).items()
+        })
 
     # 外部の重みを読む設定 (相対のパスの元は定義のファイルのディレクトリ)
     context = None

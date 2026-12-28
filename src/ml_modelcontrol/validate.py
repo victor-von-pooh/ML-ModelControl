@@ -15,8 +15,8 @@ from ml_modelcontrol.registry import (
 )
 from ml_modelcontrol.sentence import end_sentence
 from ml_modelcontrol.spec import (
-    GRAPH_KEYS, INPUT_KEYS, NODE_KEYS, SUBGRAPH_PREFIX, load_spec,
-    node_inputs, parse_ref
+    GRAPH_KEYS, INPUT_KEYS, NODE_KEYS, SUBGRAPH_PREFIX, is_formula,
+    load_spec, node_inputs, parse_ref
 )
 
 # 入力, ノード, 出力の名前の形
@@ -187,6 +187,13 @@ def analyze(spec: dict) -> Analysis:
     analysis: Analysis
         エラーと注意, 計算の順, 入力元
     """
+    # 式でつないだモデルは, 書き方が違うので別に確認 (確認の側がこのモジュール
+    # を使うので, 使うときに読む)
+    if is_formula(spec):
+        from ml_modelcontrol.formula.check import analyze_formula
+
+        return analyze_formula(spec)
+
     # 部分モデルを先に全て確認 (使われないものも), 本体を確認
     issues: list[Issue] = []
     subgraphs = Subgraphs(spec.get("subgraphs"), issues)
