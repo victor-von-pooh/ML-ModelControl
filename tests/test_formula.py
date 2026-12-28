@@ -799,6 +799,64 @@ def test_gradient_stays_finite_at_same_points() -> None:
     assert torch.isfinite(place.grad).all()
 
 
+@pytest.mark.parametrize("text, whole", [
+    ("sqrt(x)", lambda x: x.sqrt()), ("x^0.5", lambda x: x.sqrt()),
+    ("x^(1/3)", lambda x: x ** (1 / 3)), ("x**0.8", lambda x: x ** 0.8),
+    ("(x^2)^0.5", lambda x: (x ** 2).sqrt()),
+    ("1 - sqrt(x / 2)", lambda x: 1 - (x / 2).sqrt())
+])
+@pytest.mark.parametrize("dtype", [torch.float64, torch.complex128])
+def test_root_has_no_slope_at_zero(
+    text: str, whole: Callable, dtype: torch.dtype
+) -> None:
+    """
+    平方根と 1 より小さい数のべき乗の, 0 の所の勾配だけが 0 に替わることを確か
+    める関数
+
+    Parameters
+    ----------
+    text: str
+        x の式
+    whole: Callable
+        PyTorch で書いた同じ式
+    dtype: torch.dtype
+        x の種類
+
+    Returns
+    ----------
+    None
+    """
+    x = torch.tensor([0.0, 1e-12, 0.3, 4.0], dtype=dtype, requires_grad=True)
+    value = compute(parse_formula(text), Scope({"x": x}))
+    expected = whole(x)
+    assert torch.equal(value, expected)
+    slope, = torch.autograd.grad(value.abs().sum(), x)
+    right, = torch.autograd.grad(expected.abs().sum(), x)
+    assert slope[0] == 0
+    assert torch.allclose(slope[1:], right[1:])
+
+
+def test_root_of_negative_is_not_hidden() -> None:
+    """
+    負の数の平方根とべき乗を 0 に替えず, nan のまま返すことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    x = torch.tensor([-1.0, 0.0])
+    for text in ("sqrt(x)", "x^0.5", "x^0.3"):
+        found = compute(parse_formula(text), Scope({"x": x}))
+        assert found.isnan().tolist() == [True, False]
+    # 整数の値も, 小数に直して計算する
+    scope = Scope({"n": torch.tensor([0, 4])})
+    assert compute(parse_formula("n^0.5"), scope).tolist() == [0, 2]
+
+
 def test_syntax_is_read_without_torch() -> None:
     """
     書き方の確認だけなら, PyTorch を読み込まないことを確かめる関数
