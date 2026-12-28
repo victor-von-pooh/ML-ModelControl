@@ -306,12 +306,16 @@ class Scope:
             raise FormulaError(f"{name} というモデルが渡されていません。")
         likes = self.likes(name, len(inputs))
         inputs = [fitted(item, like) for item, like in zip(inputs, likes)]
-        sample = next((item for item in inputs
-                       if isinstance(item, torch.Tensor) and item.ndim), None)
+        place = next((
+            place for place, item in enumerate(inputs)
+            if isinstance(item, torch.Tensor) and item.ndim
+        ), None)
+        sizes = self.spread_sizes(name, inputs, place)
         inputs = [
             item if isinstance(item, torch.Tensor) and item.ndim
-            else lone(item, self.device) if sample is None
-            else spread(item, sample) for item in inputs
+            else lone(item, self.device) if place is None
+            else spread(item, inputs[place], size)
+            for item, size in zip(inputs, sizes)
         ]
         if len(inputs) != 1 or not is_listed(inputs[0], likes[0]):
             return self.passed(name, inputs)
@@ -325,6 +329,50 @@ class Scope:
         )
 
         return value
+
+    def spread_sizes(
+        self, name: str, inputs: list, place: Optional[int]
+    ) -> list[Sequence[int]]:
+        """
+        1 つの数を広げる形を, 渡す値の順に返す関数
+
+        画像と一緒に渡した時刻のように, ほかの値と軸の数が違うことがあるので,
+        モデルの定義に書いた形を使う
+
+        Parameters
+        ----------
+        name: str
+            モデルの名前
+        inputs: list
+            渡す値
+        place: Optional[int]
+            形を合わせる値の番号 (数だけなら None)
+
+        Returns
+        ----------
+        sizes: list[Sequence[int]]
+            広げる形 (定義から決まらなければ, 合わせる値の最後の軸を 1 にした
+            形)
+        """
+        if place is None:
+            return [()] * len(inputs)
+        sample = inputs[place]
+        usual = (*sample.shape[:-1], 1) if sample.ndim > 1 else sample.shape
+        shapes = getattr(self.networks[name], "input_shapes", None) or {}
+        names = list(self.book.takes.get(name) or shapes)
+        wanted = [shapes.get(item) or () for item in names]
+        if len(names) != len(inputs) or not wanted[place]:
+            return [usual] * len(inputs)
+
+        # 1 件の形の前に残る軸が, 件数の軸. 2 つ以上の値を受け取る所を 1 つの数
+        # で埋めて渡すことはしない (書き間違いに気付けなくなるため)
+        rows = sample.shape[:max(sample.ndim - len(wanted[place]), 0)]
+        sizes = [
+            (*rows, *size) if rows and set(size) == {1} else usual
+            for size in wanted
+        ]
+
+        return sizes
 
     def likes(self, name: str, count: int) -> list[Optional[torch.Tensor]]:
         """
@@ -1140,21 +1188,25 @@ def lone(value: Any, device: torch.device) -> torch.Tensor:
     return column
 
 
-def spread(value: Any, sample: torch.Tensor) -> torch.Tensor:
+def spread(
+    value: Any, sample: torch.Tensor, size: Sequence[int]
+) -> torch.Tensor:
     """
-    1 つの数を, ほかの入力と同じ件数の列に広げる関数
+    1 つの数を, ほかの入力と同じ件数に広げる関数
 
     Parameters
     ----------
     value: Any
         数か, 軸の無い tensor
     sample: torch.Tensor
-        ほかの入力
+        ほかの入力 (値の種類と機器を合わせる)
+    size: Sequence[int]
+        広げる形
 
     Returns
     ----------
     column: torch.Tensor
-        (件数, 1) の値 (件数の前に軸があれば, その軸も同じにする)
+        広げた値
     """
     kind = sample.dtype if sample.is_floating_point() else (
         torch.get_default_dtype()
@@ -1162,9 +1214,7 @@ def spread(value: Any, sample: torch.Tensor) -> torch.Tensor:
     column = torch.as_tensor(value, device=sample.device)
     if not column.is_complex():
         column = column.to(kind)
-    column = column.expand(*sample.shape[:-1], 1) if sample.ndim > 1 else (
-        column.expand(sample.shape)
-    )
+    column = column.expand(size)
 
     return column
 

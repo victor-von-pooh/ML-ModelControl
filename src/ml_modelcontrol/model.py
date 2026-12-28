@@ -155,6 +155,12 @@ class GraphModel(nn.Module):
         # 計算の順, 入力と出力の名前, 入力元, ポートの順, 設定の値を保存
         self.order = list(analysis.order)
         self.input_names = [str(name) for name in spec["inputs"]]
+        # 入力の 1 件の形 (定義の形から件数の軸を除いたもの. 式の計算は, 1 つの
+        # 数をこの形に広げて渡す)
+        self.input_shapes = {
+            str(name): tuple((item or {}).get("shape") or ())[1:]
+            for name, item in spec["inputs"].items()
+        }
         self.outputs = {
             str(name): ref for name, ref in spec["outputs"].items()
         }

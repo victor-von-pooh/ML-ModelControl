@@ -8,6 +8,7 @@ import pytest
 import torch
 from torch import nn, optim
 
+from ml_modelcontrol import GraphModel, build_model
 from ml_modelcontrol.formula.book import Book
 from ml_modelcontrol.formula.compute import COMPUTERS, MAKERS, Formula, compute
 from ml_modelcontrol.formula.scope import Scope
@@ -894,3 +895,105 @@ def test_uniform_noise_has_finite_log(
     found = compute(parse_formula("-log(-log(uniform_noise(a)))"),
                     Scope({"a": torch.zeros(3)}))
     assert found.isfinite().all()
+
+def timed_picture(step: Optional[list] = None) -> GraphModel:
+    """
+    画像と時刻を受け取り, 時刻を画像の全ての画素に足すモデルを作る関数
+
+    Parameters
+    ----------
+    step: Optional[list] = None
+        時刻の形 (省略すると 1 件に 1 つの値)
+
+    Returns
+    ----------
+    model: GraphModel
+        組み立てたモデル (入力は x と t の順)
+    """
+    spec = {
+        "format_version": 1, "name": "picture",
+        "inputs": {"x": {"shape": [2, 3, 8, 8]},
+                   "t": {"shape": step or [2, 1]}},
+        "nodes": {
+            "wide": {"unit": "op.Reshape", "params": {"shape": [1, 1, 1]},
+                     "inputs": "t"},
+            "out": {"unit": "op.Add", "inputs": {"xs": ["x", "wide"]}}
+        },
+        "outputs": {"out": "out"}
+    }
+    model = build_model(spec)
+
+    return model
+
+
+@pytest.mark.parametrize(("models", "step"), [
+    ({"V": {"inputs": ["x", "t"]}}, None),
+    ({"V": {"inputs": {"x": "x", "t": "t"}}}, None),
+    ({"V": {"inputs": ["x", "t"]}}, [2, 1, 1, 1])
+])
+def test_number_is_passed_with_pictures(
+    models: dict, step: Optional[list]
+) -> None:
+    """
+    画像を受け取るモデルに時刻を 1 つの数で渡すと, 1 件ごとの値を渡したときと
+    同じ計算になることを, 繰り返しの中でも確かめる関数
+
+    Parameters
+    ----------
+    models: dict
+        モデルの行
+    step: Optional[list]
+        時刻の形 (省略すると 1 件に 1 つの値)
+
+    Returns
+    ----------
+    None
+    """
+    picture = torch.rand(5, 3, 8, 8)
+    times = torch.full((5, 1, 1, 1) if step else (5, 1), 0.25)
+    book = Book(models, loops={"r": {"steps": 4, "state": {
+        "r": {"start": "x", "next": "r + V(r, step / 4)"}
+    }}})
+    scope = Scope({"x": picture, "times": times}, book,
+                  {"V": timed_picture(step)})
+    given, counted, last = (
+        compute(parse_formula(text, ["V"], mixed=True), scope)
+        for text in ("V(x, 0.25)", "V(x, times)", "r[-1]")
+    )
+    assert given.shape == (5, 3, 8, 8)
+    assert torch.allclose(given, picture + 0.25)
+    assert torch.equal(given, counted)
+
+    # 次の値は, 2 倍に時刻を足したもの. 時刻は 0, 0.25, 0.5, 0.75
+    assert torch.allclose(last, 16 * picture + 2.75)
+
+
+def test_number_is_not_repeated_for_wide_inputs() -> None:
+    """
+    2 つ以上の値を受け取る所に 1 つの数を渡しても, 同じ値で埋めて通さないこと
+    を確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    spec = {
+        "format_version": 1, "name": "wide",
+        "inputs": {"x": {"shape": [2, 3]}, "c": {"shape": [2, 4]}},
+        "nodes": {
+            "join": {"unit": "op.Concat", "params": {"dim": 1},
+                     "inputs": {"xs": ["x", "c"]}},
+            "out": {"unit": "nn.Linear",
+                    "params": {"in_features": 7, "out_features": 1},
+                    "inputs": "join"}
+        },
+        "outputs": {"out": "out"}
+    }
+    book = Book({"V": {"inputs": ["x", "c"]}})
+    scope = Scope({"x": torch.rand(5, 3)}, book, {"V": build_model(spec)})
+    with pytest.raises(FormulaError, match="値の形が合いません"):
+        Formula("V(x, 1)", ["V"]).value(scope)
