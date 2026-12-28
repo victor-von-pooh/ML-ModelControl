@@ -323,6 +323,33 @@ def spectrum(value: torch.Tensor, onesided: bool = True) -> torch.Tensor:
     return result
 
 
+def waves(value: torch.Tensor, size: int, step: int) -> torch.Tensor:
+    """
+    周波数と時刻の表を, torch の istft で波形に戻す関数
+
+    Parameters
+    ----------
+    value: torch.Tensor
+        (件数, 周波数, 時刻) の複素数
+    size: int
+        区間の長さ. 周波数の数と同じなら, 複素数の波に戻す
+    step: int
+        ずらす数
+
+    Returns
+    ----------
+    result: torch.Tensor
+        (件数, 長さ) の波形
+    """
+    double = value.shape[1] == size
+    result = torch.istft(
+        value, size, step, window=torch.hann_window(size, dtype=torch.double),
+        onesided=not double, return_complex=double
+    )
+
+    return result
+
+
 # 式, 使う値, PyTorch で直接計算する関数
 CASES: list[tuple[str, str, Callable]] = [
     # 形
@@ -541,6 +568,16 @@ CASES: list[tuple[str, str, Callable]] = [
     ("stft(s, 8, 4)", "s", spectrum),
     ("stft(s[0], 8, 4)", "s", lambda s: spectrum(s)[0]),
     ("stft(zs, 8, 4)", "zs", lambda s: spectrum(s, False)),
+    # 長さ 32 は 4 で割り切れる. 30 は割り切れないので, 長さか元の波を書く
+    ("istft(stft(s, 8, 4), 8, 4)", "s", torch.clone),
+    ("istft(stft(s[0], 8, 2), 8, 2)", "s", lambda s: s[0].clone()),
+    ("istft(stft(s[:, :30], 8, 4), 8, 4, 30)", "s",
+     lambda s: s[:, :30].clone()),
+    ("istft(stft(s[:, :30], 9, 3), 9, 3, s[:, :30])", "s",
+     lambda s: s[:, :30].clone()),
+    ("istft(stft(zs, 8, 4), 8, 4)", "zs", torch.clone),
+    ("istft(zg, 14, 5)", "zg", partial(waves, size=14, step=5)),
+    ("istft(zg, 8, 3)", "zg", partial(waves, size=8, step=3)),
     ("between(a, 4)", "a", partial(divided, count=4)),
     ("between(za, 3)", "za", partial(divided, count=3)),
     ("between(v, 5)", "v", partial(divided, count=5)),
@@ -613,6 +650,14 @@ MISTAKES = [
     ("conv(a, 2)", "軸のある値"), ("conv(v, m)", "3、w の形は 3 × 3"),
     ("conv(q, Q)", "合いません"), ("conv(a, s[0])", "置ける場所"),
     ("stft(s, 80, 4)", "長すぎ"), ("stft(s, 8, 0)", "正の整数"),
+    ("istft(s, 8, 4)", r"位相.*polar\(強さ, 位相\) を渡します"),
+    ("istft(zs, 8, 4)", "3 × 32.*周波数、時刻の順.*周波数の数を 5 に"),
+    ("istft(zv, 4, 2)", "周波数、時刻の順"),
+    ("istft(zg, 14, 8)", "ずらす数 8 は、区間の長さ 14 の半分以下"),
+    ("istft(zg, 14, 0)", "正の整数"),
+    ("istft(zg, 14, 5, 45)", "長さ 45. が長すぎ.*44 までです"),
+    ("istft(zg, 14, 5, 0.5)", "4 つ目 .波形の長さ. には、正の整数か"),
+    ("istft(zg[:, :, :1], 14, 5)", "時刻が 1 つだけ"),
     ("between(a[:1], 4)", "2 行以上.*1 × 3"), ("between(2, 4)", "2 行以上"),
     ("between(a, 0)", "正の整数"), ("between(a, 2.5)", "正の整数"),
     ("between(a, a)", "正の整数"),
@@ -653,6 +698,7 @@ SIZES = [
     ("conv", "conv(zeros(1, 1, 3), zeros({}, 1, 1), pad=12)", 40, 30),
     ("conv", "conv(zeros(1, 1, 3, 1), zeros({}, 1, 1, 1), pad=3)", 20, 15),
     ("conv", "conv(zeros(1, {}, 1, 1), ones(1, 1, 1), pad=4)", 5, 4),
+    ("istft", "istft(complex(ones(5, {0}), ones(5, {0})), 8, 4)", 126, 125),
     ("dist", "dist(zeros({}, 1))", 46, 45),
     ("dist", "dist(zeros({}, 1), zeros(20, 1))", 51, 50),
     ("chamfer", "chamfer(zeros({}, 1), zeros(20, 1))", 51, 50),
@@ -802,8 +848,8 @@ def test_every_new_function_is_compared() -> None:
         "reshape", "cat", "stack", "zeros", "ones", "arange", "linspace",
         "one_hot", "put", "int", "floor", "ceil", "argmin", "argmax",
         "argsort", "cumprod", "log_softmax", "logp", "cdf", "cross", "svd",
-        "eigh", "expm", "einsum", "conv", "stft", "resample", "kl", "sum_at",
-        "min_at", "max_at", "solve", "lstsq", "between"
+        "eigh", "expm", "einsum", "conv", "stft", "istft", "resample", "kl",
+        "sum_at", "min_at", "max_at", "solve", "lstsq", "between"
     ]
     compared = " ".join(case[0] for case in CASES)
     for name in names:
@@ -874,6 +920,7 @@ def test_made_values_are_counted(
     ("resample(a, b)", [(32, 64, 128, 128), (32, 1, 256, 256, 2)],
      (32, 64, 256, 256)),
     ("stft(a, 1024, 256)", [(256, 160000)], (256, 513, 626)),
+    ("istft(stft(a, 1024, 256), 1024, 256)", [(256, 160000)], (256, 160000)),
     ("einsum('bhid,bhjd->bhij', a, b)", [(32, 8, 1024, 64)] * 2,
      (32, 8, 1024, 1024))
 ])

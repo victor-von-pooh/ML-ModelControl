@@ -3094,6 +3094,146 @@ def short_transform(value: Any, size: Any, step: Any) -> torch.Tensor:
     return result
 
 
+def inverse_transform(
+    value: Any, size: Any, step: Any, length: Any = None
+) -> torch.Tensor:
+    """
+    周波数と時刻の表を, 波形に戻す関数 (short_transform の逆)
+
+    区間ごとの波形に窓をもう一度掛けて足し, 窓の 2 乗の合計で割る. torch の
+    istft と同じ値になる. torch の istft は, 形だけを調べる計算 (meta) で使え
+    ない
+
+    Parameters
+    ----------
+    value: Any
+        (前の軸, 周波数, 時刻) の複素数. 周波数の数が size と同じなら, 複素数の
+        波の表とみなす
+    size: Any
+        1 つの区間の長さ (Hann window を掛ける)
+    step: Any
+        ずらす数
+    length: Any = None
+        波形の長さか, 長さを合わせる波形 (最後の軸が時刻). None なら, (時刻の
+        数 - 1) * step
+
+    Returns
+    ----------
+    result: torch.Tensor
+        (前の軸, 長さ) の波形
+
+    Raises
+    ----------
+    FormulaError
+        複素数の表でない場合, 周波数の数が区間の長さに合わない場合, ずらす数が
+        区間の長さの半分より大きい場合と, 長さが表から戻せる範囲に無い場合
+    """
+    window, hop = size_of("istft", size), size_of("istft", step)
+    tensor = tensor_of(value)
+    if not tensor.is_complex():
+        raise FormulaError(
+            "istft に渡す表は複素数にしてください。強さだけでは、波の山と谷の"
+            "位置 (位相) が決まりません。強さと位相があれば、polar(強さ, 位相) "
+            "を渡します。"
+        )
+    single = tensor.ndim > 1 and tensor.shape[-2] == window // 2 + 1
+    if not single and (tensor.ndim < 2 or tensor.shape[-2] != window):
+        raise FormulaError(
+            f"istft に渡す表の形が、区間の長さ {window} に合いません (表の形は "
+            f"{shape_text(tensor)})。最後の 2 つの軸を、周波数、時刻の順にし、"
+            f"周波数の数を {window // 2 + 1} にしてください。"
+        )
+    if 2 * hop > window:
+        raise FormulaError(
+            f"istft のずらす数 {hop} は、区間の長さ {window} の半分以下にして"
+            "ください。区間の重なりが少ないと、間の値を正しく戻せません。"
+        )
+
+    # 区間の長さが奇数なら, 時刻の数が同じ波形に, 1 つ長いものがある
+    count = tensor.shape[-1]
+    span = wave_length(length, count, hop, count * hop - 1 + window % 2)
+    check_count("istft", *tensor.shape[1:-2], window, count)
+
+    # 区間ごとの波形
+    turned = tensor.transpose(-1, -2)
+    pieces = torch.fft.irfft(turned, window) if single else (
+        torch.fft.ifft(turned)
+    )
+    shape = torch.hann_window(window, device=tensor.device,
+                              dtype=tensor.real.dtype)
+
+    # それぞれの区間を, 時刻の位置に足す. 始めの区間は半分が波形の外
+    places = (hop * torch.arange(count, device=tensor.device)[:, None]
+              + torch.arange(window, device=tensor.device)).flatten()
+    whole, start = hop * (count - 1) + window, window // 2
+    result = torch.zeros(
+        *tensor.shape[:-2], whole, dtype=pieces.dtype, device=tensor.device
+    ).index_add(-1, places, (pieces * shape).flatten(-2))
+    weight = torch.zeros(
+        whole, dtype=shape.dtype, device=tensor.device
+    ).index_add(0, places, (shape ** 2).repeat(count))
+    kept = slice(start, start + span)
+    result = result[..., kept] / weight[kept]
+
+    return result
+
+
+def wave_length(length: Any, count: int, step: int, most: int) -> int:
+    """
+    表から戻す波形の長さを決める関数
+
+    Parameters
+    ----------
+    length: Any
+        長さか, 長さを合わせる波形 (最後の軸が時刻). None なら書いていない
+    count: int
+        表の時刻の数
+    step: int
+        ずらす数
+    most: int
+        表から戻せる最も長い波形の長さ
+
+    Returns
+    ----------
+    size: int
+        波形の長さ
+
+    Raises
+    ----------
+    FormulaError
+        正の整数でも波形でもない場合, 表から戻せる長さを超える場合と, 時刻が 1
+        つだけの表で長さを書いていない場合
+    """
+    if length is None:
+        if count < 2:
+            raise FormulaError(
+                "istft に渡す表の時刻が 1 つだけなので、波形の長さが決まりませ"
+                "ん。4 つ目に、波形の長さを書いてください。"
+            )
+        size = (count - 1) * step
+        return size
+    if isinstance(length, torch.Tensor) and length.ndim:
+        size = length.shape[-1]
+    else:
+        plain = length.item() if isinstance(length, torch.Tensor) else length
+        try:
+            size = size_of("istft", plain)
+        except FormulaError:
+            raise FormulaError(
+                "istft の 4 つ目 (波形の長さ) には、正の整数か、長さを合わせる"
+                "波形を書いてください。"
+            ) from None
+
+    if size > most:
+        raise FormulaError(
+            f"istft の 4 つ目 (波形の長さ {size:,}) が長すぎます。時刻が "
+            f"{count:,} 個で、ずらす数が {step:,} の表から戻せるのは、"
+            f"{most:,} までです。"
+        )
+
+    return size
+
+
 def resample(value: Any, places: Any) -> torch.Tensor:
     """
     決めた場所の値を, 隣の値の間を直線でつないで取り出す関数
@@ -3317,8 +3457,8 @@ COMPUTERS = {
     "ifft": partial(along, partial(transform, torch.fft.ifft), -1),
     "fft2": partial(on_tensor, partial(torch.fft.fft2, norm="ortho")),
     "ifft2": partial(on_tensor, partial(torch.fft.ifft2, norm="ortho")),
-    "stft": short_transform, "conv": convolution, "resample": resample,
-    "between": between,
+    "stft": short_transform, "istft": inverse_transform,
+    "conv": convolution, "resample": resample, "between": between,
     "transpose": lambda value: value.transpose(-1, -2),
     "trace": lambda value: value.diagonal(dim1=-2, dim2=-1).sum(-1),
     "det": partial(on_tensor, torch.linalg.det),
