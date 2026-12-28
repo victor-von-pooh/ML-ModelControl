@@ -187,11 +187,11 @@ def item_errors(part: str, item: dict) -> list[tuple[str, str]]:
     ):
         errors.append((f"high より小さい数にしてください ({ends[0]} と "
                        f"{ends[1]})。", "low"))
-    if part == "fixed" and ("shape" in item) == ("value" in item):
+    if part == "fixed" and (shape is None) == (item.get("value") is None):
         errors.append(("value (1 つの数) と shape (中身を重みのファイルに"
                        "入れる値の形) の、どちらか 1 つだけ書いてください。",
                        "value"))
-    elif part == "fixed" and "value" in item and (
+    elif part == "fixed" and shape is None and (
         type(item["value"]) not in (int, float)
     ):
         errors.append((f"1 つの数にしてください: {item['value']!r}。",

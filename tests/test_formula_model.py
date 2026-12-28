@@ -131,6 +131,13 @@ def test_models_are_joined_by_formula() -> None:
     assert torch.equal(model(image), expected)
     assert torch.equal(model(image=image), expected)
 
+    # 同じ形のモデルが 2 つあっても, 別の重みから始まる
+    twins = built({**spec, "models": {
+        "E": {"spec": layers(6, 6)}, "G": {"spec": layers(6, 6)}
+    }})
+    first, second = (net.nodes["fc"].weight for net in twins.models.values())
+    assert not torch.equal(first, second)
+
 
 @pytest.mark.parametrize("context", [torch.no_grad, torch.inference_mode])
 def test_slope_without_gradient(context: Any) -> None:
@@ -276,6 +283,8 @@ def test_loop_is_computed() -> None:
     ({"fixed": {"D": {"shape": [], "size": 1}}}, "fixed.D.size",
      "不明な項目 size があります"),
     ({"fixed": {"D": {"shape": [], "value": 1}}}, "fixed.D.value",
+     "どちらか 1 つだけ"),
+    ({"fixed": {"D": {"shape": None}}}, "fixed.D.value",
      "どちらか 1 つだけ"),
     ({"fixed": {"D": {"value": "1"}}}, "fixed.D.value", "1 つの数に"),
     ({"models": {"u": {"spec": HEAT}}}, "models.u.spec",

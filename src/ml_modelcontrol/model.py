@@ -725,10 +725,14 @@ def build_model(
 
         if base_dir is None and isinstance(source, (str, Path)):
             base_dir = Path(source).parent
+        # 同じ形のモデルが同じ重みで始まらないように, 種を 1 つずつずらす
         return FormulaModel(spec, {
-            name: build_model(item["spec"], seed, load_weights, base_dir,
-                              fetch, weights_dirs)
-            for name, item in (spec.get("models") or {}).items()
+            name: build_model(
+                item["spec"], None if seed is None else seed + index,
+                load_weights, base_dir, fetch, weights_dirs
+            ) for index, (name, item) in enumerate(
+                (spec.get("models") or {}).items()
+            )
         })
 
     # 外部の重みを読む設定 (相対のパスの元は定義のファイルのディレクトリ)
