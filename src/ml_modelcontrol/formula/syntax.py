@@ -41,10 +41,16 @@ RELATIONS = {ast.Eq: "==", ast.Lt: "<=", ast.LtE: "<=", ast.Gt: ">=",
 REPLACEMENTS = (
     ("^", "**"), ("²", "**2"), ("³", "**3"), ("≦", "<="), ("≤", "<="),
     ("≧", ">="), ("≥", ">="), ("×", "*"), ("·", "*"), ("÷", "/"),
-    ("−", "-"), ("（", "("), ("）", ")"), ("，", ","), ("、", ","),
+    ("−", "-"), ("（", "("), ("）", ")"), ("［", "["), ("］", "]"),
+    ("，", ","), ("、", ","),
     ("＝", "="), ("＋", "+"), ("＊", "*"), ("／", "/"), ("：", ":"),
     ("π", "pi"), ("　", " ")
 )
+
+# 値や大きさを [ ] で囲まずに並べる関数と, 並べ始める引数の場所. 囲むと 1 つの
+# 値になり, cat([a, b], dim=1) は何もつながずに進んでしまう
+SPREAD = {"cat": 0, "stack": 0, "zeros": 0, "ones": 0, "normal": 0,
+          "uniform": 0, "reshape": 1, "randint": 1}
 
 # 関数の表. args は並べて書く引数の数の下限と上限 (上限が None なら
 # いくつでも), options は名前を付けて書く引数, label は画面に出す説明
@@ -135,7 +141,7 @@ FUNCTIONS = {
                      "なければ先頭の軸"},
     "stack": {"args": (1, None), "options": ("dim",),
               "label": "新しい軸を作って並べる。stack(a, b, dim=1)。dim を"
-                       "書かなければ先頭の軸"},
+                       "書かなければ先頭の軸で、[a, b] と同じ"},
     "zeros": {"args": (1, None), "options": (),
               "label": "0 の表。zeros(3, 2) は 3 行 2 列"},
     "ones": {"args": (1, None), "options": (),
@@ -437,6 +443,149 @@ class FormulaError(ValueError):
     pass
 
 
+class List(ast.Call):
+    # [2, 0] と書いた値. stack(2, 0) の呼び出しとして計算する. ast.unparse は
+    # クラスの名前で書き方を選び, elts の中身を並べるので, この名前なら, 画面に
+    # 出す文と分けた式も [2, 0] に戻る
+    @property
+    def elts(self) -> list[ast.expr]:
+        """
+        並べた値を返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        elts: list[ast.expr]
+            [ ] の中の式
+        """
+        return self.args
+
+
+class Lister(ast.NodeTransformer):
+    # 構文木の [2, 0] を, stack(2, 0) と同じ計算に替えるもの
+    def visit_List(self, node: ast.List) -> List:
+        """
+        [ ] で並べた値を, stack の呼び出しに替える関数
+
+        Parameters
+        ----------
+        node: ast.List
+            並べた値
+
+        Returns
+        ----------
+        listed: List
+            替えた値
+
+        Raises
+        ----------
+        FormulaError
+            中が空か, 行ごとの数がそろわない場合
+        """
+        items = [self.visit(item) for item in node.elts]
+        listed = List(func=ast.Name("stack", ast.Load()), args=items,
+                      keywords=[])
+        if not items:
+            raise FormulaError(
+                "[ ] の中が空です。[2, 0] のように、並べる値を書いてください。"
+            )
+
+        # 名前や計算の値の大きさは, 計算するときに確かめる
+        rows = [(index, listed_sizes(item))
+                for index, item in enumerate(items, 1)
+                if isinstance(item, List) or constant_number(item) is not None]
+        first, sizes = rows[0] if rows else (1, [])
+        for index, others in rows:
+            known = min([part.index(None) for part in (sizes, others)
+                         if None in part], default=None)
+            if others[:known] != sizes[:known]:
+                raise FormulaError(
+                    f"「{ast.unparse(listed)}」は、行ごとの数がそろいません "
+                    f"({first} 行目は {row_text(sizes)}、{index} 行目は "
+                    f"{row_text(others)})。どの行にも同じ数だけ並べてください。"
+                )
+
+        return listed
+
+    def visit_Subscript(self, node: ast.Subscript) -> ast.Subscript:
+        """
+        値を選ぶ [ ] は替えずに, 中の値だけを替える関数
+
+        Parameters
+        ----------
+        node: ast.Subscript
+            値を選ぶ式
+
+        Returns
+        ----------
+        chosen: ast.Subscript
+            替えた式 (x[[1, 2, 0]] のように, 選ぶ番号を並べて書いた所は, 値の並
+            びと見分けにくいので替えない)
+        """
+        index = node.slice
+        items = [item if isinstance(item, ast.List) else self.visit(item)
+                 for item in (index.elts if isinstance(index, ast.Tuple)
+                              else [index])]
+        chosen = ast.Subscript(
+            value=self.visit(node.value), ctx=node.ctx,
+            slice=ast.Tuple(elts=items, ctx=ast.Load())
+            if isinstance(index, ast.Tuple) else items[0]
+        )
+
+        return chosen
+
+
+def listed_sizes(node: ast.AST) -> list[Optional[int]]:
+    """
+    [ ] で並べた値の, 軸ごとの数を返す関数
+
+    Parameters
+    ----------
+    node: ast.AST
+        行ごとの数がそろった, 並べた値
+
+    Returns
+    ----------
+    sizes: list[Optional[int]]
+        例: [[1, 0], [0, 1]] は [2, 2]. 1 つの数は空. 名前や計算の値を並べたと
+        きは, その先の軸が分からないので, 終わりに None が付く
+    """
+    sizes: list[Optional[int]] = []
+    while isinstance(node, List):
+        sizes.append(len(node.args))
+        node = next((item for item in node.args if isinstance(item, List)),
+                    node.args[0])
+    if constant_number(node) is None:
+        sizes.append(None)
+
+    return sizes
+
+
+def row_text(sizes: list[Optional[int]]) -> str:
+    """
+    並べた値の 1 行の数を, 画面に出す文字にする関数
+
+    Parameters
+    ----------
+    sizes: list[Optional[int]]
+        軸ごとの数 (分からない軸は None)
+
+    Returns
+    ----------
+    text: str
+        例: 2 つ, 2 x 3, 1 つの数
+    """
+    counts = [str(size) for size in sizes if size is not None]
+    text = " x ".join(counts) if len(counts) > 1 else (
+        f"{counts[0]} つ" if counts else "1 つの数"
+    )
+
+    return text
+
+
 def clean_text(text: str) -> str:
     """
     数式でよく使う記号を, 式の記号に読み替える関数
@@ -573,6 +722,7 @@ def parse_formula(
         raise FormulaError(
             "式が複雑すぎます。いくつかの式に分けて書いてください。"
         )
+    tree = Lister().visit(tree)
     check_node(tree, tuple(models), True)
     if not mixed:
         check_conditions(tree)
@@ -739,6 +889,8 @@ def check_node(
     elif isinstance(node, ast.Compare):
         check_compare(node, top)
         children = [node.left, *node.comparators]
+    elif isinstance(node, List):
+        children = node.args
     elif isinstance(node, ast.Call):
         check_call(node, models)
         # keepdim の True と False は, check_call で確かめたもの
@@ -856,6 +1008,22 @@ def check_call(node: ast.Call, models: tuple = ()) -> None:
             f"{name} という関数は使えません。"
             + (f"近い名前の関数: {'、'.join(near)}。" if near else "")
             + f"変数 {name} に掛けるなら {name} * (…) と書いてください。"
+        )
+
+    # [ ] か ( ) で囲んだ, つなぐ値と大きさ. cat([0, 0], x) の [0, 0] は値で,
+    # cat([a, b], 1) の 1 は軸の番号
+    start = SPREAD.get(name, len(node.args))
+    listed, *others = node.args[start:] or [None]
+    axes = [ast.keyword(arg="dim", value=item) for item in others
+            if name in ("cat", "stack")
+            and isinstance(constant_number(item), int)][:1]
+    if isinstance(listed, (List, ast.Tuple)) and len(others) == len(axes):
+        fixed = ast.Call(func=node.func, args=[
+            *node.args[:start], *listed.elts
+        ], keywords=node.keywords or axes)
+        raise FormulaError(
+            f"「{ast.unparse(node)}」の書き方は使えません。{name} に渡す値は、"
+            f"[ ] や ( ) で囲まずに {ast.unparse(fixed)} と書いてください。"
         )
 
     # 並べて書く引数の数
@@ -1020,6 +1188,11 @@ def unusable(node: ast.AST) -> FormulaError:
         hint = "条件で選ぶときは where(条件, a, b) と書いてください。"
     elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.FloorDiv):
         hint = "a // b は floor(a / b) と書きます。"
+    elif isinstance(node, ast.Tuple):
+        hint = "並べた値は [2, 0] のように、[ ] で囲んでください。"
+    elif isinstance(node, ast.List):
+        hint = ("選ぶ番号の並びには名前を付けて、x[番号] のように書いてくださ"
+                "い。")
     error = FormulaError(f"「{ast.unparse(node)}」の書き方は使えません。{hint}")
 
     return error
