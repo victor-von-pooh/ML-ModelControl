@@ -211,6 +211,26 @@ def test_noise_and_count_are_given() -> None:
         model()
 
 
+def test_noise_on_the_model_device() -> None:
+    """
+    件数だけを受け取る式で, 引いた乱数をモデルのあるデバイスに移してから計算する
+    ことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # GPU の無い所でも確かめられるように, 値を持たない meta に置く
+    spec = {key: value for key, value in CLOUD.items() if key != "fixed"}
+    model = built({**spec, "formula": "G(z)"}).to("meta")
+    value = model(count=5, generator=torch.Generator().manual_seed(7))
+    assert (value.device.type, value.shape) == ("meta", (5, 2))
+
+
 def test_complex_values() -> None:
     """
     複素数の入力, 重み, 決まった値を計算でき, 実数を渡しても複素数に直すことを

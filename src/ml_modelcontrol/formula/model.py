@@ -155,9 +155,11 @@ class FormulaModel(nn.Module):
                 raise TypeError(f"この式は {COUNT} を使うので、count に作る"
                                 "件の数を渡してください。")
             values[COUNT] = int(count)
-        sample = next(iter([
+
+        # 件数だけを受け取る式では, モデルの重みのあるデバイスに値を作る
+        sample = next((value for value in [
             *values.values(), *self.parameters(), *self.buffers()
-        ]), None)
+        ] if isinstance(value, torch.Tensor)), None)
 
         # 式の中の微分は, 外で勾配を切っていても計算 (外で切っていれば, 式の値
         # の勾配は残さない)
@@ -175,7 +177,7 @@ class FormulaModel(nn.Module):
                 {**self.fixed.values(), **values, PROGRESS: 1.0}, self.book,
                 dict(self.models.items()),
                 None if "generator" in self.input_names else generator,
-                sample.device if isinstance(sample, torch.Tensor) else None
+                None if sample is None else sample.device
             )))
         value = value if tracked else value.detach()
 
