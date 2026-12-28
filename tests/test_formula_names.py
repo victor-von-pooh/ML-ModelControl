@@ -114,8 +114,14 @@ CASES = [
      GROUPS),
     ("segment_max", "max_at(A, i, 4)", lambda v: grouped(v, torch.amax),
      GROUPS),
-    ("segment_mean scatter_mean", "sum_at(A, i, 4) / sum_at(1 + 0 * A, i, 4)",
+    ("segment_mean scatter_mean",
+     "sum_at(A, i, 4) / max(1, sum_at(1 + 0 * A, i, 4))",
      lambda v: grouped(v, torch.mean), GROUPS),
+    ("segment_mean scatter_mean",
+     "sum_at(A, i, 4) / max(1, sum_at(1 + 0 * A, i, 4))",
+     lambda v: torch.zeros(4, 4).double().index_reduce(
+         0, v.i, v.A, "mean", include_self=False
+     ), {"A": (6, 4), "i": torch.tensor([2, 0, 3, 3, 2, 0])}),
     ("corrcoef", "cosine(x - mean(x), y - mean(y))",
      lambda v: torch.stack([v.x, v.y]).corrcoef()[0, 1]),
     # 軸と形
@@ -154,7 +160,11 @@ CASES = [
     ("triu", "where(reshape(arange(4), 4, 1) <= reshape(arange(4), 1, 4), A, "
              "0)", lambda v: v.A.triu()),
     # 行列
-    ("dot inner vdot", "sum(x * y)", lambda v: v.x.dot(v.y)),
+    ("dot", "x @ y", lambda v: v.x.dot(v.y)),
+    ("dot", "x @ y", lambda v: torch.tensor(np.dot(v.x.numpy(),
+                                                v.y.numpy())),
+     {"x": (3, 5), "y": (5, 4)}),
+    ("inner vdot", "sum(x * y)", lambda v: v.x.dot(v.y)),
     ("matmul mm bmm", "A @ B", lambda v: v.A.matmul(v.B)),
     ("outer", "einsum('i,j->ij', x, y)", lambda v: v.x.outer(v.y)),
     ("kron", "reshape(einsum('ij,kl->ikjl', A, B), 16, 16)",
@@ -326,10 +336,10 @@ def test_every_other_name_is_checked() -> None:
             parse_formula(f"mean({name}(x))")
         # 伝える文の中に, 値を比べていない書き方を残さない
         said = str(caught.value)
-        for case in sorted(CASES, key=lambda item: -len(item[1])):
-            if name in case[0].split():
-                assert case[1] in said, said
-                said = said.replace(case[1], "")
+        told = {case[1] for case in CASES if name in case[0].split()}
+        for formula in sorted(told, key=len, reverse=True):
+            assert formula in said, said
+            said = said.replace(formula, "")
         assert not re.search(r"[a-z]+\(", said.split("は", 2)[-1]), said
 
 

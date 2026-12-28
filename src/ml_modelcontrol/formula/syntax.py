@@ -351,8 +351,9 @@ OTHER_NAMES = {name: text for names, text in (
     ("segment_sum scatter_add", "(A, i, 4) は sum_at(A, i, 4)"),
     ("segment_min", "(A, i, 4) は min_at(A, i, 4)"),
     ("segment_max", "(A, i, 4) は max_at(A, i, 4)"),
+    # 1 つも入らない番号は 0 / 0 にせず, PyTorch と同じ 0 になる書き方
     ("segment_mean scatter_mean", "(A, i, 4) は sum_at(A, i, 4) / "
-                                  "sum_at(1 + 0 * A, i, 4)"),
+                                  "max(1, sum_at(1 + 0 * A, i, 4))"),
     ("corrcoef", "(x, y) は cosine(x - mean(x), y - mean(y))"),
     # 軸と形
     ("view", "(A, 2, -1) は reshape(A, 2, -1)"),
@@ -382,7 +383,7 @@ OTHER_NAMES = {name: text for names, text in (
     ("triu", "(A) は、A が 4 × 4 なら where(reshape(arange(4), 4, 1) <= "
              "reshape(arange(4), 1, 4), A, 0)"),
     # 行列
-    ("dot inner vdot", "(x, y) は sum(x * y)"),
+    ("dot", "(x, y) は x @ y"), ("inner vdot", "(x, y) は sum(x * y)"),
     ("matmul mm bmm", "(A, B) は A @ B"),
     ("outer", "(x, y) は einsum('i,j->ij', x, y)"),
     ("kron", "(A, B) は、どちらも 4 × 4 なら "
