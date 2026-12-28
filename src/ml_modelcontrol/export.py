@@ -94,6 +94,9 @@ OWN_IMPORTS = {
     "from ml_modelcontrol.external import HuggingFaceModel": (
         "ml_modelcontrol.external"
     ),
+    "from ml_modelcontrol.external import ImageFeatures": (
+        "ml_modelcontrol.external"
+    ),
     "from ml_modelcontrol.quantize import FSQ": "ml_modelcontrol.quantize",
     "from ml_modelcontrol.quantize import FSQCodes": (
         "ml_modelcontrol.quantize"
@@ -376,13 +379,15 @@ def copy_own_classes(
                 "クラスの名前と重なります。名前を変えるか、"
                 "standalone=False で書き出してください。"
             )
-        # クラスが呼ぶ同じモジュールの関数 (何度使っても 1 回だけ) と, クラス
+        # クラスが使う同じモジュールの関数とクラス (何度使っても 1 回だけ) と,
+        # そのクラス
         helpers = helper_sources(module, source)
         for helper, text in helpers.items():
             if text not in copied:
                 copied.append(text)
             used.add(helper)
-        copied.append(source)
+        if source not in copied:
+            copied.append(source)
         renames[unit.code_name] = short
         used |= {
             word for word in (
@@ -421,7 +426,8 @@ def copy_own_classes(
 
 def helper_sources(module: ModuleType, source: str) -> dict[str, str]:
     """
-    クラスが呼ぶ関数のうち, 同じモジュールで定義したもののコードを集める関数
+    クラスが使う関数とクラスのうち, 同じモジュールで定義したもののコードを集め
+    る関数
 
     Parameters
     ----------
@@ -433,13 +439,14 @@ def helper_sources(module: ModuleType, source: str) -> dict[str, str]:
     Returns
     ----------
     helpers: dict[str, str]
-        関数の名前ごとのコード (関数の中から呼ぶ関数も含む)
+        名前ごとのコード (見つけた関数やクラスの中で使うものも含む)
     """
-    # クラスから始めて, 見つけた関数の中もたどる (同じ関数は 1 回だけ)
+    # クラスから始めて, 見つけたものの中もたどる (同じものは 1 回だけ)
     functions = {
-        name: inspect.getsource(function)
-        for name, function in inspect.getmembers(module, inspect.isfunction)
-        if function.__module__ == module.__name__
+        name: inspect.getsource(found)
+        for name, found in inspect.getmembers(module)
+        if (inspect.isfunction(found) or inspect.isclass(found))
+        and found.__module__ == module.__name__
     }
     helpers: dict[str, str] = {}
     pending = [source]
@@ -447,7 +454,8 @@ def helper_sources(module: ModuleType, source: str) -> dict[str, str]:
         text = pending.pop()
         for name, code in functions.items():
             if name not in helpers and (
-                re.search(rf"(?<![\w.]){name}\(", text) is not None
+                re.search(rf"(?<![\w.])(?<!class ){name}\(", text)
+                is not None
             ):
                 helpers[name] = code
                 pending.append(code)

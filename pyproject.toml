@@ -23,8 +23,10 @@ geometric = [
     # 読み込めない. PyG が 2.16 に合わせて直るまでの間だけ 2.16 未満に固める
     "torch>=2.6,<2.16"
 ]
+# pillow は, 画像のモデルに付いている前処理を読むのに要る
 huggingface = [
-    "transformers>=4.40"
+    "transformers>=4.40",
+    "pillow"
 ]
 torchvision = [
     "torchvision>=0.18"
