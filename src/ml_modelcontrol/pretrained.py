@@ -1379,7 +1379,7 @@ def pretrained_info(
         return None
 
     # 部品の出どころごとに配布元の情報を読み, 分類と説明を付加
-    if spec.source == "transformers":
+    if spec.source in ("transformers", "diffusers"):
         info = huggingface_info(values, fetch)
     elif spec.name == "timm.Model":
         info = timm_info(
