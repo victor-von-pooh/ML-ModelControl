@@ -3171,6 +3171,56 @@ def resample(value: Any, places: Any) -> torch.Tensor:
     return result
 
 
+def between(value: Any, count: Any) -> torch.Tensor:
+    """
+    隣り合う行の間を直線で等分した点も足して, 行を並べる関数
+
+    1 行が 1 つの時刻の動きでは, 行だけを見ると, 時刻と時刻の間に障害物を通り抜
+    けた動きも, 離れているように見える
+
+    Parameters
+    ----------
+    value: Any
+        1 つ目の軸に行が並ぶ値 (2 行以上)
+    count: Any
+        隣り合う行の間を, いくつに分けるか
+
+    Returns
+    ----------
+    result: torch.Tensor
+        (行の数 - 1) × count + 1 行の値. count 行おきに元の行と同じ
+
+    Raises
+    ----------
+    FormulaError
+        行が 2 つより少ないか, 分ける数が正の整数でない場合
+    """
+    if not isinstance(value, torch.Tensor) or not value.ndim or (
+        len(value) < 2
+    ):
+        raise FormulaError(
+            "between の 1 つ目には、2 行以上が並んだ値を渡してください (渡した値"
+            f"の形は {shape_text(tensor_of(value))})。"
+        )
+    plain = isinstance(count, (int, float)) and float(count).is_integer()
+    if not plain or count < 1:
+        raise FormulaError(
+            "between の 2 つ目には、隣り合う行の間をいくつに分けるかを、正の整数"
+            "で書いてください。例: between(x, 10)。"
+        )
+    rows, number = tensor_of(value), int(count)
+    rest = rows.shape[1:]
+    check_count("between", (len(rows) - 1) * number + 1, *rest)
+
+    # 初めの行からの割合 (0, 1 / count, …) ごとの, 隣り合う行の間の値
+    share = torch.arange(number, dtype=rows.real.dtype, device=rows.device)
+    share = (share / number).reshape(1, number, *[1] * len(rest))
+    inner = rows[:-1, None] * (1 - share) + rows[1:, None] * share
+    result = torch.cat([inner.reshape(-1, *rest), rows[-1:]])
+
+    return result
+
+
 def identity(size: Any, device: Optional[torch.device] = None) -> torch.Tensor:
     """
     単位行列を返す関数
@@ -3267,6 +3317,7 @@ COMPUTERS = {
     "fft2": partial(on_tensor, partial(torch.fft.fft2, norm="ortho")),
     "ifft2": partial(on_tensor, partial(torch.fft.ifft2, norm="ortho")),
     "stft": short_transform, "conv": convolution, "resample": resample,
+    "between": between,
     "transpose": lambda value: value.transpose(-1, -2),
     "trace": lambda value: value.diagonal(dim1=-2, dim2=-1).sum(-1),
     "det": partial(on_tensor, torch.linalg.det),
