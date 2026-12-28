@@ -1,3 +1,5 @@
+import ast
+import copy
 import math
 import subprocess
 import sys
@@ -215,7 +217,7 @@ def test_complex_matrix_from_formulas() -> None:
 
 
 @pytest.mark.parametrize("text", [
-    "x.data", "x.__class__", "__import__('os')", "(lambda: 1)()", "[1, 2]",
+    "x.data", "x.__class__", "__import__('os')", "(lambda: 1)()", "(1, 2)",
     "[i for i in x]", "x if x else y", "'a'", "True", "None", "a and b",
     "not a", "foo(x)", "mean(x", "sum(x, axis=0)", "0 < x < 1", "2x",
     "sqrt(x, 2)", "at(u)", "x[y.z]", "x := 3", "f'{x}'", "mean(*x)",
@@ -224,7 +226,8 @@ def test_complex_matrix_from_formulas() -> None:
     "+".join("x" * 900), "9" * 400, "mean(x, dim=0.5)", "mean(x, dim=1e999)",
     "nce(x, y, scale=10)", "nce(x, y, temperature=0)", "(a == b) * 10",
     "2 * 5 * (a == b)", "D * (a == b)", "-1 * (a == b)", "(a > 0) + (b > 0)",
-    "-(a == b)", "mean((a = b))"
+    "-(a == b)", "mean((a = b))", "[]", "x[[1, 2, 0]]", "x[0, [1, 2]]",
+    "[*x]", "[1, 'a']", "mean(x, dim=[0, 1])"
 ])
 def test_unusable_formulas_are_refused(text: str) -> None:
     """
@@ -311,6 +314,103 @@ def test_signs_and_weights_are_read() -> None:
     assert formula_names(parse_formula("at(d(u, x), t=0) * pi")) == [
         "t", "u", "x"
     ]
+
+
+@pytest.mark.parametrize(("text", "same"), [
+    ("p[1] = [2, 0]", "p[1] == stack(2, 0)"),
+    ("[0, 0, s * cos(s), s * sin(s)]", "stack(0, 0, s * cos(s), s * sin(s))"),
+    ("[[1, 0], [0, 1]] @ p[2]", "stack(stack(1, 0), stack(0, 1)) @ p[2]"),
+    ("[[s, 1], p[0]]", "stack(stack(s, 1), p[0])"),
+    ("[p, 2 * p]", "stack(p, 2 * p)"), ("［1，-2］", "stack(1, -2)"),
+    ("complex([1.0, 0], [0.0, s])", "complex(stack(1.0, 0), stack(0.0, s))"),
+    ("cat([0, 0], p[0])", "cat(stack(0, 0), p[0])"),
+    ("p[[0, 2][i], 1:]", "p[stack(0, 2)[i], 1:]"), ("[4, 7][i]", "7"),
+    ("max([1, s], [s, 2])", "max(stack(1, s), stack(s, 2))"),
+])
+def test_listed_values_are_stacked(text: str, same: str) -> None:
+    """
+    式の中の [a, b] を, stack(a, b) と同じ値として計算し, 値を選ぶ [ ] の意味は
+    変えないことを確かめる関数
+
+    Parameters
+    ----------
+    text: str
+        [ ] で並べた式
+    same: str
+        stack で書いた式
+
+    Returns
+    ----------
+    None
+    """
+    values = {"p": torch.arange(6.0).reshape(3, 2), "s": torch.tensor(0.5),
+              "i": torch.tensor(1)}
+    found, wanted = (torch.as_tensor(compute(
+        parse_formula(item), Scope(values)
+    )) for item in (text, same))
+    assert found.shape == wanted.shape and found.dtype == wanted.dtype
+    assert torch.equal(found, wanted)
+
+    # 構文木から戻した文字は, 書いた形のまま. 複製しても変わらない
+    tree = parse_formula(text)
+    again = ast.unparse(copy.deepcopy(tree))
+    assert "stack" not in again and "[" in again
+    assert ast.unparse(parse_formula(again)) == again
+
+
+def test_gradient_flows_through_listed_values() -> None:
+    """
+    [ ] で並べた求める値にも勾配が流れ, 並べた値を目標にして解けることを確かめ
+    る関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    angle = nn.Parameter(torch.tensor(0.2))
+    solve(["mean(([2 * cos(a), 2 * sin(a)] - [0, 2])^2)"], [angle],
+          lambda: Scope({"a": angle}), 300, 3e-2)
+    assert angle.item() == pytest.approx(math.pi / 2, abs=1e-2)
+    assert split_weight("3 * mean(([1, 0] - a)^2)") == (
+        3.0, "mean(([1, 0] - a) ** 2)"
+    )
+
+
+@pytest.mark.parametrize(("text", "part"), [
+    ("[[1, 0], [1]]", "(1 行目は 2 つ、2 行目は 1 つ)"),
+    ("[[1, 0], [a, 1], 3]", "(1 行目は 2 つ、3 行目は 1 つの数)"),
+    ("[a, [1, 2], [1, 2, 3]]", "(2 行目は 2 つ、3 行目は 3 つ)"),
+    ("[[[1], [2]], [[1, 2], [3, 4]]]", "(1 行目は 2 x 1、2 行目は 2 x 2)"),
+    ("[]", "[ ] の中が空です"),
+    ("a[[1, 2, 0]]", "選ぶ番号の並びには名前を付けて"),
+    ("a[1] = (2, 0)", "並べた値は [2, 0] のように"),
+    ("cat([a, b], dim=1)", "囲まずに cat(a, b, dim=1) と"),
+    ("stack((a, b))", "囲まずに stack(a, b) と"),
+    ("stack([a, b], -1)", "囲まずに stack(a, b, dim=-1) と"),
+    ("reshape(a, [2, 3])", "囲まずに reshape(a, 2, 3) と"),
+    ("randint(3, (2, 2))", "囲まずに randint(3, 2, 2) と")
+])
+def test_wrong_lists_are_told(text: str, part: str) -> None:
+    """
+    数のそろわない表と, [ ] で囲むと別の計算になる書き方を, 計算の前に直し方を付
+    けて断ることを確かめる関数
+
+    Parameters
+    ----------
+    text: str
+        断る式
+    part: str
+        文に含む言葉
+
+    Returns
+    ----------
+    None
+    """
+    assert part in formula_error(text, ["a", "b"])
 
 
 ROW, FLAT = torch.arange(4.0)[:, None], torch.arange(4.0)

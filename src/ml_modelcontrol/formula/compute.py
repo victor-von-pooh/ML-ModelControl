@@ -1834,7 +1834,7 @@ def join(
         raise FormulaError(
             "cat でつなぐ値は、軸の数をそろえてください "
             f"({'、'.join(map(shape_text, tensors))})。1 つの数と、新しい軸に"
-            "並べる値は stack に書きます。"
+            "並べる値は、[a, b] と書きます。"
         )
     if -first.ndim <= axis < first.ndim and any(
         without_axis(item, axis) != without_axis(first, axis)
@@ -1899,7 +1899,7 @@ def pile(
     tensors = alike(values, device)
     if any(item.shape != tensors[0].shape for item in tensors):
         raise FormulaError(
-            "stack で並べる値の形がそろいません "
+            "[ ] か stack で並べる値の形がそろいません "
             f"({'、'.join(map(shape_text, tensors))})。"
         )
     result = torch.stack(tensors, dim=int(dim or 0))
