@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING, Any, Optional, Union
 import torch
 from torch import nn
 
+from ml_modelcontrol.hub import HUB_READING, PLACE, HubReading, build_unit
 from ml_modelcontrol.pretrained import gated_error
 from ml_modelcontrol.registry import get_unit
 from ml_modelcontrol.sentence import end_sentence, error_text
@@ -154,7 +155,7 @@ class GraphModel(nn.Module):
                     key: to_arg(value)
                     for key, value in (node.get("params") or {}).items()
                 }
-                self.nodes[name] = analysis.units[name].builder(**params)
+                self.nodes[name] = build_unit(analysis.units[name], params)
             except Exception as error:
                 raise NodeBuildError(name, error) from error
 
@@ -666,7 +667,8 @@ class GraphModel(nn.Module):
 def build_model(
     spec: Union[str, Path, dict], seed: Optional[int] = None,
     load_weights: bool = True, base_dir: Optional[Union[str, Path]] = None,
-    fetch: bool = True, weights_dirs: Optional[list] = None
+    fetch: bool = True, weights_dirs: Optional[list] = None,
+    pretrained: bool = True
 ) -> Union[GraphModel, "FormulaModel"]:
     """
     モデルの定義から nn.Module を組み立てる関数
@@ -686,7 +688,8 @@ def build_model(
     load_weights: bool = True
         外部の重みを読むか (学習した重みを後から load_state_dict で読む
         場合は False). 部品の引数で読む学習済みの重み (pretrained: true
-        など) は, False でも組み立てのときに読む
+        など) は, False でも組み立てのときに読む (読まないなら pretrained も
+        False にする)
     base_dir: Optional[Union[str, Path]] = None
         外部の重みの相対のパスの元のディレクトリ, None の場合は定義の
         ファイルのディレクトリ (辞書で渡した場合は今のディレクトリ)
@@ -695,6 +698,13 @@ def build_model(
     weights_dirs: Optional[list] = None
         外部の重みを読んでよいディレクトリ (base_dir と, 環境変数
         ML_MODELCONTROL_WEIGHTS_DIRS のものに加える)
+    pretrained: bool = True
+        部品の引数 (pretrained: true など) で頼まれた, 配布元の学習済みの重
+        みを読むか. 全ての重みを後から load_state_dict で読む場合は, False
+        にすると読まずに形だけを組み立てる (重みの有る無しで計算が変わるこ
+        とのある torchvision の部品は, False でも読む). 重みを読まない公開
+        のモデルの設定は, base_dir の hub_settings (save_hub_settings で写
+        したもの) を先に見る
 
     Returns
     ----------
@@ -725,31 +735,32 @@ def build_model(
     analysis = analyze(spec)
     if not analysis.ok:
         raise SpecError([vars(issue) for issue in analysis.issues])
+    if base_dir is None and isinstance(source, (str, Path)):
+        base_dir = Path(source).parent
     if is_formula(spec):
         # 式の計算は, 式でつないだモデルを使うときだけ読む
         from ml_modelcontrol.formula.model import FormulaModel
 
-        if base_dir is None and isinstance(source, (str, Path)):
-            base_dir = Path(source).parent
         # 同じ形のモデルが同じ重みで始まらないように, 種を 1 つずつずらす
         return FormulaModel(spec, {
             name: build_model(
                 item["spec"], None if seed is None else seed + index,
-                load_weights, base_dir, fetch, weights_dirs
+                load_weights, base_dir, fetch, weights_dirs, pretrained
             ) for index, (name, item) in enumerate(
                 (spec.get("models") or {}).items()
             )
         })
 
-    # 外部の重みを読む設定 (相対のパスの元は定義のファイルのディレクトリ)
+    # 外部の重みを読む設定 (相対のパスの元は定義のファイルのディレクトリ) と, 公
+    # 開のモデルの配布元から何を読むか
     context = None
     if load_weights:
-        if base_dir is None and isinstance(source, (str, Path)):
-            base_dir = Path(source).parent
         context = make_context(Path(base_dir or "."), fetch, weights_dirs)
+    place = None if base_dir is None else Path(base_dir) / PLACE
 
     # 種を決めた場合は, 外の乱数の状態を変えずに初期値を決めて組み立て
     token = LOAD_CONTEXT.set(context)
+    reading = HUB_READING.set(HubReading(place, pretrained))
     try:
         if seed is None:
             model = GraphModel(spec, analysis)
@@ -759,5 +770,6 @@ def build_model(
             model = GraphModel(spec, analysis)
     finally:
         LOAD_CONTEXT.reset(token)
+        HUB_READING.reset(reading)
 
     return model
