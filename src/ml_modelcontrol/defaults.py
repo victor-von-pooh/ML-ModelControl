@@ -63,6 +63,9 @@ CYCLE_KEY = "cycles"
 # 格子の端がつながる (右の端の先が左の端になる) ことを書く項目
 PERIODIC_KEY = "periodic"
 
+# 格子のそれぞれの点が, 何点先までを見て値を決めるかを書く項目
+NEAR_KEY = "near"
+
 # 端がつながる格子を読む畳み込みの, 2 段目からの空ける間隔. 格子の大きさが間
 # 隔の 4 倍より小さいものは使わない (詰める幅が格子の大きさを超えないように)
 DILATIONS = (2, 4, 8, 16)
@@ -78,7 +81,8 @@ class Part:
     # 受け取るものか出すもの 1 つの, 名前, 種類, 1 件の形, 座標か出すものの範
     # 囲 (下の端, 上の端. 書いていなければ None. 出すものは, 要素ごとに並べた
     # 端と, 端が無い要素の None もある), 値が複素数か, 座標の範囲の中で値が上
-    # 下する回数 (書いていなければ None), 格子の端がつながるか
+    # 下する回数 (書いていなければ None), 格子の端がつながるか, 格子の点が何点
+    # 先までを見るか (書いていなければ None)
     name: str
     kind: str
     shape: tuple[int, ...]
@@ -86,6 +90,7 @@ class Part:
     complex: bool = False
     cycles: Optional[Union[int, float]] = None
     periodic: bool = False
+    near: Optional[int] = None
 
 
 @dataclass
@@ -272,6 +277,15 @@ def default_spec(
     さが同じ波形, 画像, 格子で, 空間の軸の大きさは 4 以上にする. 複素数は書け
     ない. depth は使わない
 
+    格子の全ての点が, 近くの点だけを見る同じ規則で決まる課題 (セルオートマト
+    ン, 差分で進む物理の計算など) は, 受け取るもの全てに near と, 何点先まで
+    を見るかの数を書く. 出した値は, その数より離れた点の値に依らない. 格子の
+    大きさが学習と違っても, 同じ規則をそのまま使える. 規則を繰り返せば, 1 回
+    ごとにその数だけ遠くまで伝わる. 受け取るものと出すものは, どれも空間の大
+    きさが同じ波形, 画像, 格子にする. 複素数も書ける. 格子の外は 0 とみなし,
+    periodic も書くと反対側の端の値を見る. depth は, 点ごとに混ぜる層の数にな
+    る
+
     バッチの軸の前には, (時刻, バッチ, 列) のように軸を足して渡せる. 足せる
     のは, 受け取るものも出すものも, 数の並び (行列と数 1 つを含む), 座標,
     点の集まりだけのときで, 受け取るもの全てに同じ軸を足す. 画像, 波形,
@@ -287,7 +301,9 @@ def default_spec(
         "high": 100}). 範囲の中で値が上下する回数 (山と谷の 1 組で 1 回)
         の cycles も書ける (例: "cycles": 20). 端がつながる格子には
         periodic を書ける (例: {"shape": [1, 64], "kind": "wave",
-        "periodic": True}). 座標のほかは, 複素数なら
+        "periodic": True}). 近くの点だけを見る規則なら, near に何点先までを
+        見るかを書ける (例: {"shape": [8, 16, 16], "kind": "image",
+        "near": 1}). 座標のほかは, 複素数なら
         complex に True を書く (例: {"shape": [1, 64], "kind": "wave",
         "complex": True})
     outputs: Mapping[str, Mapping]
@@ -309,8 +325,8 @@ def default_spec(
     Raises
     ----------
     ValueError
-        名前, 形, 種類, 範囲, cycles, periodic, complex, width, depth を読めな
-        い場合と, 受け取るものか出すものが無い場合
+        名前, 形, 種類, 範囲, cycles, periodic, near, complex, width, depth を
+        読めない場合と, 受け取るものか出すものが無い場合
     """
     # 名前と形と種類の読み取り
     for label, value in (("width", width), ("depth", depth)):
@@ -330,7 +346,9 @@ def default_spec(
         any(part.complex for part in received),
         taken={part.name for part in received}
     )
-    if any(part.periodic for part in received):
+    if any(part.near for part in received):
+        heads = write_near(draft, received, produced)
+    elif any(part.periodic for part in received):
         heads = write_periodic(draft, received, produced)
     else:
         heads = write_heads(draft, received, produced)
@@ -488,6 +506,92 @@ def write_periodic(
                 ),
                 "like": received[0].name
             }
+        )
+        for part in produced
+    }
+
+    return heads
+
+
+def write_near(
+    draft: Draft, received: list[Part], produced: list[Part]
+) -> dict[str, str]:
+    """
+    近くの点だけを見る同じ規則で, 同じ大きさの格子を出すノードを書く関数
+
+    近くの点を見る畳み込みは 1 つだけにし, 続く層は点ごとに計算する. 畳み込み
+    を重ねると, 見る広さが書いた数より広くなるため
+
+    Parameters
+    ----------
+    draft: Draft
+        書きかけの定義 (ノードを足す)
+    received: list[Part]
+        受け取るもの
+    produced: list[Part]
+        出すもの
+
+    Returns
+    ----------
+    heads: dict[str, str]
+        出すものの名前ごとの, 値を出すノードの名前
+
+    Raises
+    ----------
+    ValueError
+        near か periodic が受け取るものでそろわない場合, 格子でないものがある場
+        合, 空間の大きさがそろわない場合と, 端がつながる格子が near より小さい
+        場合
+    """
+    near, periodic = received[0].near, received[0].periodic
+    for part in received:
+        if (part.near, part.periodic) != (near, periodic):
+            raise ValueError(
+                f"受け取るもの {part.name} と {received[0].name} の near か "
+                "periodic が違います。近くの点だけを見るモデルでは、受け取るもの"
+                "全てに同じ値を書いてください。"
+            )
+    parts, sizes = [*received, *produced], received[0].shape[1:]
+    for part in parts:
+        if part.kind not in CHANNEL_FIRST:
+            raise ValueError(
+                f"{part.name} は{KIND_NAMES[part.kind]}です。近くの点だけを見る"
+                "モデルは、波形、画像、格子だけを受け取り、出します。near を外す"
+                "か、kind を wave、image、grid のどれかにしてください。"
+            )
+        if part.shape[1:] != sizes:
+            raise ValueError(
+                f"{part.name} の空間の大きさ {list(part.shape[1:])} が、"
+                f"{received[0].name} の {list(sizes)} と違います。近くの点だけを"
+                "見るモデルでは、受け取るものと出すものの空間の大きさをそろえて"
+                "ください。"
+            )
+    if periodic and min(sizes) < near:
+        raise ValueError(
+            f"端がつながる格子の空間の大きさ {list(sizes)} は、どの軸も near "
+            f"({near}) 以上にしてください。"
+        )
+
+    # 近くの点を見る層と, 点ごとに混ぜる層
+    joined = join_features(draft, "fields", [
+        Feature(enter_part(draft, part), part.shape[0], sizes)
+        for part in received
+    ])
+    unit = f"nn.Conv{len(sizes)}d"
+    node = draft.layer(
+        "near", unit, joined.node, in_channels=joined.channels,
+        out_channels=draft.width, kernel_size=2 * near + 1, padding=near,
+        **({"padding_mode": "circular"} if periodic else {})
+    )
+    for index in range(draft.depth - 1):
+        node = draft.layer(
+            f"mix{index + 1}", unit, node, in_channels=draft.width,
+            out_channels=draft.width, kernel_size=1
+        )
+    heads = {
+        part.name: add_head(
+            draft, part, unit, node, in_channels=draft.width,
+            out_channels=part.shape[0], kernel_size=1
         )
         for part in produced
     }
@@ -806,13 +910,14 @@ def read_inputs(inputs: Any) -> list[Part]:
     """
     if not isinstance(inputs, Mapping) or not inputs:
         raise ValueError("受け取るものを 1 つ以上書いてください。")
-    # periodic は座標でないものに書くので, 座標の項目を案内する読み取りには渡
-    # さない
+    # periodic と near は座標でないものに書くので, 座標の項目を案内する読み取
+    # りには渡さない
     received = [
         read_part(
             name, {key: value for key, value in item.items()
-                   if key != PERIODIC_KEY} if isinstance(item, Mapping)
-            else item, "受け取るもの", (*LIMIT_KEYS, CYCLE_KEY)
+                   if key not in (PERIODIC_KEY, NEAR_KEY)
+                   } if isinstance(item, Mapping) else item,
+            "受け取るもの", (*LIMIT_KEYS, CYCLE_KEY)
         )
         for name, item in inputs.items()
     ]
@@ -841,6 +946,13 @@ def read_inputs(inputs: Any) -> list[Part]:
                 f"ください: {periodic!r}。"
             )
         part.periodic = periodic
+        near = inputs[part.name].get(NEAR_KEY)
+        if near is not None and not is_size(near):
+            raise ValueError(
+                f"受け取るもの {part.name} の near には、何点先までを見るかを、1 "
+                f"以上の整数で書いてください: {near!r}。"
+            )
+        part.near = None if near is None else int(near)
 
     return received
 
@@ -1735,6 +1847,8 @@ def describe_parts(received: list[Part], produced: list[Part]) -> str:
                 shown += f"、上下する回数 {part.cycles}"
             if part.periodic:
                 shown += "、端がつながる"
+            if part.near:
+                shown += f"、{part.near} 点先まで見る"
             kind = KIND_NAMES[part.kind]
             if part.complex:
                 # 「複素数の数の並び」とは書かない
