@@ -491,6 +491,27 @@ CASES: list[tuple[str, str, Callable]] = [
     )),
     ("conv(Q, W, stride=2, pad=1)", "Q W",
      lambda q, w: torch.conv2d(q, w, stride=2, padding=1)),
+    # 軸が 4 つ以上の値に掛ける 3 つの軸の重みは, 立体のフィルタになる
+    ("conv(c, w)", "c w", lambda c, w: (
+        c.unfold(1, 4, 1).unfold(2, 2, 1).unfold(3, 3, 1) * w
+    ).sum((-1, -2, -3))),
+    ("conv([c, 2 * c], w, stride=2, pad=1)", "c w", lambda c, w: torch.stack([
+        k * torch.conv3d(c[:, None], w[None, None], stride=2, padding=1)[:, 0]
+        for k in (1, 2)
+    ])),
+    ("conv(stack(L), w[:2, :, :])", "L w", lambda x, w: (
+        x.unfold(0, 2, 1).unfold(1, 2, 1).unfold(2, 3, 1) * w[:2]
+    ).sum((-1, -2, -3))[None]),
+    ("conv(reshape(q, 3, 2, 2, 4, 5), reshape(W, 4, 2, 1, 3, 3), pad=1)",
+     "q W", lambda q, w: torch.conv3d(
+         q.reshape(3, 2, 2, 4, 5), w.reshape(4, 2, 1, 3, 3), padding=1
+     )),
+    ("conv(reshape(zq, 3, 2, 2, 4, 5), reshape(W, 4, 2, 1, 3, 3))", "zq W",
+     lambda q, w: torch.einsum(
+         "ncdhwkl,ockl->nodhw",
+         q.reshape(3, 2, 2, 4, 5).unfold(3, 3, 1).unfold(4, 3, 1),
+         w.to(q.dtype)
+     )),
     ("stft(s, 8, 4)", "s", spectrum),
     ("stft(s[0], 8, 4)", "s", lambda s: spectrum(s)[0]),
     ("stft(zs, 8, 4)", "zs", lambda s: spectrum(s, False)),
@@ -571,6 +592,10 @@ MISTAKES = [
     ("ce(a, za)", "ce の番号に、整数でない値"),
     ("roll(a, 1.5)", "1 つの整数"), ("roll(a, i)", "1 つの整数"),
     ("conv(v, m)", "縦 × 横 なら最後の 2 つの軸"),
+    # 軸が 3 つの値に掛ける 3 つの軸の重みは, チャンネルを混ぜる重みとみなす
+    ("conv(L, w)", r"2 × 5 × 7、w の形は 4 × 2 × 3.*立体 1 つなら、stack\(x\)"),
+    ("conv(Q, reshape(W, 4, 2, 1, 3, 3))", "奥行き × 縦 × 横 なら最後の 3 つ"),
+    ("conv(c, reshape(q, 4, 3, 20))", "置ける場所"),
     ("chamfer(v, a)", "chamfer には"),
     ("solve(a, b)", r"行と列の数が同じ表.*lstsq\(A, b\)"),
     ("solve(m, a)", r"行の数をそろえてください .3 行と 4 行.*行ごとに解くとき"
@@ -592,6 +617,7 @@ MISTAKES = [
 SIZES = [
     ("conv", "conv(zeros(1, 1, 3), zeros({}, 1, 1), pad=12)", 40, 30),
     ("conv", "conv(zeros(1, 1, 3, 1), zeros({}, 1, 1, 1), pad=3)", 20, 15),
+    ("conv", "conv(zeros(1, {}, 1, 1), ones(1, 1, 1), pad=4)", 5, 4),
     ("dist", "dist(zeros({}, 1))", 46, 45),
     ("dist", "dist(zeros({}, 1), zeros(20, 1))", 51, 50),
     ("chamfer", "chamfer(zeros({}, 1), zeros(20, 1))", 51, 50),
@@ -808,6 +834,8 @@ def test_made_values_are_counted(
     ("conv(a, b, pad=1)", [(32, 3, 256, 256), (64, 3, 3, 3)],
      (32, 64, 256, 256)),
     ("conv(a, b, pad=1)", [(32, 64, 256, 256), (3, 3)], (32, 64, 256, 256)),
+    ("conv(a, b, pad=1)", [(16, 2, 64, 64, 64), (16, 2, 3, 3, 3)],
+     (16, 16, 64, 64, 64)),
     ("resample(a, b)", [(32, 64, 128, 128), (32, 1, 256, 256, 2)],
      (32, 64, 256, 256)),
     ("stft(a, 1024, 256)", [(256, 160000)], (256, 513, 626)),
@@ -1037,6 +1065,7 @@ def test_resample_takes_single_place(axes: int) -> None:
     ("conv(x, y[0])", [(4, 1), (4, 1)]),
     ("conv(x, y[:1])", [(4, 1, 6), (4, 1, 3)]),
     ("conv(x, y[:1])", [(4, 1, 1, 6), (4, 1, 1, 3)]),
+    ("conv(x, y[:1])", [(4, 1, 1, 1, 6), (4, 1, 1, 1, 3)]),
     ("stft(x, 4, 4)", [(4, 4)]), ("fft2(x)", [(4, 1, 5)]),
     ("solve(x, y)", [(4, 1, 1), (4, 1)]),
     ("lstsq(x, y)", [(4, 5, 1), (4, 5)]),

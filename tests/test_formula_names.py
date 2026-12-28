@@ -180,6 +180,8 @@ CASES = [
      {"x": (2, 3, 9), "w": (4, 3, 5)}),
     ("conv2d", "conv(x, w)", lambda v: torch.conv2d(v.x, v.w),
      {"x": (2, 3, 9, 8), "w": (4, 3, 5, 2)}),
+    ("conv3d", "conv(x, w)", lambda v: torch.conv3d(v.x, v.w),
+     {"x": (2, 3, 5, 9, 8), "w": (4, 3, 2, 5, 2)}),
     ("correlate", "conv(x, w)",
      lambda v: torch.tensor(np.correlate(v.x.numpy(), v.w.numpy())),
      {"w": (2,)}),
