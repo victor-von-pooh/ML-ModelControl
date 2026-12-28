@@ -2952,17 +2952,19 @@ def convolution(
     value: Any, weight: Any, stride: Any = None, pad: Any = None
 ) -> torch.Tensor:
     """
-    1 次元か 2 次元の畳み込みを計算する関数 (PyTorch と同じく, 重みは裏返さ
-    ない)
+    1 次元から 3 次元の畳み込みを計算する関数 (PyTorch と同じく, 重みは裏返
+    さない)
 
     Parameters
     ----------
     value: Any
-        値. フィルタを掛けるときは最後の 1 つか 2 つの軸が場所で, 前の軸は
+        値. フィルタを掛けるときは最後の 1 つから 3 つの軸が場所で, 前の軸は
         いくつでもよい. チャンネルを混ぜるときは (件数, チャンネル, 場所…)
     weight: Any
-        (長さ) か (縦, 横) のフィルタか, (出すチャンネル, 入れるチャンネル,
-        場所…) の重み
+        (長さ), (縦, 横), (奥行き, 縦, 横) のどれかのフィルタか, (出すチャン
+        ネル, 入れるチャンネル, 場所…) の重み. 3 つの軸の重みは, 値の軸が 3
+        つなら (出すチャンネル, 入れるチャンネル, 長さ), 4 つ以上なら立体の
+        フィルタとみなす
     stride: Any = None
         動かす幅 (None なら 1)
     pad: Any = None
@@ -2984,19 +2986,26 @@ def convolution(
         raise FormulaError("conv の x と w には、軸のある値を渡してください。")
     # 整数は小数にしてから, 種類をそろえる
     signal, kernel = alike((tensor_of(value), tensor_of(weight)), value.device)
-    mixes = kernel.ndim > 2
+    # 軸が 3 つの重みは, 長さの並びを混ぜる重みと立体のフィルタの 2 通りに読め
+    # る. 長さの並びの x は必ず 3 つの軸なので, x の軸の数で見分ける (大きさで
+    # 見分けると, チャンネルの数の書き間違いが, 別の計算になって黙って進む)
+    mixes = kernel.ndim > 3 or kernel.ndim == 3 and signal.ndim <= 3
     axes = kernel.ndim - 2 * mixes
     shapes = f"(x の形は {shape_text(value)}、w の形は {shape_text(weight)})"
-    fits = kernel.ndim in (1, 2, 3, 4) and (
+    fits = kernel.ndim in range(1, 6) and (
         signal.ndim == kernel.ndim and signal.shape[1] == kernel.shape[1]
         if mixes else signal.ndim >= axes
     )
     if not fits:
         raise FormulaError(
             f"conv の x と w の形が合いません {shapes}。w が 長さ なら x の"
-            "最後の軸に、縦 × 横 なら最後の 2 つの軸に掛けます。w が 出す数 × "
-            "入れる数 × 長さ (か 縦 × 横) なら、x は 件数 × 入れる数 × 長さ "
-            "(か 縦 × 横) にしてください。"
+            "最後の軸に、縦 × 横 なら最後の 2 つの軸に、奥行き × 縦 × 横 なら"
+            "最後の 3 つの軸に掛けます。w が 出す数 × 入れる数 × 長さ (か 縦 "
+            "× 横、奥行き × 縦 × 横) なら、x は 件数 × 入れる数 × 長さ (か 縦 "
+            "× 横、奥行き × 縦 × 横) にしてください。" + (
+                "x が立体 1 つなら、stack(x) のように先頭に軸を 1 つ足してくだ"
+                "さい。" if kernel.ndim == signal.ndim == 3 else ""
+            )
         )
     step, margin = int(stride or 1), int(pad or 0)
     places = [size + 2 * margin for size in signal.shape[-axes:]]
@@ -3021,7 +3030,7 @@ def convolution(
     if not mixes:
         signal = signal.reshape(math.prod(lead), 1, *signal.shape[-axes:])
         kernel = kernel[None, None]
-    function = torch.conv1d if axes == 1 else torch.conv2d
+    function = (torch.conv1d, torch.conv2d, torch.conv3d)[axes - 1]
     result = function(signal, kernel, stride=step, padding=margin)
     if not mixes:
         result = result.reshape(*lead, *result.shape[2:])

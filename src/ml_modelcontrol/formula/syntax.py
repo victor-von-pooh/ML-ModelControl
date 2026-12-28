@@ -210,10 +210,12 @@ FUNCTIONS = {
                       "周波数と時刻"},
     "conv": {"args": (2, 2), "options": ("stride", "pad"),
              "label": "畳み込み (w は裏返さない)。conv(x, w) の w は、長さ "
-                      "なら x の最後の軸、縦 × 横 なら最後の 2 つの軸に掛ける"
-                      "フィルタ。出す数 × 入れる数 × 長さ (か 縦 × 横) なら、"
+                      "なら x の最後の軸、縦 × 横 なら最後の 2 つの軸、奥行き "
+                      "× 縦 × 横 なら最後の 3 つの軸に掛けるフィルタ。出す数 "
+                      "× 入れる数 × 長さ (か 縦 × 横、奥行き × 縦 × 横) なら、"
                       "チャンネルを混ぜる重み。stride は動かす幅、pad は端に"
-                      "足す 0 の数"},
+                      "足す 0 の数。幅 3 の w なら pad=1、幅 5 なら pad=2 で、"
+                      "結果が x と同じ大きさになる"},
     "resample": {"args": (2, 2), "options": (),
                  "label": "決めた場所の値を、間を埋めて取り出す。"
                           "resample(x, p) の p の最後の軸は x の番号 "
@@ -400,7 +402,7 @@ OTHER_NAMES = {name: text for names, text in (
     # 信号と画像
     ("rfft", "(x) は、x が 5 個なら sqrt(5) * fft(x)[:3]"),
     ("fftshift", "(x) は、x が 5 個なら roll(x, 2)"),
-    ("conv1d conv2d correlate", "(x, w) は conv(x, w)"),
+    ("conv1d conv2d conv3d correlate", "(x, w) は conv(x, w)"),
     ("convolve", "(x, w) は、w が 2 個なら conv(x, w[1 - arange(2)], pad=1)"),
     ("interp", "(p, i, x) は、i が 0、1、2、… なら "
                "resample(x, stack(p, dim=1))"),
