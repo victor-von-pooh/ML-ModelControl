@@ -10,6 +10,7 @@ if TYPE_CHECKING:
     from ml_modelcontrol.custom import register_units_from
     from ml_modelcontrol.defaults import KIND_NAMES, default_spec
     from ml_modelcontrol.export import export_python
+    from ml_modelcontrol.hub import save_hub_settings
     from ml_modelcontrol.infer import infer
     from ml_modelcontrol.model import GraphModel, SpecError, build_model
     from ml_modelcontrol.pretrained import (
@@ -60,6 +61,7 @@ SOURCES = {
     "pretrained_info": "pretrained",
     "register_unit": "units",
     "register_units_from": "custom",
+    "save_hub_settings": "hub",
     "validate": "validate",
 }
 
@@ -81,7 +83,8 @@ __all__ = [
     "export_python", "file_weights_info",
     "get_unit", "hub_weights_info", "infer", "list_examples", "load_example",
     "load_spec",
-    "pretrained_info", "register_unit", "register_units_from", "validate"
+    "pretrained_info", "register_unit", "register_units_from",
+    "save_hub_settings", "validate"
 ]
 
 
