@@ -693,6 +693,10 @@ def power(left: Any, right: Any) -> Any:
     ):
         # 整数のままだと, 2 ** -1 が 0 になるか, PyTorch に断られる
         value = tensor_of(left) ** right
+    elif isinstance(left, torch.Tensor) and isinstance(right, float) and (
+        0 < right < 1
+    ):
+        value = root(tensor_of(left), right)
     else:
         value = left ** right
 
@@ -897,26 +901,30 @@ def norm(value: Any, dim: Any = None) -> torch.Tensor:
     return length
 
 
-def root(value: torch.Tensor) -> torch.Tensor:
+def root(value: torch.Tensor, power: float = 0.5) -> torch.Tensor:
     """
-    0 の所の勾配を 0 にした平方根を計算する関数
+    0 の所の勾配を 0 にした平方根か, 1 より小さい数のべき乗を計算する関数
 
-    小さい値を足して勾配を有限にすると, nm を m で書いたような小さい距離が
-    足した値に埋もれるので, 0 の所だけを分ける
+    0 の所の本当の勾配は無限大で, そのまま使うと, 求める値が 1 回の更新で nan
+    になる. 小さい値を足して勾配を有限にすると, nm を m で書いたような小さい距
+    離が足した値に埋もれるので, 0 の所だけを分ける
 
     Parameters
     ----------
     value: torch.Tensor
-        0 以上の値
+        元の値. 負の数は PyTorch と同じ nan になる
+    power: float = 0.5
+        指数 (0 より大きく 1 より小さい数)
 
     Returns
     ----------
     result: torch.Tensor
-        平方根
+        平方根かべき乗
     """
-    positive = value > 0
-    inside = torch.where(positive, value, torch.ones_like(value))
-    result = torch.where(positive, inside.sqrt(), torch.zeros_like(value))
+    empty = value == 0
+    inside = torch.where(empty, torch.ones_like(value), value)
+    raised = inside.sqrt() if power == 0.5 else inside ** power
+    result = torch.where(empty, torch.zeros_like(value), raised)
 
     return result
 
@@ -3214,7 +3222,7 @@ COMPUTERS = {
     "norm": norm, "logsumexp": log_sum_exp,
     "count": partial(reduced, torch.sum),
     "abs": partial(on_tensor, torch.abs),
-    "sqrt": partial(on_tensor, torch.sqrt),
+    "sqrt": partial(on_tensor, root),
     "exp": partial(on_tensor, torch.exp),
     "log": partial(on_tensor, torch.log),
     "sin": partial(on_tensor, torch.sin),
