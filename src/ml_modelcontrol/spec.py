@@ -10,7 +10,10 @@ import yaml
 from ml_modelcontrol.sentence import end_sentence
 
 # このライブラリが読める定義のバージョン
-FORMAT_VERSION = 3
+FORMAT_VERSION = 4
+
+# ノードで書いた定義の, 最も新しいバージョン (4 は式でつないだモデルだけ)
+NODE_FORMAT_VERSION = 3
 
 # 定義の一番上, 入力, ノードで書ける項目
 GRAPH_KEYS = {
@@ -23,6 +26,13 @@ STATE_KEYS = ("train", "eval_mode", "zero_init", "weights", "share")
 NODE_KEYS = {
     "unit", "params", "forward_params", "inputs", "description", "ui",
     *STATE_KEYS
+}
+
+# 式でつないだモデルの定義 (バージョン 4) の一番上に書ける項目. nodes の代わり
+# に formula を書く (項目の意味は formula/check.py)
+FORMULA_KEYS = {
+    "format_version", "name", "description", "formula", "inputs", "models",
+    "fixed", "values", "loops", "needs", "outputs", "ui"
 }
 
 
@@ -126,7 +136,7 @@ def migrate(spec: dict) -> dict:
     Returns
     ----------
     spec: dict
-        今のバージョンの定義
+        今のバージョンの定義 (ノードで書いた定義は 3, 式でつないだ定義は 4)
 
     Raises
     ----------
@@ -146,9 +156,13 @@ def migrate(spec: dict) -> dict:
             "してください。"
         )
 
-    # バージョン 1 の定義にバージョン 2 の項目, バージョン 2 までの定義にバージョン 3 の項目 (部品の引数)
-    # があればエラー (バージョンを書かない定義もバージョン 1)
-    for needed, places in ((2, state_places(spec)), (3, unit_places(spec))):
+    # バージョン 1 の定義にバージョン 2 の項目, バージョン 2 までの定義に
+    # バージョン 3 の項目 (部品の引数), バージョン 3 までの定義にバージョン 4
+    # の項目 (式) があればエラー (バージョンを書かない定義もバージョン 1)
+    for needed, places in (
+        (2, state_places(spec)), (3, unit_places(spec)),
+        (4, ["formula"] if is_formula(spec) else [])
+    ):
         if version < needed and places:
             raise ValueError(
                 f"format_version {version} の定義に、format_version "
@@ -156,7 +170,9 @@ def migrate(spec: dict) -> dict:
                 "あります。format_version: "
                 f"{max(needed, lowest_version(spec))} にしてください。"
             )
-    spec["format_version"] = FORMAT_VERSION
+    spec["format_version"] = (
+        FORMAT_VERSION if is_formula(spec) else NODE_FORMAT_VERSION
+    )
 
     return spec
 
@@ -241,6 +257,49 @@ def unit_places(spec: dict) -> list[str]:
     return places
 
 
+def is_formula(spec: Any) -> bool:
+    """
+    式でつないだモデルの定義 (バージョン 4) かを返す関数
+
+    Parameters
+    ----------
+    spec: Any
+        モデルの定義
+
+    Returns
+    ----------
+    formula: bool
+        計算する式 (formula) が書いてあれば True
+    """
+    formula = isinstance(spec, dict) and "formula" in spec
+
+    return formula
+
+
+def refuse_formula(spec: dict, action: str) -> None:
+    """
+    ノードで書いた定義だけを扱う所で, 式でつないだモデルの定義を断る関数
+
+    Parameters
+    ----------
+    spec: dict
+        モデルの定義
+    action: str
+        できないこと (「書き出せません」など, 文の終わり)
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    ValueError
+        式でつないだモデルの定義の場合
+    """
+    if is_formula(spec):
+        raise ValueError(f"式でつないだモデルの定義 (formula) は、{action}。")
+
+
 def lowest_version(spec: dict) -> int:
     """
     定義を書ける最も低いバージョンを返す関数
@@ -253,10 +312,13 @@ def lowest_version(spec: dict) -> int:
     Returns
     ----------
     version: int
-        バージョン 3 の項目 (引数に書いた部品) を使えば 3, バージョン 2 の項目 (パラメータ
-        の状態) を使えば 2, どちらも使わなければ 1
+        計算する式を書いていれば 4, バージョン 3 の項目 (引数に書いた部品) を
+        使えば 3, バージョン 2 の項目 (パラメータの状態) を使えば 2, どれも
+        使わなければ 1
     """
-    if unit_places(spec):
+    if is_formula(spec):
+        version = 4
+    elif unit_places(spec):
         version = 3
     elif state_places(spec):
         version = 2
@@ -330,8 +392,9 @@ def order_graph(spec: dict) -> dict:
     """
     # 一番上の項目の順の整列 (知らない項目は後ろ)
     order = [
-        "format_version", "name", "description", "inputs", "nodes",
-        "outputs", "subgraphs", "ui"
+        "format_version", "name", "description", "formula", "inputs",
+        "models", "fixed", "values", "loops", "nodes", "needs", "outputs",
+        "subgraphs", "ui"
     ]
     ordered = {key: spec[key] for key in order if key in spec}
     ordered.update({
@@ -392,8 +455,8 @@ def embed_subgraph(
     Raises
     ----------
     ValueError
-        名前が規則に合わない場合と, 中身の違う同じ名前の部分モデルが既に
-        ある場合
+        名前が規則に合わない場合, 中身の違う同じ名前の部分モデルが既にある
+        場合, どちらかが式でつないだモデルの定義の場合
     """
     # 名前の確認と, コピー先とコピーする定義の読み込み
     if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", name) or (
@@ -405,6 +468,8 @@ def embed_subgraph(
         )
     target = load_spec(spec)
     copied = load_spec(source)
+    for graph in (target, copied):
+        refuse_formula(graph, "部分モデルを持てず、部分モデルにもできません")
     if not isinstance(source, dict):
         absolute_weights(copied, Path(source).parent)
     subgraphs = target.get("subgraphs")

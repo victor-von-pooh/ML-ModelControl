@@ -10,7 +10,7 @@ from torch import nn
 from ml_modelcontrol.model import GraphModel, NodeBuildError, follow_path
 from ml_modelcontrol.registry import get_unit
 from ml_modelcontrol.sentence import end_sentence, error_text
-from ml_modelcontrol.spec import load_spec
+from ml_modelcontrol.spec import load_spec, refuse_formula
 from ml_modelcontrol.validate import Analysis, Issue, analyze
 
 # 形の推定で計算する前に確かめる, パラメータ数と入力の例の要素数の上限の既定値
@@ -433,7 +433,8 @@ def infer(
     Raises
     ----------
     ValueError
-        定義のファイルを読めない場合 (load_spec と同じ)
+        定義のファイルを読めない場合 (load_spec と同じ) と, 式でつないだモデル
+        の定義の場合
     OSError
         定義のファイルが無い場合など
     """
@@ -442,6 +443,7 @@ def infer(
     # 取得と読み込みを避けるため)
     # (部分モデルの中のノードも)
     spec = load_spec(spec)
+    refuse_formula(spec, "ノードごとの形を求められません")
     # 引数の組み合わせのエラー (学習済みの重みとクラスの数など) は, 重みを
     # 読まない値に置き換える前の定義で確かめる
     combinations = [

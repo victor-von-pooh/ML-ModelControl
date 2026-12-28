@@ -910,8 +910,8 @@ def test_versions() -> None:
 
     # ライブラリより新しいバージョンのはっきりした停止
     newer = mlp_spec()
-    newer["format_version"] = 4
-    with pytest.raises(ValueError, match="format_version 4 の定義は"):
+    newer["format_version"] = 5
+    with pytest.raises(ValueError, match="format_version 5 の定義は"):
         load_spec(newer)
 
 

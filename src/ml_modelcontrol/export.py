@@ -8,7 +8,9 @@ from types import ModuleType
 from typing import Any, Optional, Union
 
 from ml_modelcontrol.model import SpecError, to_arg
-from ml_modelcontrol.spec import SUBGRAPH_PREFIX, load_spec, parse_ref
+from ml_modelcontrol.spec import (
+    SUBGRAPH_PREFIX, load_spec, parse_ref, refuse_formula
+)
 from ml_modelcontrol.registry import UnitSpec, get_unit
 from ml_modelcontrol.validate import (
     MAX_UNIT_DEPTH, analyze, class_name_of, inner_units
@@ -152,12 +154,14 @@ def export_python(
     ValueError
         定義のファイルを読めない場合 (load_spec と同じ) と, 書き出せない
         場合. 書き出せないのは, 関数の中か実行したスクリプトで定義した
-        自作の部品がある場合と, 書き出すコードの中で名前が重なる場合など
+        自作の部品がある場合, 書き出すコードの中で名前が重なる場合, 式でつない
+        だモデルの定義の場合など
     OSError
         定義のファイルが無い場合など
     """
     # 定義を確かめ, エラーがあれば書き出さない
     spec = load_spec(spec)
+    refuse_formula(spec, "Python のコードに書き出せません")
     analysis = analyze(spec)
     if not analysis.ok:
         raise SpecError([vars(issue) for issue in analysis.issues])
