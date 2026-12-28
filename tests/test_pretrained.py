@@ -805,9 +805,9 @@ GATED_TEXT = (
 @pytest.mark.parametrize(
     ("token", "status", "reason", "words"),
     [
-        (None, 401, "no_token", ["トークンが設定されていない", "申請"]),
+        (None, 401, "no_token", ["トークンが設定されていません", "申請"]),
         ("hf_x", 401, "invalid_token", ["無効", "作り直して"]),
-        ("hf_x", 403, "not_granted", ["まだ利用を承認されていない"])
+        ("hf_x", 403, "not_granted", ["まだ利用を承認されていません"])
     ]
 )
 def test_gated_error_reason(
@@ -878,6 +878,7 @@ def test_gated_error_follows_cause(monkeypatch: pytest.MonkeyPatch) -> None:
         wrapped = error
     gated = pretrained.gated_error(wrapped)
     assert gated is not None and gated.reason == "no_token"
+    assert "名前は合って" in str(gated) and "接続できて" in str(gated)
 
     # 文だけで申請制と分かるエラー (保存場所の URL が無ければ名前は None)
     gated = pretrained.gated_error(
@@ -885,6 +886,20 @@ def test_gated_error_follows_cause(monkeypatch: pytest.MonkeyPatch) -> None:
     )
     assert gated is not None and gated.hub_id is None
     assert "リポジトリ" not in str(gated)
+
+    # transformers が包み直したエラーは番号を持たないので, 原因の番号から理由
+    # を決め, 文の終わりの「.」はページの URL に入れない
+    monkeypatch.setenv("HF_TOKEN", "hf_x")
+    outer = OSError(
+        "You are trying to access a gated repo.\nMake sure to have access to "
+        "it at https://huggingface.co/org/gated.\n401 Client Error."
+    )
+    outer.__cause__ = GatedRepoError(GATED_TEXT, 401)
+    gated = pretrained.gated_error(outer)
+    assert gated is not None and gated.reason == "invalid_token"
+    assert gated.url == "https://huggingface.co/org/gated"
+    assert "org/gated) を読めません" in str(gated)
+    monkeypatch.delenv("HF_TOKEN")
 
     # 関係の無いエラー (保存場所が無いか非公開の文も) と, 保存場所でない URL
     assert pretrained.gated_error(ValueError("形が違う")) is None

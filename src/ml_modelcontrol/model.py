@@ -5,7 +5,9 @@ import torch
 from torch import nn
 
 from ml_modelcontrol.hub import HUB_READING, PLACE, HubReading, build_unit
-from ml_modelcontrol.pretrained import gated_error
+from ml_modelcontrol.pretrained import (
+    gated_error, hub_read_error, linked_errors
+)
 from ml_modelcontrol.registry import get_unit
 from ml_modelcontrol.sentence import end_sentence, error_text
 from ml_modelcontrol.spec import is_formula, load_spec, parse_ref
@@ -37,14 +39,12 @@ class SpecError(ValueError):
 
 
 class NodeBuildError(ValueError):
-    def __init__(self, node: str, error: Exception):
-        # 申請制の重みの読み込みの失敗は, 外部のライブラリの文の代わりに
-        # 理由と次にすることの文
+    def __init__(self, node: str, error: Exception, model: str = ""):
+        # 公開のモデルの読み込みの失敗 (申請制, 名前の間違い, 通信の失敗) は,
+        # 外部のライブラリの文の代わりに, 理由と次にすることの文
         gated = gated_error(error)
-        detail = (
-            str(gated) if gated is not None
-            else error_text(error)
-        )
+        reading = gated or hub_read_error(error, model)
+        detail = error_text(error) if reading is None else str(reading)
 
         # 親クラスのコンストラクタを呼び出す
         super(NodeBuildError, self).__init__(
@@ -55,6 +55,34 @@ class NodeBuildError(ValueError):
         self.node = node
         self.error = error
         self.gated = gated
+
+        # 原因としてつなぐエラー (学習のコードは原因の文を見せるので, 直した文
+        # があればそれを先に置き, 新しく直したときは元のエラーをその原因にする)
+        self.origin: Exception = reading or error
+        if reading is not None and all(
+            reading is not one for one in linked_errors(error)
+        ):
+            reading.__cause__ = error
+
+
+def written_model(item: dict) -> str:
+    """
+    定義に書いた, 公開のモデルの名前を取り出す関数
+
+    Parameters
+    ----------
+    item: dict
+        定義のノードか, ノードの外部の重み (weights)
+
+    Returns
+    ----------
+    model: str
+        Hugging Face のリポジトリか引数 model_name の値. 無ければ空
+    """
+    params = item.get("params") or {}
+    model = str(item.get("hub") or params.get("model_name") or "")
+
+    return model
 
 
 def to_arg(value: Any, depth: int = 0) -> Any:
@@ -157,7 +185,8 @@ class GraphModel(nn.Module):
                 }
                 self.nodes[name] = build_unit(analysis.units[name], params)
             except Exception as error:
-                raise NodeBuildError(name, error) from error
+                failed = NodeBuildError(name, error, written_model(node))
+                raise failed from failed.origin
 
         # 計算の順, 入力と出力の名前, 入力元, ポートの順, 設定の値を保存
         self.order = list(analysis.order)
@@ -245,7 +274,10 @@ class GraphModel(nn.Module):
                     for parameter in module.parameters():
                         parameter.requires_grad_(False)
             except Exception as error:
-                raise NodeBuildError(name, error) from error
+                failed = NodeBuildError(
+                    name, error, written_model(node.get("weights") or {})
+                )
+                raise failed from failed.origin
 
             # 部分モデルの中で読んだ重みの報告 (ノードの名前を . でつなぐ)
             if isinstance(module, GraphModel) and "share" not in node:
