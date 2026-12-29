@@ -7,6 +7,7 @@ import pytest
 import torch
 
 from ml_modelcontrol import build_model, export_python, get_unit, infer
+from ml_modelcontrol.external import AudioFeatures
 
 transformers = pytest.importorskip("transformers")
 
@@ -329,6 +330,110 @@ def test_learning_is_steady(tmp_path: Path) -> None:
     slopes = [value.grad for name, value in model.named_parameters()
               if "attention" in name]
     assert slopes and all(slope is not None for slope in slopes)
+
+
+def counted(model: Any) -> list[int]:
+    """
+    音のモデルが一度に計算した件数を, 計算するたびに書き足す並びを返す関数
+
+    Parameters
+    ----------
+    model: Any
+        組み立てたモデル
+
+    Returns
+    ----------
+    counts: list[int]
+        件数の並び
+    """
+    counts: list[int] = []
+    model.nodes["ears"].body.register_forward_pre_hook(
+        lambda _, given, named: counts.append(len(next(iter(named.values())))),
+        with_kwargs=True
+    )
+
+    return counts
+
+
+@pytest.mark.parametrize("kind, seconds", [
+    # whisper は 1 秒の音も 2 秒にそろえるので, 2 秒の音と同じ分け方になる
+    ("hubert", 2), ("bert", 2), ("whisper", 1)
+])
+def test_many_sounds_are_computed_in_groups(
+    tmp_path: Path, monkeypatch: Any, kind: str, seconds: int
+) -> None:
+    """
+    勾配の要らない計算では, 決めた長さを超えないように何件かずつ計算し, 1 件ずつ
+    計算したときと同じ特徴を件の順に返すことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+    monkeypatch: Any
+        差し替え
+    kind: str
+        モデルの種類
+    seconds: int
+        渡す音の長さ
+
+    Returns
+    ----------
+    None
+    """
+    save_ears(tmp_path, kind)
+    monkeypatch.setattr(AudioFeatures, "most", 4 * RATE)
+    spec = ears_spec(tmp_path, seconds * RATE)
+    model = build_model(spec).eval()
+    loud = torch.tensor([1.0, 0.5, 0.2, 0.05, 0.8])[:, None]
+    audio = sound(seconds * RATE)[[0, 1, 0, 1, 0]] * loud
+    sizes = counted(model)
+    with torch.no_grad():
+        found = model(audio=audio)
+        assert sizes == [2, 2, 1]
+        alone = [model(audio=part) for part in audio.split(1)]
+    for name, value in found.items():
+        joined = torch.cat([item[name] for item in alone])
+        assert torch.allclose(value, joined, atol=1e-5)
+
+    # 書き出したコードも, 渡した件数に合わせて分ける
+    scope: dict = {}
+    exec(export_python(spec), scope)
+    scope["AudioFeatures"].most = 4 * RATE
+    copied = scope["Model"]().eval()
+    with torch.no_grad():
+        for count in (1, 2, 3, 5):
+            again = copied(audio[:count])
+            assert torch.allclose(again["features"],
+                                  found["features"][:count], atol=1e-5)
+
+
+def test_learned_sounds_are_not_split(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    """
+    重みも学習するときは分けず, 重みを固定すると, 学習の途中でも分けることを確か
+    める関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+    monkeypatch: Any
+        差し替え
+
+    Returns
+    ----------
+    None
+    """
+    save_ears(tmp_path)
+    monkeypatch.setattr(AudioFeatures, "most", RATE)
+    model = build_model(ears_spec(tmp_path)).eval()
+    sizes = counted(model)
+    model(audio=sound())["features"].square().mean().backward()
+    assert sizes == [2]
+    fixed = model.requires_grad_(False)(audio=sound())
+    assert sizes == [2, 1, 1] and not fixed["features"].requires_grad
 
 
 def test_half_precision_weights(tmp_path: Path) -> None:

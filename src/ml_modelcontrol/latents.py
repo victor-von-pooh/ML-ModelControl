@@ -8,6 +8,7 @@ import torch
 from torch import nn
 
 from ml_modelcontrol.external import HUGGINGFACE_PARAMS
+from ml_modelcontrol.grouped import in_groups, is_learned
 from ml_modelcontrol.libraries import has_module
 from ml_modelcontrol.registry import ParamSpec, PortSpec, UnitSpec, register
 
@@ -111,68 +112,14 @@ def latent_scale(config: Any) -> tuple[torch.Tensor, torch.Tensor]:
     return center, factor
 
 
-def in_groups(
-    function: Any, values: torch.Tensor, pixels: int, learned: bool,
-    most: int = 16 * 64 * 64
-) -> torch.Tensor:
-    """
-    勾配の要らない計算なら, 何件かずつに分けて計算し, つないで返す関数
-
-    VAE の画像に近い層は, 画像と同じ縦横のまま 64 から 128 の特徴を持つので, 使う
-    メモリは画素の数に比例する. VAE の層は 1 件ごとに計算するので, 分けても値は変
-    わらない. 勾配の要る計算では, 途中の値を全て覚えておくので, 分けてもメモリは
-    減らない
-
-    Parameters
-    ----------
-    function: Any
-        値を受け取り, 同じ件数の値を返す計算
-    values: torch.Tensor
-        渡す値 (件数, …)
-    pixels: int
-        画像にしたときの 1 件の画素の数
-    learned: bool
-        計算する層の重みを学習するか
-    most: int = 16 * 64 * 64
-        1 回に渡す画像の画素の数の合計. 縦横 64 画素なら 16 枚, 256 画素なら 1 枚.
-        これより増やしても, GPU でも CPU でも速くならない
-
-    Returns
-    ----------
-    made: torch.Tensor
-        計算した値 (件数, …)
-    """
-    size = max(most // max(pixels, 1), 1)
-    tracked = torch.is_grad_enabled() and (learned or values.requires_grad)
-    if tracked or len(values) <= size:
-        made = function(values)
-    else:
-        made = torch.cat([function(part) for part in values.split(size)])
-
-    return made
-
-
-def is_learned(module: nn.Module) -> bool:
-    """
-    重みを学習する部品かを返す関数
-
-    Parameters
-    ----------
-    module: nn.Module
-        部品
-
-    Returns
-    ----------
-    learned: bool
-        勾配を求める重みがあれば True
-    """
-    learned = any(value.requires_grad for value in module.parameters())
-
-    return learned
-
-
 # 0 から 1 の画像を, 公開の VAE の潜在表現に縮める部品
 class LatentEncoder(nn.Module):
+    # 勾配の要らない計算で 1 回に渡す, 画像の画素の数の合計. 縦横 64 画素なら 16
+    # 枚, 256 画素なら 1 枚. VAE の画像に近い層は, 画像と同じ縦横のまま 64 から
+    # 128 の特徴を持つので, 使うメモリは画素の数に比例する. これより増やしても,
+    # GPU でも CPU でも速くならない
+    most = 16 * 64 * 64
+
     def __init__(
         self, model_name: str, pretrained: bool = True,
         revision: str = "main", local_files_only: bool = False
@@ -279,7 +226,7 @@ class LatentEncoder(nn.Module):
         """
         self.check_image(image)
         latent = in_groups(self.shrunk, image, image.shape[2] * image.shape[3],
-                           is_learned(self))
+                           is_learned(self), self.most)
 
         return latent
 
@@ -306,6 +253,9 @@ class LatentEncoder(nn.Module):
 
 # 公開の VAE の潜在表現を, 0 から 1 の画像に戻す部品
 class LatentDecoder(nn.Module):
+    # LatentEncoder と同じ, 1 回に渡す画像の画素の数の合計
+    most = 16 * 64 * 64
+
     def __init__(
         self, model_name: str, pretrained: bool = True,
         revision: str = "main", local_files_only: bool = False
@@ -362,7 +312,7 @@ class LatentDecoder(nn.Module):
             )
         height, width = [side * self.step for side in latent.shape[2:]]
         image = in_groups(self.widened, latent, height * width,
-                          is_learned(self))
+                          is_learned(self), self.most)
 
         return image
 

@@ -6,6 +6,7 @@ from typing import Any, Optional
 import torch
 from torch import nn
 
+from ml_modelcontrol.grouped import in_groups, is_learned
 from ml_modelcontrol.libraries import has_module, register_class
 from ml_modelcontrol.registry import (
     ParamSpec, PortSpec, UnitSpec, apply_notes, register
@@ -1473,6 +1474,10 @@ class HuggingFaceModel(nn.Module):
 
 # 画像の位置ごとの特徴を, どの画像のモデルからも同じ形で取り出す部品
 class ImageFeatures(nn.Module):
+    # 勾配の要らない計算で 1 回に渡す, 画像の画素の数の合計. 縦横 224 画素なら 32
+    # 枚, 518 画素なら 5 枚. これより減らすと, 小さい画像の計算が遅くなる
+    most = 32 * 224 * 224
+
     def __init__(
         self, model_name: str, pretrained: bool = True,
         revision: str = "main", local_files_only: bool = False,
@@ -1686,6 +1691,32 @@ class ImageFeatures(nn.Module):
             ルの場合
         """
         self.check_image(image)
+        height, width = self.size if self.resize else image.shape[2:]
+        found = in_groups(self.seen, image, height * width, is_learned(self),
+                          self.most)
+
+        return found
+
+    def seen(self, image: torch.Tensor) -> dict:
+        """
+        確認の済んだ画像から, 位置ごとの特徴と, 画像全体の特徴を求める関数
+
+        Parameters
+        ----------
+        image: torch.Tensor
+            画像 (件数, 3, 高さ, 幅). 値は 0 から 1
+
+        Returns
+        ----------
+        found: dict
+            features (件数, 位置, 特徴) と summary (件数, 特徴)
+
+        Raises
+        ----------
+        ValueError
+            モデルに渡せない大きさの画像の場合と, 特徴が画像の位置ごとに並ば
+            ないモデルの場合
+        """
         if self.resize and tuple(image.shape[2:]) != self.size:
             image = self.fitted(image)
         values = torch.einsum("cd,bdhw->bchw", self.color, image)
@@ -1793,6 +1824,12 @@ class ImageFeatures(nn.Module):
 
 # 音の刻みごとの特徴を, どの音のモデルからも同じ形で取り出す部品
 class AudioFeatures(nn.Module):
+    # 勾配の要らない計算で 1 回に渡す, 音の標本の数の合計. 16 kHz の音なら 8 秒分.
+    # 波形に近い層は, 標本の 5 分の 1 ほどの刻みごとに 512 の特徴を持つので, 使う
+    # メモリは音の長さに比例する. これより増やしても, GPU でも CPU でもほぼ速くな
+    # らない
+    most = 8 * 16000
+
     def __init__(
         self, model_name: str, sampling_rate: int, pretrained: bool = True,
         revision: str = "main", local_files_only: bool = False,
@@ -2022,7 +2059,32 @@ class AudioFeatures(nn.Module):
             モデルに渡せない音の場合と, 特徴が音の刻みごとに並ばないモデルの場
             合
         """
+        # 特徴抽出器が無音を足してそろえるモデルでは, そろえた後の長さで分ける
         wave = self.checked(audio)
+        found = in_groups(self.heard, wave, self.limit or wave.shape[1],
+                          is_learned(self), self.most)
+
+        return found
+
+    def heard(self, wave: torch.Tensor) -> dict:
+        """
+        確認の済んだ波形から, 刻みごとの特徴と, 音全体の特徴を求める関数
+
+        Parameters
+        ----------
+        wave: torch.Tensor
+            波形 (件数, 標本の数)
+
+        Returns
+        ----------
+        found: dict
+            features (件数, 刻み, 特徴) と summary (件数, 特徴)
+
+        Raises
+        ----------
+        ValueError
+            音が短すぎる場合と, 特徴が音の刻みごとに並ばないモデルの場合
+        """
         length = wave.shape[1]
         try:
             outputs = self.body(**{self.main: self.extracted(wave)})

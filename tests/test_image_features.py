@@ -8,6 +8,7 @@ import pytest
 import torch
 
 from ml_modelcontrol import build_model, export_python, get_unit, infer
+from ml_modelcontrol.external import ImageFeatures
 
 transformers = pytest.importorskip("transformers")
 
@@ -437,6 +438,63 @@ def test_gradient_reaches_image(tmp_path: Path) -> None:
     image = torch.rand(2, 3, 28, 28, requires_grad=True)
     model(image=image)["features"].square().mean().backward()
     assert image.grad is not None and float(image.grad.abs().sum()) > 0
+
+
+@pytest.mark.parametrize("resize", [False, True])
+def test_many_pictures_are_computed_in_groups(
+    tmp_path: Path, monkeypatch: Any, resize: bool
+) -> None:
+    """
+    勾配の要らない計算では, 決めた画素の数を超えないように何枚かずつ計算し, 1 枚
+    ずつ計算したときと同じ特徴を返すことと, 勾配の要る計算は分けないことを確かめ
+    る関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+    monkeypatch: Any
+        差し替え
+    resize: bool
+        モデルが学習した大きさに変えてから渡すか (変えた後の大きさで分ける)
+
+    Returns
+    ----------
+    None
+    """
+    save_eyes(tmp_path)
+    monkeypatch.setattr(ImageFeatures, "most", 2 * 28 * 28)
+    side = 70 if resize else 28
+    spec = eyes_spec(tmp_path, side, **({"resize": True} if resize else {}))
+    model = build_model(spec).eval().requires_grad_(False)
+    sizes: list[int] = []
+    model.nodes["eyes"].body.register_forward_pre_hook(
+        lambda _, given, named: sizes.append(len(named["pixel_values"])),
+        with_kwargs=True
+    )
+    image = torch.rand(5, 3, side, side)
+    found = model(image=image)
+    assert sizes == [2, 2, 1]
+    alone = [model(image=part) for part in image.split(1)]
+    for name, value in found.items():
+        joined = torch.cat([item[name] for item in alone])
+        assert torch.allclose(value, joined, atol=1e-5)
+
+    # 書き出したコードも, 渡した枚数に合わせて分ける
+    scope: dict = {}
+    exec(export_python(spec), scope)
+    scope["ImageFeatures"].most = 2 * 28 * 28
+    copied = scope["Model"]().eval()
+    with torch.no_grad():
+        again = copied(image)
+    assert torch.allclose(again["features"], found["features"], atol=1e-5)
+
+    # 学習するモデルが作った画像と, 重みも学習するとき
+    sizes.clear()
+    model(image=image.requires_grad_())["summary"].sum().backward()
+    model.requires_grad_(True)
+    model(image=image.detach())["summary"].sum().backward()
+    assert sizes == [5, 5] and image.grad is not None
 
 
 @pytest.mark.parametrize("side", [12, 28, 70])
