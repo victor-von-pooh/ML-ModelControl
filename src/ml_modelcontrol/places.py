@@ -65,6 +65,9 @@ def is_placewise(module: nn.Module, ndim: int) -> bool:
     elif kind is nn.PReLU:
         # 傾きを 2 つ以上持つと, 2 番目の軸をチャンネルとして使う
         placewise = module.num_parameters == 1
+    elif kind is ops.Standardize:
+        # 最後の軸より前のチャンネルをそろえるときは, 軸の番号が後ろから決まる
+        placewise = module.trailing == 0
     else:
         placewise = kind in (*ELEMENTWISE, *LAST_AXIS)
 

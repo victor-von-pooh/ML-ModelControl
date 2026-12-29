@@ -59,7 +59,7 @@ def test_cycles_only_change_first_scale_and_activation() -> None:
     assert nodes.pop("x_cycles")["unit"] == "op.Scale"
     assert "t_cycles" not in nodes
     assert {node["unit"] for node in nodes.values()} == {
-        "op.Rescale", "op.Concat", "nn.Linear", "op.Sine"
+        "op.Rescale", "op.Standardize", "op.Concat", "nn.Linear", "op.Sine"
     }
     assert [*nodes] == [*tanh["nodes"]]
     assert "x (座標、範囲 0〜10、上下する回数 20)" in spec["description"]

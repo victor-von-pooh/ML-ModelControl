@@ -103,8 +103,10 @@ def test_inside_is_the_same(kind: str, extra: dict) -> None:
     nodes = dict(short["nodes"])
     first, last = nodes.pop("x_channel"), nodes.pop("y_flat")
     assert (first["unit"], last["unit"]) == ("nn.Unflatten", "nn.Flatten")
+    assert first["inputs"] == "x_standard"
     assert {
-        name: {**node, "inputs": renamed(node["inputs"], "x_channel", "x")}
+        name: {**node, "inputs": renamed(node["inputs"], "x_channel",
+                                         "x_standard")}
         for name, node in nodes.items()
     } == full["nodes"]
     assert last["inputs"] == full["outputs"]["y"]
