@@ -119,6 +119,11 @@ def test_inside_is_the_same(kind: str, extra: dict) -> None:
     assert torch.equal(other(values),
                        one(values.unsqueeze(axis)).squeeze(axis))
 
+    # 近くだけを見る規則は, バッチの軸の無い 1 件だけの値も, 軸を書いたときと同
+    # じように受け取る
+    if "near" in extra:
+        assert torch.equal(other(values[0]), one(values[:1, None][0])[0])
+
 
 @pytest.mark.parametrize(("output", "shape"), [
     # 種類を省いた出すものは, 同じ形なら同じ種類

@@ -395,9 +395,10 @@ def default_spec(
     enter_singles(draft, received)
     for part in produced:
         if part.single:
+            first = -len(part.shape)
             heads[part.name] = draft.add(
                 f"{part.name}_flat", "nn.Flatten", heads[part.name],
-                start_dim=1, end_dim=2
+                start_dim=first, end_dim=first + 1
             )
         if part.limits:
             low, high = part.limits
@@ -425,7 +426,8 @@ def enter_singles(draft: Draft, received: list[Part]) -> None:
     1 つだけのチャンネルか列の軸を省いて書いた受け取るものに, その軸を足す関数
 
     中の層は, 軸を省かずに書いたときと同じ. 入力を直接読むノードの入力元だけを,
-    軸を足したノードに替える
+    軸を足したノードに替える. 軸の番号は, バッチの軸の無い 1 件だけの値も渡せ
+    るように, 後ろから数える
 
     Parameters
     ----------
@@ -444,7 +446,7 @@ def enter_singles(draft: Draft, received: list[Part]) -> None:
         inner = {**draft.nodes}
         size = [-1, 1] if part.kind in CHANNEL_LAST else [1, -1]
         name = draft.add(f"{part.name}_channel", "nn.Unflatten", part.name,
-                         dim=1, unflattened_size=size)
+                         dim=-len(part.written), unflattened_size=size)
         for node in inner.values():
             node["inputs"] = renamed_source(node["inputs"], part.name, name)
         draft.nodes = {name: draft.nodes[name], **inner}
