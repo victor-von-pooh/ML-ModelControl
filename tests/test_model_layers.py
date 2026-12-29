@@ -12,7 +12,6 @@ from ml_modelcontrol import (
 )
 from ml_modelcontrol.stages import summed
 from test_formula_model import layers as one_layer
-from test_public_layers import save_timm
 
 
 def built(inputs: dict, nodes: dict, output: str, **more: Any) -> nn.Module:
@@ -115,6 +114,35 @@ def test_shortcuts_are_added() -> None:
         torch.testing.assert_close(
             result.found["block2.fc", None], model.nodes["block2"](first)
         )
+
+
+def test_shared_value_is_kept() -> None:
+    """
+    2 か所で使われる値は, 片方の活性化関数の後で取り替えず, その部品の値のまま取り
+    出すことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    model = built({"x": ([4, 3], "float32")}, {
+        "first": ("nn.Linear", {"in_features": 3, "out_features": 6}, "x"),
+        "act": ("nn.ReLU", {}, "first"),
+        "left": ("nn.Linear", {"in_features": 6, "out_features": 2}, "act"),
+        "right": ("nn.Linear", {"in_features": 6, "out_features": 2},
+                  "first"),
+        "both": ("op.Add", {}, {"xs": ["left", "right"]})
+    }, "both")
+    x = torch.randn(4, 3)
+    found = model_layers(model, x).found
+    with torch.no_grad():
+        torch.testing.assert_close(found["first", None],
+                                   model.nodes["first"](x))
+    assert (found["first", None] < 0).any()
 
 
 @pytest.mark.parametrize("first", [True, False])
@@ -304,6 +332,7 @@ def test_channels_are_found_without_layers(
     None
     """
     pytest.importorskip("transformers")
+    from test_public_layers import save_timm
     whole = save_timm(tmp_path)
     model = built({"x": ([2, 3, 32, 64], "float32")}, {"swin": (
         "hf.AutoVisionModel",
