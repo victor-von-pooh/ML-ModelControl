@@ -449,7 +449,7 @@ class Turned(nn.Module):
         self.fc = nn.Linear(4, 6)
 
         # 重みの無い層は, 特徴の数を決めるのに使わない
-        self.norm = nn.LayerNorm(5, elementwise_affine=False)
+        self.norm = nn.BatchNorm1d(5, affine=False)
 
 
 class Shrunk(nn.Module):
@@ -485,6 +485,25 @@ class Patches(nn.Module):
         super(Patches, self).__init__()
         self.conv = nn.Conv2d(3, 6, 1)
         self.norm = nn.LayerNorm(6)
+
+
+class Written(nn.Module):
+    # 値の大きさをそろえる計算を自分で書き, その数を normalized_shape に持つ部品
+    def __init__(self) -> None:
+        # 親クラスのコンストラクタを呼び出す
+        super(Written, self).__init__()
+        self.scale = nn.Parameter(torch.ones(6))
+        self.normalized_shape = 6
+        self.fc = nn.Linear(4, 6)
+
+
+class Guided(nn.Module):
+    # 入力に使う正規化を, 重みの層の後に書いた部品
+    def __init__(self) -> None:
+        # 親クラスのコンストラクタを呼び出す
+        super(Guided, self).__init__()
+        self.fc = nn.Linear(5, 6)
+        self.norm = nn.LayerNorm(5)
 
 
 def test_axis_of_unknown_part() -> None:
@@ -526,6 +545,11 @@ def test_axis_of_unknown_part() -> None:
                                value.mean(dim=(1, 2)))
     for module in (Mixed(), Patches()):
         assert tried(torch.randn(3, 6, 5, 6), module) == (None, NO_AXIS)
+
+    # 前の層と違う数の正規化は, 部品の出す数とみなさない
+    for module in (Written(), Guided()):
+        torch.testing.assert_close(tried(value, module)[0],
+                                   value.mean(dim=(1, 2)))
 
     # 最後の軸が全結合の出す数と合っても, 1 番目の軸が畳み込みの特徴の数なら, 幅か
     # もしれないので決めない
@@ -569,6 +593,17 @@ def test_axis_of_unknown_part() -> None:
     # 最後の重みの層が出す特徴の数が, 出力と違う画像の部品
     ("timm.SplitAttn", {"in_channels": 4, "kernel_size": 3}, (4, 6, 7), 1),
     ("timm.LayerNorm2d", {"num_channels": 4}, (4, 6, 7), 1),
+    ("timm.RmsNorm", {"channels": 4}, (6, 7, 4), 3),
+    # 最後に書いた正規化が, 頭ごとに分けた値にだけ使う部品. 長さは頭ごとの数と同じ
+    ("timm.DiffAttention", {"dim": 16, "num_heads": 2}, (8, 16), 2),
+    # 画像の特徴を最後に置くモデルと, 1 番目に置くモデル
+    ("timm.Model", {"model_name": "swin_tiny_patch4_window7_224",
+                    "pretrained": False, "num_classes": 0,
+                    "global_pool": ""}, (3, 224, 224), 3),
+    ("timm.Model", {"model_name": "sequencer2d_s", "pretrained": False,
+                    "num_classes": 0, "global_pool": ""}, (3, 224, 224), 3),
+    ("timm.Model", {"model_name": "resnet10t", "pretrained": False,
+                    "num_classes": 0, "global_pool": ""}, (3, 64, 64), 1),
     # 重みの形から特徴の軸が分からない部品
     ("nn.LayerNorm", {"normalized_shape": [4, 6, 7]}, (4, 6, 7), None),
     ("nn.LayerNorm", {"normalized_shape": 7}, (4, 6, 7), 3),

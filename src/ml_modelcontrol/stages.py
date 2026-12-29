@@ -94,15 +94,22 @@ def layer_widths(module: nn.Module) -> list[tuple[int, bool]]:
     widths: list[tuple[int, bool]]
         層ごとの, 特徴の数と, 特徴が 1 番目に並ぶか (数の分からない層は除く)
     """
-    widths = []
+    widths: list[tuple[int, bool]] = []
     for inner in module.modules():
         if not any(True for _ in inner.parameters(recurse=False)):
             continue
-        shape = getattr(inner, "normalized_shape", ())
         values = [getattr(inner, name, None) for name in (
             "out_channels", "out_features", "num_features", "num_channels"
-        )] + (list(shape) if len(shape) == 1 else [])
+        )]
         width = next((one for one in values if isinstance(one, int)), None)
+
+        # 最後の軸の大きさをそろえる層は, 入力や, 分けた一部の値に使うこともある. 部
+        # 品がその層だけか, 前の層が出す数と同じときだけ, 部品の出す数とみなす
+        shape = getattr(inner, "normalized_shape", None)
+        if width is None and isinstance(shape, tuple) and len(shape) == 1 and (
+            inner is module or (widths and widths[-1][0] == shape[0])
+        ):
+            width = shape[0]
         if width is not None:
             widths.append((width, isinstance(inner, CHANNEL_FIRST)))
 
@@ -133,6 +140,9 @@ def feature_axis(module: nn.Module, value: torch.Tensor) -> Optional[int]:
     ):
         # 重みの形から, 特徴の軸が分からない
         return None
+    if value.ndim == 4 and getattr(module, "output_fmt", "") == "NHWC":
+        # 画像の特徴を最後に置く, timm の Swin Transformer などのモデル
+        return last
     if isinstance(module, CHANNEL_FIRST) or "2d" in name or "3d" in name:
         return 1
     if isinstance(module, CHANNEL_LAST):
