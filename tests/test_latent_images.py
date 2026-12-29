@@ -1,6 +1,7 @@
 # 公開の VAE で画像と潜在表現の間を行き来する部品 (hf.LatentEncoder と
 # hf.LatentDecoder). ネットワークは使わず, 重みが乱数の小さな VAE を保存して読む
 import json
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -8,7 +9,7 @@ import pytest
 import torch
 
 from ml_modelcontrol import (
-    build_model, export_python, get_unit, infer, pretrained_info
+    build_model, export_python, get_unit, infer, latents, pretrained_info
 )
 
 # 小さな VAE の大きさと, 潜在表現の大きさをそろえる値
@@ -198,6 +199,106 @@ def test_gradient_passes_through_limit(tmp_path: Path) -> None:
     assert float(latent.grad.abs().sum()) > 0
 
 
+def group_sizes(model: Any) -> dict[str, list[int]]:
+    """
+    部品の中の VAE の層に, 1 回に何件ずつ渡したかを数え始める関数
+
+    Parameters
+    ----------
+    model: Any
+        縮める部品 (shrink) と戻す部品 (back) のあるモデル
+
+    Returns
+    ----------
+    sizes: dict[str, list[int]]
+        部品の名前から, 1 回ごとの件数 (後から計算した分も増える)
+    """
+    sizes: dict[str, list[int]] = {"shrink": [], "back": []}
+    for name, counts in sizes.items():
+        model.nodes[name].body.register_forward_pre_hook(
+            lambda _, given, counts=counts: counts.append(len(given[0]))
+        )
+
+    return sizes
+
+
+@pytest.mark.parametrize("small", [False, True])
+@pytest.mark.parametrize("learned", [False, True])
+def test_large_images_are_computed_in_groups(
+    small: bool, learned: bool, tmp_path: Path, monkeypatch: Any
+) -> None:
+    """
+    勾配の要らない計算では, 決めた画素の数を超えないように何件かずつ計算し, 1
+    件ずつ計算したときと同じ値を件の順に返すことを確かめる関数
+    """
+    save_vae(tmp_path, small)
+    model = build_model(latent_spec(tmp_path)).eval().requires_grad_(learned)
+    sizes = group_sizes(model)
+    whole = latents.in_groups
+    monkeypatch.setattr(latents, "in_groups", partial(whole, most=2 * 16 * 16))
+    image = torch.rand(5, 3, 16, 16)
+    with torch.set_grad_enabled(not learned):
+        found = model(image=image)
+        assert sizes == {"shrink": [2, 2, 1], "back": [2, 2, 1]}
+        alone = [model(image=part) for part in image.split(1)]
+    for name, value in found.items():
+        joined = torch.cat([item[name] for item in alone])
+        assert torch.allclose(value, joined, atol=1e-5)
+        assert not value.requires_grad
+
+    # 1 件だけで決めた数を超える画像は 1 件ずつ
+    monkeypatch.setattr(latents, "in_groups", partial(whole, most=100))
+    for counts in sizes.values():
+        counts.clear()
+    with torch.no_grad():
+        model(image=image)
+    assert sizes == {"shrink": [1] * 5, "back": [1] * 5}
+
+
+def test_learned_images_are_not_split(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    """
+    勾配の要る計算は分けず, 重みと潜在表現に届く微分が変わらないことを確かめる
+    関数
+    """
+    save_vae(tmp_path)
+    model = build_model(latent_spec(tmp_path)).eval()
+    sizes, image = group_sizes(model), torch.rand(5, 3, 16, 16)
+    monkeypatch.setattr(
+        latents, "in_groups", partial(latents.in_groups, most=2 * 16 * 16)
+    )
+    model(image=image)["image"].sum().backward()
+    assert sizes == {"shrink": [5], "back": [5]}
+    assert all(value.grad is not None for value in model.parameters())
+
+    # 重みを固定しても, 戻した画像から潜在表現を学ぶなら分けない
+    back = model.requires_grad_(False).nodes["back"]
+    latent = torch.rand(5, 4, 8, 8, requires_grad=True)
+    back(latent).sum().backward()
+    assert sizes["back"] == [5, 5] and latent.grad is not None
+
+
+@pytest.mark.parametrize("side, sizes", [
+    (32, [64]), (64, [16] * 4), (128, [4] * 16), (256, [1] * 64),
+    (1024, [1] * 64)
+])
+def test_group_size_fits_pixels(side: int, sizes: list) -> None:
+    """
+    1 回に計算する件数を画像の大きさから決め, 件の順のまま全てつなぐことを確か
+    める関数
+    """
+    counts: list[int] = []
+
+    def compute(values: torch.Tensor) -> torch.Tensor:
+        counts.append(len(values))
+        return values
+
+    made = latents.in_groups(compute, torch.arange(64), side ** 2, False)
+    assert torch.equal(made, torch.arange(64))
+    assert counts == sizes
+
+
 def test_half_precision_weights(tmp_path: Path) -> None:
     """
     半分の精度で配られた重みでも, ふつうの精度の画像を渡せることを確かめる関数
@@ -281,6 +382,18 @@ def test_exported_code(standalone: bool, tmp_path: Path) -> None:
         first, second = model(image=image), copied(image)
     assert torch.equal(first["latent"], second["latent"])
     assert torch.equal(first["image"], second["image"])
+
+    # 書き出したコードも, 渡した件数に合わせて分ける
+    if standalone:
+        names["in_groups"] = partial(names["in_groups"], most=2 * 16 * 16)
+        image = torch.rand(5, 3, 16, 16)
+        with torch.no_grad():
+            for count in (1, 2, 3, 5):
+                first, second = model(image=image[:count]), copied(
+                    image[:count]
+                )
+                for name, value in first.items():
+                    assert torch.allclose(value, second[name], atol=1e-5)
 
 
 def test_shapes_and_terms(tmp_path: Path) -> None:

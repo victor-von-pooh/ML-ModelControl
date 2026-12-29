@@ -111,6 +111,66 @@ def latent_scale(config: Any) -> tuple[torch.Tensor, torch.Tensor]:
     return center, factor
 
 
+def in_groups(
+    function: Any, values: torch.Tensor, pixels: int, learned: bool,
+    most: int = 16 * 64 * 64
+) -> torch.Tensor:
+    """
+    勾配の要らない計算なら, 何件かずつに分けて計算し, つないで返す関数
+
+    VAE の画像に近い層は, 画像と同じ縦横のまま 64 から 128 の特徴を持つので, 使う
+    メモリは画素の数に比例する. VAE の層は 1 件ごとに計算するので, 分けても値は変
+    わらない. 勾配の要る計算では, 途中の値を全て覚えておくので, 分けてもメモリは
+    減らない
+
+    Parameters
+    ----------
+    function: Any
+        値を受け取り, 同じ件数の値を返す計算
+    values: torch.Tensor
+        渡す値 (件数, …)
+    pixels: int
+        画像にしたときの 1 件の画素の数
+    learned: bool
+        計算する層の重みを学習するか
+    most: int = 16 * 64 * 64
+        1 回に渡す画像の画素の数の合計. 縦横 64 画素なら 16 枚, 256 画素なら 1 枚.
+        これより増やしても, GPU でも CPU でも速くならない
+
+    Returns
+    ----------
+    made: torch.Tensor
+        計算した値 (件数, …)
+    """
+    size = max(most // max(pixels, 1), 1)
+    tracked = torch.is_grad_enabled() and (learned or values.requires_grad)
+    if tracked or len(values) <= size:
+        made = function(values)
+    else:
+        made = torch.cat([function(part) for part in values.split(size)])
+
+    return made
+
+
+def is_learned(module: nn.Module) -> bool:
+    """
+    重みを学習する部品かを返す関数
+
+    Parameters
+    ----------
+    module: nn.Module
+        部品
+
+    Returns
+    ----------
+    learned: bool
+        勾配を求める重みがあれば True
+    """
+    learned = any(value.requires_grad for value in module.parameters())
+
+    return learned
+
+
 # 0 から 1 の画像を, 公開の VAE の潜在表現に縮める部品
 class LatentEncoder(nn.Module):
     def __init__(
@@ -218,7 +278,25 @@ class LatentEncoder(nn.Module):
             VAE に渡せない画像の場合
         """
         self.check_image(image)
+        latent = in_groups(self.shrunk, image, image.shape[2] * image.shape[3],
+                           is_learned(self))
 
+        return latent
+
+    def shrunk(self, image: torch.Tensor) -> torch.Tensor:
+        """
+        確認の済んだ画像を, 潜在表現に縮める関数
+
+        Parameters
+        ----------
+        image: torch.Tensor
+            画像 (件数, 3, 高さ, 幅). 値は 0 から 1
+
+        Returns
+        ----------
+        latent: torch.Tensor
+            大きさをそろえた潜在表現 (件数, チャンネル, 縮めた高さ, 縮めた幅)
+        """
         # VAE は -1 から 1 の画像で学習している
         values = self.last(self.body(image * 2 - 1))[:, :self.channels]
         latent = (values - self.center) * self.factor
@@ -249,6 +327,12 @@ class LatentDecoder(nn.Module):
         self.register_buffer("center", center)
         self.register_buffer("factor", factor)
 
+        # 潜在表現の 1 マスが, 画像の何画素四方になるか
+        blocks = model.config.get(
+            "decoder_block_out_channels"
+        ) or model.config["block_out_channels"]
+        self.step = 2 ** (len(blocks) - 1)
+
     def forward(self, latent: torch.Tensor) -> torch.Tensor:
         """
         潜在表現を, 0 から 1 の RGB の画像に戻す関数
@@ -276,6 +360,26 @@ class LatentDecoder(nn.Module):
                 f"形で渡してください (渡した値は {shape})。潜在表現を作った VAE "
                 "と、画像に戻す VAE は、同じものにします。"
             )
+        height, width = [side * self.step for side in latent.shape[2:]]
+        image = in_groups(self.widened, latent, height * width,
+                          is_learned(self))
+
+        return image
+
+    def widened(self, latent: torch.Tensor) -> torch.Tensor:
+        """
+        形の確認の済んだ潜在表現を, 画像に戻す関数
+
+        Parameters
+        ----------
+        latent: torch.Tensor
+            潜在表現 (件数, チャンネル, 高さ, 幅)
+
+        Returns
+        ----------
+        image: torch.Tensor
+            画像 (件数, 3, 元の高さ, 元の幅). 値は 0 から 1
+        """
         values = self.body(self.first(latent / self.factor + self.center))
         image = (values + 1) / 2
 
