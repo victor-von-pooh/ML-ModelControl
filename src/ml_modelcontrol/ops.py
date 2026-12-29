@@ -631,6 +631,11 @@ class Standardize(nn.Module):
         self.register_buffer("mean", torch.zeros(shape))
         self.register_buffer("scale", torch.ones(shape))
 
+        # 平均と幅を決めたか (fill で入れたか, 保存した重みから読んだか). 学習の前
+        # に測って入れる側は, 決めてあれば測り直さない. 学習した重みは, そのときの
+        # 平均と幅でしか正しい値を出さない
+        self.settled = False
+
     @torch.no_grad()
     def fill(self, mean: torch.Tensor, scale: torch.Tensor) -> None:
         """
@@ -663,6 +668,29 @@ class Standardize(nn.Module):
             )
         self.mean.copy_(mean.reshape(self.mean.shape))
         self.scale.copy_(scale.reshape(self.scale.shape))
+        self.settled = True
+
+    def _load_from_state_dict(
+        self, state_dict: dict, prefix: str, *args: Any
+    ) -> None:
+        """
+        保存した平均と幅を読み, 決めたことを残す関数 (load_state_dict が呼ぶ)
+
+        Parameters
+        ----------
+        state_dict: dict
+            名前から, 重み
+        prefix: str
+            この部品の重みの名前の前に付く文字
+        *args: Any
+            残りの引数 (そのまま渡す)
+
+        Returns
+        ----------
+        None
+        """
+        super()._load_from_state_dict(state_dict, prefix, *args)
+        self.settled = self.settled or f"{prefix}mean" in state_dict
 
     def forward(self, input: torch.Tensor) -> torch.Tensor:
         """

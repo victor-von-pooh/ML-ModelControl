@@ -121,6 +121,7 @@ def test_filled_model_is_the_model_of_even_values(name: str) -> None:
     plain = build_model(without(spec), seed=0)
     value = even * unit.scale + unit.mean
     assert torch.allclose(model(value), plain(even), atol=1e-4)
+    assert unit.settled
 
     # 定義と重みを保存して読み直しても, 書き出したコードでも, 同じ値
     saved = model.state_dict()
@@ -231,6 +232,7 @@ def test_weights_without_the_values_are_used_as_they_are() -> None:
     assert_screen_sentence(str(told[0].message))
     value = torch.randn(4, 3)
     assert torch.equal(model(value), old(value))
+    assert model.nodes["x_standard"].settled
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         model.load_state_dict(model.state_dict())
@@ -245,6 +247,12 @@ def test_weights_without_the_values_are_used_as_they_are() -> None:
             for name, item in pair["first"].state_dict().items()
         }, strict=False)
     assert model.nodes["x_standard"].mean.tolist() == [9.0] * 3
+    fresh = nn.ModuleDict({"first": build_model(spec),
+                           "second": build_model(spec)})
+    fresh.load_state_dict(pair["first"].state_dict(prefix="first."),
+                          strict=False)
+    assert [item.nodes["x_standard"].settled
+            for item in fresh.values()] == [True, False]
 
     # 片方だけが無い重みは, 壊れているとみなして断る
     broken = model.state_dict()
@@ -265,6 +273,7 @@ def test_unit_refuses_what_it_cannot_use() -> None:
             unit.fill(torch.tensor(mean), torch.tensor(scale))
         assert_screen_sentence(str(error.value))
     assert unit.mean.tolist() == [0, 0] and unit.scale.tolist() == [1, 1]
+    assert not unit.settled
     for value in (torch.zeros(4, 1), torch.zeros(4, 3), torch.tensor(1.0)):
         with pytest.raises(ValueError, match="列かチャンネルの数") as error:
             unit(value)
