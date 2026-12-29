@@ -1,11 +1,11 @@
-"""
-公開のモデルの部品から, 全ての層の, 1 件に 1 つの特徴を取り出す
-
-どの層に知りたい情報が残っているかを比べるときに使う. 層の番号を 1 つずつ選ん
-で計算し直すと, 層の数だけ時間が掛かるので, 1 回の計算で全ての層を取り出す
-"""
+# 公開のモデルの部品から, 全ての層の, 1 件に 1 つの特徴を取り出す
+#
+# どの層に知りたい情報が残っているかを比べるときに使う. 層の番号を 1 つずつ選ん
+# で計算し直すと, 層の数だけ時間が掛かるので, 1 回の計算で全ての層を取り出す
 import copy
-from typing import Any, Optional
+import inspect
+from contextlib import contextmanager
+from typing import Any, Iterator, Optional
 from weakref import WeakKeyDictionary
 
 import torch
@@ -18,8 +18,9 @@ from ml_modelcontrol.external import (
 # 1 件に 1 つの特徴を自分で作る部品
 FEATURE_UNITS = (AudioFeatures, ImageFeatures, TextFeatures)
 
-# 頭の付いた部品から, 頭を除いた部品 (部品が消えれば一緒に消える)
-BODIES: "WeakKeyDictionary[HuggingFaceModel, HuggingFaceModel]" = (
+# 本体だけを計算する部品の, 本体と, 番号と層の対応 (部品が消えれば一緒に消える).
+# 対応を確かめるにはモデルを余分に計算するので, 1 度決めたものを使う
+PLACES: "WeakKeyDictionary[HuggingFaceModel, tuple[nn.Module, dict]]" = (
     WeakKeyDictionary()
 )
 
@@ -43,9 +44,36 @@ def has_layers(module: nn.Module) -> bool:
     return known
 
 
+@contextmanager
+def evaluating(module: nn.Module) -> Iterator[None]:
+    """
+    中の計算の間だけ, 評価の状態にする関数
+
+    学習の状態のままだと, 層をでたらめに飛ばしたり, 正規化の平均を書き換えたりす
+    る
+
+    Parameters
+    ----------
+    module: nn.Module
+        部品かモデル
+
+    Yields
+    ----------
+    None
+    """
+    states = [(part, part.training) for part in module.modules()]
+    module.eval()
+    try:
+        with torch.no_grad():
+            yield
+    finally:
+        for part, training in states:
+            part.training = training
+
+
 def body_of(module: HuggingFaceModel) -> HuggingFaceModel:
     """
-    分類などの頭を除いた, 本体だけを計算する部品を返す関数
+    分類などの頭とデコーダーを除いた, 本体だけを計算する部品を返す関数
 
     Parameters
     ----------
@@ -55,37 +83,84 @@ def body_of(module: HuggingFaceModel) -> HuggingFaceModel:
     Returns
     ----------
     body: HuggingFaceModel
-        同じ重みを使う部品. 頭が無ければ渡した部品のまま. エンコーダーとデコー
-        ダーを持つモデルでは, エンコーダー
+        同じ重みを使う部品. 除くものが無ければ渡した部品のまま
 
     Raises
     ----------
     LayerError
         頭と本体を分けられないモデルの場合
     """
-    if not module.headed:
-        return module
     model = module.model
-    base = model.base_model
-    if getattr(model.config, "is_encoder_decoder", False):
+    base = model.base_model if module.headed else model
+    if getattr(model.config, "is_encoder_decoder", False) and hasattr(
+        model, "get_encoder"
+    ):
         base = model.get_encoder()
+    if base is model and not module.headed:
+        return module
     if base is model or not hasattr(base, "config"):
         raise LayerError(
             "このモデルは、本体と、分類などの頭を分けられないので、途中の層を"
-            "使えません。頭の付いていない部品 (hf.AutoModel など) を選んでくだ"
-            "さい。"
+            "使えません。頭の付いていない部品 (画像なら hf.AutoVisionModel、音"
+            "なら hf.AutoAudioModel、文なら hf.AutoModel) を選んでください。"
         )
 
-    # 重みは写さず, 本体を指す所だけを替える. 番号の対応を何度も確かめないように,
-    # 1 度作ったものを使う
-    body = BODIES.get(module)
-    if body is None or body.model is not base:
-        body = copy.copy(module)
-        body._modules = {**module._modules, "model": base}
-        body.place = None
-        BODIES[module] = body
+    # 重みは写さず, 本体を指す所だけを替えた, この計算だけで使う部品
+    body = copy.copy(module)
+    body._modules = {**module._modules, "model": base}
+    known = PLACES.get(module)
+    body.place = known[1] if known is not None and known[0] is base else None
 
     return body
+
+
+def used_positions(
+    module: HuggingFaceModel, mask: Optional[torch.Tensor],
+    hidden: torch.Tensor
+) -> Optional[torch.Tensor]:
+    """
+    入力の注意のマスクを, 層の値の位置ごとのマスクに直す関数
+
+    Parameters
+    ----------
+    module: HuggingFaceModel
+        本体だけを計算する部品
+    mask: Optional[torch.Tensor]
+        入力の使う位置が 1 のマスク (件数, 入力の位置)
+    hidden: torch.Tensor
+        層の値
+
+    Returns
+    ----------
+    used: Optional[torch.Tensor]
+        値の位置ごとのマスク (件数, 位置). 位置の並びが無い値なら None
+
+    Raises
+    ----------
+    LayerError
+        マスクを値の位置に直せないモデルの場合
+    """
+    if mask is None or hidden.ndim != 3:
+        return None
+    if mask.shape == hidden.shape[:2]:
+        return mask
+
+    # 波形のマスクは標本ごと, 値は刻みごと
+    count = hidden.shape[1]
+    model = module.model
+    if hasattr(model, "_get_feature_vector_attention_mask"):
+        used = model._get_feature_vector_attention_mask(count, mask)
+    elif hasattr(model, "_get_feat_extract_output_lengths"):
+        lengths = model._get_feat_extract_output_lengths(mask.sum(dim=1))
+        used = torch.arange(count, device=mask.device) < lengths[:, None]
+    else:
+        raise LayerError(
+            "このモデルでは、注意のマスク (attention_mask) を層の値の位置に直せな"
+            "いので、余白を除けません。余白の無い件だけを、マスクを付けずに渡し"
+            "てください。"
+        )
+
+    return used
 
 
 def averaged(
@@ -99,13 +174,17 @@ def averaged(
     hidden: torch.Tensor
         (件数, 位置, 特徴) か (件数, 特徴, 高さ, 幅) か (件数, 特徴) の値
     mask: Optional[torch.Tensor]
-        使う位置が 1 のマスク (件数, 位置). 無ければ全ての位置を使う
+        使う位置が 1 のマスク (件数, 位置). 無いか, 値の位置と合わなければ, 全て
+        の位置を使う
 
     Returns
     ----------
     summary: torch.Tensor
         (件数, 特徴) の値
     """
+    # 半分の精度のまま足すと, 長い件で上限を超える
+    if hidden.is_floating_point() and hidden.dtype != torch.float64:
+        hidden = hidden.float()
     if hidden.ndim == 4:
         summary = hidden.mean(dim=(2, 3))
     elif hidden.ndim == 2:
@@ -125,8 +204,10 @@ def layer_features(
     """
     公開のモデルの部品から, 全ての層の, 1 件に 1 つの特徴を返す関数
 
-    番号の数え方は部品の引数 layer と同じ. モデルの計算は 1 回だけで, 重みも学習
-    の状態も変えない
+    番号の数え方は部品の引数 layer と同じ. モデルの計算は 1 回だけで (番号と層の
+    対応を確かめる始めの 1 回を除く), 評価の状態で計算し, 重みも学習の状態も変え
+    ない. transformers が目印を残すので, 呼んだ後の部品は丸ごとは保存できない
+    (state_dict は保存できる)
 
     Parameters
     ----------
@@ -141,11 +222,14 @@ def layer_features(
     ----------
     found: dict[int, torch.Tensor]
         選べる番号の全てから, (件数, 特徴) の値への辞書 (番号の順). 特徴の部品
-        (hf.AudioFeatures など) では summary と同じ値, ほかの部品では位置の平均
-        (文のモデルでは, 注意のマスクが 1 の位置だけの平均)
+        (hf.AudioFeatures など) では summary と同じ値, ほかの部品では, 注意のマス
+        クが 1 の位置だけの平均. エンコーダーとデコーダーを持つモデルでは, エン
+        コーダーの層
 
     Raises
     ----------
+    TypeError
+        部品の受け取らない名前の値を渡した場合
     ValueError
         公開のモデルの部品でない場合と, 部品に渡せない値の場合
     LayerError
@@ -153,19 +237,30 @@ def layer_features(
     """
     if not has_layers(module):
         raise ValueError(
-            "この部品は公開のモデルを使わないので、層を番号で選べません。"
+            "この部品からは、層を番号で選べません。公開のモデルの部品 "
+            "(hf.AudioFeatures、hf.AutoModel など) を渡してください。"
         )
-    with torch.no_grad():
+    with evaluating(module):
         if isinstance(module, FEATURE_UNITS):
             found = module.layer_summaries(*args, **kwargs)
             return found
-        given = {key: value for key, value in kwargs.items()
-                 if value is not None and not key.startswith("decoder_")}
-        outputs = body_of(module).every_layer(**given)
-        found = {
-            number: averaged(output.last_hidden_state,
-                             given.get("attention_mask"))
-            for number, output in outputs.items()
+
+        # 渡し方の間違いは, 部品を計算するときと同じく止める
+        bound = inspect.signature(module.forward).bind(*args, **kwargs)
+        given = {
+            key: value for key, value in
+            module.model_inputs(dict(bound.arguments)).items()
+            if not key.startswith("decoder_")
         }
+        body = body_of(module)
+        outputs = body.every_layer(**given)
+        if body is not module:
+            PLACES[module] = (body.model, body.place)
+        found = {}
+        for number, output in outputs.items():
+            hidden = output.last_hidden_state
+            found[number] = averaged(hidden, used_positions(
+                body, given.get("attention_mask"), hidden
+            ))
 
     return found

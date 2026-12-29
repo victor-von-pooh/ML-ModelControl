@@ -1,7 +1,10 @@
 # 公開のモデルを 1 回だけ計算して, 全ての層の特徴を取り出す関数. ネットワークは
 # 使わず, 重みが乱数の小さなモデルを保存して読む
+import gc
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
+from weakref import ref
 
 import pytest
 import torch
@@ -9,6 +12,7 @@ from torch import nn
 
 from ml_modelcontrol import get_unit, has_layers, layer_features
 from ml_modelcontrol.external import HuggingFaceModel, LayerError
+from ml_modelcontrol.layers import averaged, used_positions
 from test_public_layers import (
     CONVS, PLACES, SIZES, NoLayers, make_body, save_timm
 )
@@ -328,3 +332,235 @@ def test_other_units_stop(
     assert has_layers(module)
     with pytest.raises(LayerError, match="途中の層の出力を返さない"):
         layer_features(module, input_ids=torch.zeros(2, 5, dtype=torch.long))
+
+
+@pytest.mark.parametrize("name", ["hubert", "resnet"])
+def test_learning_state_is_kept(tmp_path: Path, name: str) -> None:
+    """
+    学習の途中で取り出しても, 層を飛ばす設定, 正規化の平均, 学習の状態が変わら
+    ず, 評価の状態と同じ値になることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+    name: str
+        モデルの種類
+
+    Returns
+    ----------
+    None
+    """
+    unit, whole, _, given = make_body(name)
+    if name == "hubert":
+        whole.config.layerdrop = 0.9
+    whole.save_pretrained(tmp_path)
+    module = build(unit, tmp_path)
+    wanted = layer_features(module, **given)
+    module.train()
+    first = next(module.model.children()).eval()
+    before = {key: value.clone() for key, value in
+              module.state_dict().items()}
+    found = layer_features(module, **given)
+    assert all(torch.equal(found[key], wanted[key]) for key in wanted)
+    assert module.training and not first.training
+    assert all(torch.equal(value, before[key])
+               for key, value in module.state_dict().items())
+    if name == "hubert":
+        assert module.model.config.layerdrop == 0.9
+
+
+def test_channels_are_found_in_any_unit(tmp_path: Path) -> None:
+    """
+    特徴を最後の次元に並べる画像のモデルでは, 画像の部品でなくても, 全ての層を画
+    像の部品と同じ軸で平均することを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    save_timm(tmp_path)
+    given = {"pixel_values": torch.rand(3, 3, 32, 64)}
+    wanted = layer_features(build("hf.AutoVisionModel", tmp_path), **given)
+    found = layer_features(build("hf.AutoModel", tmp_path), **given)
+    assert list(found) == list(wanted)
+    assert all(torch.equal(found[key], wanted[key]) for key in wanted)
+
+    # 分類の頭を分けられないモデルは, 使える部品を案内する
+    module = build("hf.AutoModelForImageClassification", tmp_path,
+                   pretrained=False, num_labels=2)
+    with pytest.raises(LayerError, match="hf.AutoVisionModel"):
+        layer_features(module, **given)
+
+
+def test_sound_mask_is_moved_to_steps(tmp_path: Path) -> None:
+    """
+    波形の注意のマスクを刻みごとのマスクに直して, 余白の刻みを平均に入れないこと
+    と, 直せないモデルでは断ることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    make_body("hubert")[1].save_pretrained(tmp_path)
+    module = build("hf.AutoAudioModel", tmp_path)
+    given = {"input_values": torch.rand(2, 400), "attention_mask": (
+        torch.arange(400) < torch.tensor([[400], [200]])
+    ).long()}
+    found = layer_features(module, **given)
+    with torch.no_grad():
+        hidden = module(**given).last_hidden_state
+    steps = int(module.model._get_feat_extract_output_lengths(
+        torch.tensor(200)
+    ))
+    assert 0 < steps < hidden.shape[1]
+    wanted = torch.stack([hidden[0].mean(dim=0),
+                          hidden[1, :steps].mean(dim=0)])
+    assert torch.allclose(found[3], wanted, atol=1e-6)
+
+    body = SimpleNamespace(model=nn.Identity())
+    with pytest.raises(LayerError, match="余白を除けません"):
+        used_positions(body, torch.ones(2, 400), hidden)
+
+
+def test_wrong_inputs_stop_like_forward(tmp_path: Path) -> None:
+    """
+    部品の受け取らない名前と, 部品に合わない入力を, 部品を計算するときと同じく断
+    り, 位置で渡した値は同じ順で受け取ることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    make_body("bert")[1].save_pretrained(tmp_path / "bert")
+    make_body("hubert")[1].save_pretrained(tmp_path / "hubert")
+    module = build("hf.AutoModel", tmp_path / "bert")
+    ids = torch.randint(1, 20, (2, 5))
+    mask = torch.tensor([[1, 1, 1, 0, 0]] * 2)
+    with pytest.raises(TypeError, match="attention_masks"):
+        layer_features(module, input_ids=ids, attention_masks=mask)
+    named = layer_features(module, input_ids=ids, attention_mask=mask)
+    placed = layer_features(module, ids, mask)
+    assert all(torch.equal(placed[key], named[key]) for key in named)
+    sound = build("hf.AutoModel", tmp_path / "hubert")
+    with pytest.raises(ValueError, match="音声の部品を使ってください"):
+        layer_features(sound, input_values=torch.rand(2, 400))
+
+    # 特徴の部品も, 計算するときと同じ文で断る
+    for kind, wrong in (("image", torch.rand(2, 3, 32, 32) * 255),
+                        ("text", torch.ones(2, 5, dtype=torch.long))):
+        unit, options, _ = save_feature_model(tmp_path / kind, kind)
+        module = build(unit, tmp_path / kind, **options)
+        with pytest.raises(ValueError) as usual:
+            module(wrong)
+        with pytest.raises(ValueError) as raised:
+            layer_features(module, wrong)
+        assert str(raised.value) == str(usual.value)
+
+
+def test_text_encoders_are_used(tmp_path: Path) -> None:
+    """
+    エンコーダーとデコーダーを持つ文のモデルは, 頭が無くてもエンコーダーの層を返
+    し, 前の計算の控えと部品を持ち続けないことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    torch.manual_seed(0)
+    transformers.T5ForConditionalGeneration(transformers.T5Config(
+        vocab_size=20, d_model=8, d_kv=4, d_ff=8, num_layers=2, num_heads=2,
+        decoder_start_token_id=0
+    )).save_pretrained(tmp_path)
+    ids = torch.randint(1, 20, (2, 5))
+    starts = torch.zeros(2, 1, dtype=torch.long)
+    wanted = layer_features(HuggingFaceModel(
+        "AutoTextModel", str(tmp_path), local_files_only=True
+    ), ids)
+    for unit in ("hf.AutoModel", "hf.AutoModelForSeq2SeqLM"):
+        module = build(unit, tmp_path)
+        with torch.no_grad():
+            module(input_ids=ids, decoder_input_ids=starts)
+        found = layer_features(module, input_ids=ids,
+                               decoder_input_ids=starts)
+        assert list(found) == list(wanted) == [0, 1, 2]
+        assert all(torch.equal(found[key], wanted[key]) for key in wanted)
+        kept = module.encoded
+        module.encoded = None
+        if kept is not None:
+            kept = ref(kept[2].last_hidden_state)
+            gc.collect()
+            assert kept() is None
+
+        # 自分を指す目印が付いた部品も, 使い終われば消える
+        module.register_forward_hook(lambda *given, own=module: None)
+        mark = ref(module)
+        del module
+        gc.collect()
+        assert mark() is None
+
+
+def test_last_layer_keeps_image_feature(tmp_path: Path) -> None:
+    """
+    全ての層を取り出したときも, 最後の層には, モデルが作った画像全体の特徴
+    (pooler_output) が残ることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    torch.manual_seed(0)
+    transformers.ViTModel(transformers.ViTConfig(
+        image_size=32, patch_size=8, **SIZES
+    )).save_pretrained(tmp_path)
+    module = build("hf.AutoVisionModel", tmp_path)
+    given = {"pixel_values": torch.rand(2, 3, 32, 32)}
+    with torch.no_grad():
+        usual = module(**given)
+        found = module.every_layer(**given)
+    assert torch.equal(found[3].pooler_output, usual.pooler_output)
+    assert not torch.equal(usual.pooler_output,
+                           usual.last_hidden_state[:, 0])
+    assert found[1].pooler_output is None
+
+
+def test_half_values_do_not_overflow() -> None:
+    """
+    半分の精度の長い件でも, 平均の途中で上限を超えないことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    hidden = torch.full((1, 1000, 2), 200.0, dtype=torch.float16)
+    found = averaged(hidden, torch.ones(1, 1000))
+    assert torch.equal(found, torch.full((1, 2), 200.0))

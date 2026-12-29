@@ -422,17 +422,18 @@ class HuggingFaceModel(nn.Module):
         # 特徴を (バッチ, 高さ, 幅, チャンネル) の並びで出すモデル (timm の
         # Swin, SAM 2 の画像の側など) か. timm のモデルは, 読んだモデルの
         # output_fmt で判定. 種類の一覧は, 書き出したコードでも動くようにクラ
-        # スの中に置く
+        # スの中に置く. 出力を並べ替えるのは, 画像の部品だけ
         layout = getattr(
             getattr(self.model, "timm_model", None), "output_fmt", None
         )
-        self.channels_last = vision_only and (
+        self.turned = (
             layout == "NHWC"
             or self.model.config.model_type in (
                 "sam2_hiera_det_model", "sam2_vision_model",
                 "edgetam_vision_model"
             )
         )
+        self.channels_last = vision_only and self.turned
 
         # 画像から文への部品で, 文の側を decoder_input_ids で受けないモデル
         # (BLIP や LLaVA などエンコーダーとデコーダーに分かれていないもの)
@@ -475,6 +476,32 @@ class HuggingFaceModel(nn.Module):
         LayerError
             途中の層の出力を返さないモデルの場合
         """
+        self.check_layers()
+
+        # 学習の間に層をでたらめに飛ばす設定 (LayerDrop) を外す. 飛ばした層の
+        # 出力は並びに入らず, 番号の指す層が呼ぶたびに変わるため
+        for module in [*self.model.modules(), self.model.config]:
+            for name in ("layerdrop", "encoder_layerdrop"):
+                if getattr(module, name, None):
+                    setattr(module, name, 0.0)
+
+    def check_layers(self) -> None:
+        """
+        途中の層の出力を返すモデルかを確かめる関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        None
+
+        Raises
+        ----------
+        LayerError
+            途中の層の出力を返さないモデルの場合
+        """
         # 途中の層の出力を返すように指定する引数を受け取らないモデルの確認.
         # timm のモデルは, 途中の特徴を返す関数を持つものだけが使える
         inspect = importlib.import_module("inspect")
@@ -491,13 +518,6 @@ class HuggingFaceModel(nn.Module):
                 "このモデルは途中の層の出力を返さないので、layer を使えません。"
                 "layer を書かずに最後の層を使うか、別のモデルを選んでください。"
             )
-
-        # 学習の間に層をでたらめに飛ばす設定 (LayerDrop) を外す. 飛ばした層の
-        # 出力は並びに入らず, 番号の指す層が呼ぶたびに変わるため
-        for module in [*self.model.modules(), self.model.config]:
-            for name in ("layerdrop", "encoder_layerdrop"):
-                if getattr(module, name, None):
-                    setattr(module, name, 0.0)
 
     @staticmethod
     def first_tensor(value: Any) -> Optional[torch.Tensor]:
@@ -1082,12 +1102,14 @@ class HuggingFaceModel(nn.Module):
         """
         モデルを 1 回だけ計算し, 全ての層の出力を番号ごとに返す関数
 
-        どの番号の値も, その番号を layer に書いて計算した値と同じになる
+        どの番号の値も, その番号を layer に書いて計算した値と同じになる. 評価の状
+        態で呼ぶ (学習の状態では, 層を飛ばすモデルの番号がずれる). 縦横に並ぶ特徴
+        は, どの部品でも (件数, 特徴, 高さ, 幅) にする
 
         Parameters
         ----------
         **kwargs: torch.Tensor
-            モデルに渡す入力 (forward の引数の名前)
+            モデルに渡す入力 (model_inputs の結果)
 
         Returns
         ----------
@@ -1100,11 +1122,12 @@ class HuggingFaceModel(nn.Module):
             途中の層の出力を返さないモデルの場合と, 何番目の層のものかを決められ
             ない場合
         """
-        self.prepare_layers()
+        self.check_layers()
         place = self.find_place(kwargs)
         numbers = list(range(place["first"], place["last"] + 1))
         found = self.pick_layers(kwargs, numbers)
-        self.move_channels(found[place["last"]])
+        if self.turned:
+            self.move_channels(found[place["last"]])
 
         return found
 
@@ -1124,7 +1147,7 @@ class HuggingFaceModel(nn.Module):
         ----------
         None
         """
-        if self.channels_last and outputs.last_hidden_state.ndim == 4:
+        if outputs.last_hidden_state.ndim == 4:
             outputs.last_hidden_state = (
                 outputs.last_hidden_state.permute(0, 3, 1, 2)
             )
@@ -1465,6 +1488,61 @@ class HuggingFaceModel(nn.Module):
 
         return outputs
 
+    def model_inputs(self, values: dict) -> dict:
+        """
+        forward の引数から, モデルに渡す入力だけを確かめて返す関数
+
+        Parameters
+        ----------
+        values: dict
+            forward の引数の名前から値 (つながっていなければ None)
+
+        Returns
+        ----------
+        kwargs: dict
+            渡した値だけの, 名前から値
+
+        Raises
+        ----------
+        ValueError
+            文か画像の部品で音声のモデルを読んだ場合と, 音声のモデルに
+            受け取る名前 (input_values か input_features) の入力だけが
+            つながっていない場合
+        """
+        # 音声のモデルを読んだ文か画像の部品は, 音声の部品への案内
+        audio = {name: values.get(name)
+                 for name in ("input_values", "input_features")}
+        main = getattr(self.model, "main_input_name", None)
+        if main in audio and not self.audio:
+            raise ValueError(
+                f"このモデルは音声を {main} で受け取るので、この部品では"
+                "使えません。音声の部品を使ってください (本体は "
+                "hf.AutoAudioModel、分類は hf.AutoModelForAudioClassification"
+                "、刻みごとの分類は hf.AutoModelForAudioFrameClassification、"
+                "文字起こしは hf.AutoModelForSpeechSeq2Seq か "
+                "hf.AutoModelForCTC)。"
+            )
+
+        # 入力の名前の確認 (名前が違えば特徴の抽出も違うので, 付け替えずに
+        # エラー)
+        given = [key for key, value in audio.items() if value is not None]
+        if main in audio and given != [main]:
+            found = (
+                f"{' と '.join(given)} がつながっています"
+                if given else "どちらもつながっていません"
+            )
+            raise ValueError(
+                f"このモデルは音声を {main} で受け取りますが、{found}。"
+                "データの分析の段階で、同じモデルの特徴の抽出の手順が"
+                f"書き出した {main} をつないでください。"
+            )
+
+        kwargs = {
+            key: value for key, value in values.items() if value is not None
+        }
+
+        return kwargs
+
     def forward(
         self, input_ids: Optional[torch.Tensor] = None,
         attention_mask: Optional[torch.Tensor] = None,
@@ -1516,44 +1594,15 @@ class HuggingFaceModel(nn.Module):
         LayerError
             選んだ番号の層を使えない場合
         """
-        # 音声のモデルを読んだ文か画像の部品は, 音声の部品への案内
-        audio = {"input_values": input_values,
-                 "input_features": input_features}
-        main = getattr(self.model, "main_input_name", None)
-        if main in audio and not self.audio:
-            raise ValueError(
-                f"このモデルは音声を {main} で受け取るので、この部品では"
-                "使えません。音声の部品を使ってください (本体は "
-                "hf.AutoAudioModel、分類は hf.AutoModelForAudioClassification"
-                "、刻みごとの分類は hf.AutoModelForAudioFrameClassification、"
-                "文字起こしは hf.AutoModelForSpeechSeq2Seq か "
-                "hf.AutoModelForCTC)。"
-            )
-
-        # 入力の名前の確認 (名前が違えば特徴の抽出も違うので, 付け替えずに
-        # エラー)
-        given = [key for key, value in audio.items() if value is not None]
-        if main in audio and given != [main]:
-            found = (
-                f"{' と '.join(given)} がつながっています"
-                if given else "どちらもつながっていません"
-            )
-            raise ValueError(
-                f"このモデルは音声を {main} で受け取りますが、{found}。"
-                "データの分析の段階で、同じモデルの特徴の抽出の手順が"
-                f"書き出した {main} をつないでください。"
-            )
-
         # 渡した値だけをキーワードで受け渡し
-        values = {
+        kwargs = self.model_inputs({
             "input_ids": input_ids, "attention_mask": attention_mask,
             "token_type_ids": token_type_ids, "pixel_values": pixel_values,
             "decoder_input_ids": decoder_input_ids,
-            "decoder_attention_mask": decoder_attention_mask, **audio
-        }
-        kwargs = {
-            key: value for key, value in values.items() if value is not None
-        }
+            "decoder_attention_mask": decoder_attention_mask,
+            "input_values": input_values, "input_features": input_features
+        })
+
         # エンコーダーとデコーダーを持つモデルでは, エンコーダーに渡す入力
         # (元の文の番号の並び, 画像, 音声の特徴のどれか) が 1 つのとき,
         # 控えた出力の使い回し
@@ -1578,7 +1627,9 @@ class HuggingFaceModel(nn.Module):
         )
 
         # 途中の層は, 選ぶときに並べ替えてある
-        if self.layer is None or self.layer == self.place["last"]:
+        if self.channels_last and (
+            self.layer is None or self.layer == self.place["last"]
+        ):
             self.move_channels(outputs)
 
         return outputs
