@@ -14,6 +14,7 @@ from ml_modelcontrol.model import NodeBuildError
 from test_audio_features import ears_spec, save_ears, sound
 from test_image_features import eyes_spec, save_eyes
 from test_latent_images import latent_spec, save_vae
+from test_text_features import reader_spec, save_reader, words
 
 # 名前とリビジョンの例
 NAME, COMMIT = "lab/eyes", "0123456789abcdef0123456789abcdef01234567"
@@ -26,7 +27,7 @@ def saved_model(kind: str, folder: Path) -> tuple[dict, dict]:
     Parameters
     ----------
     kind: str
-        image, audio, latent のどれか
+        image, audio, text, latent のどれか
     folder: Path
         モデルを保存するディレクトリ
 
@@ -43,6 +44,10 @@ def saved_model(kind: str, folder: Path) -> tuple[dict, dict]:
     elif kind == "audio":
         save_ears(folder)
         spec, values = ears_spec(folder), {"audio": sound()}
+    elif kind == "text":
+        # 既定 (単語の平均) と違うまとめ方も写ることを見る
+        save_reader(folder, way="cls")
+        spec, values = reader_spec(folder), {"text": words()}
     else:
         save_vae(folder)
         spec, values = latent_spec(folder), {"image": torch.rand(2, 3, 16, 16)}
@@ -77,7 +82,7 @@ def cached_model(place: Path, monkeypatch: pytest.MonkeyPatch) -> dict:
     return spec
 
 
-@pytest.mark.parametrize("kind", ["image", "audio", "latent"])
+@pytest.mark.parametrize("kind", ["image", "audio", "text", "latent"])
 @pytest.mark.parametrize("joined", [False, True])
 def test_built_without_origin(tmp_path: Path, kind: str, joined: bool) -> None:
     """

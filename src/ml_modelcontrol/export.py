@@ -102,6 +102,9 @@ OWN_IMPORTS = {
     "from ml_modelcontrol.external import AudioFeatures": (
         "ml_modelcontrol.external"
     ),
+    "from ml_modelcontrol.external import TextFeatures": (
+        "ml_modelcontrol.external"
+    ),
     "from ml_modelcontrol.latents import LatentEncoder": (
         "ml_modelcontrol.latents"
     ),
