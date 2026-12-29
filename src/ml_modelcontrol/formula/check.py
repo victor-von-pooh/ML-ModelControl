@@ -3,7 +3,8 @@
 # に入れる
 #   formula: 計算する式 (例: G(E(image)))
 #   inputs: 式に渡す値. shape と dtype のほかに, データセットの中の名前
-#     (source) と, 学習した範囲 (low, high) を書ける
+#     (source) か, 学習した座標の範囲 (low, high) か, 途中の名前に測った値を
+#     渡すときの, 学習で見た値の範囲 (seen) を書ける
 #   models: モデルの名前ごとの定義 (spec) と, 括弧なしで書いたときに渡す名前
 #     (inputs), 出力に付けた名前 (outputs)
 #   fixed: 決まっている値と, 学習で求めた値の形 (shape) と型 (dtype). 1 つの数
@@ -12,9 +13,11 @@
 #   loops: 繰り返しの回数 (steps) と, 状態ごとの始めの値と次の値の式 (state)
 #   needs: 呼ぶときに渡すもの. generator (乱数) と count (件数)
 #   outputs: 式の値の形と型と, 行と列の名前
+import math
 from typing import Any, Iterable, Mapping, Optional
 
 from ml_modelcontrol.formula.book import PROGRESS, STEP, Book
+from ml_modelcontrol.formula.seen import SEEN_KEYS
 from ml_modelcontrol.formula.syntax import (
     DRAWS, FormulaError, formula_names, normal_name, parse_formula
 )
@@ -31,8 +34,8 @@ KNOWN_NAMES = {"pi", PROGRESS, STEP, COUNT}
 
 # 項目ごとの, 1 行に書ける項目と, 必ず書く項目
 ITEM_KEYS = {
-    "inputs": ({"shape", "dtype", "source", "low", "high", "description",
-                "ui"}, ("shape",)),
+    "inputs": ({"shape", "dtype", "source", "low", "high", "seen",
+                "description", "ui"}, ("shape",)),
     "models": ({"spec", "inputs", "outputs"}, ("spec",)),
     "fixed": ({"shape", "dtype", "value"}, ()),
     "loops": ({"steps", "state"}, ("steps", "state")),
@@ -187,6 +190,8 @@ def item_errors(part: str, item: dict) -> list[tuple[str, str]]:
     ):
         errors.append((f"high より小さい数にしてください ({ends[0]} と "
                        f"{ends[1]})。", "low"))
+    if part == "inputs" and item.get("seen") is not None:
+        errors += [(message, "seen") for message in seen_errors(item)]
     if part == "fixed" and (shape is None) == (item.get("value") is None):
         errors.append(("value (1 つの数) と shape (中身を重みのファイルに"
                        "入れる値の形) の、どちらか 1 つだけ書いてください。",
@@ -214,6 +219,44 @@ def item_errors(part: str, item: dict) -> list[tuple[str, str]]:
     )):
         errors.append(("名前ごとに start と next の式がある辞書にしてください"
                        "。", "state"))
+
+    return errors
+
+
+def seen_errors(item: dict) -> list[str]:
+    """
+    測った値を渡す入力の, 学習で見た範囲の書き方の間違いを返す関数
+
+    Parameters
+    ----------
+    item: dict
+        seen のある入力の行
+
+    Returns
+    ----------
+    errors: list[str]
+        直し方の文
+    """
+    seen = item["seen"]
+    if not (isinstance(seen, dict) and set(seen) == {*SEEN_KEYS} and all(
+        type(value) in (int, float) and math.isfinite(value)
+        for value in seen.values()
+    )):
+        return [f"{'、'.join(SEEN_KEYS)} の数を全て書いた辞書にしてください: "
+                f"{seen!r}。"]
+    errors = []
+    if not (seen["low"] <= seen["high"] and
+            0 <= seen["size_low"] <= seen["size_mid"] <= seen["size_high"]):
+        errors.append("low を high 以下に、size_low、size_mid、size_high を "
+                      f"0 以上で小さい順にしてください: {seen!r}。")
+    if type(seen["count"]) is not int or seen["count"] < 1:
+        errors.append("count を 1 以上の整数にしてください: "
+                      f"{seen['count']!r}。")
+    both = [key for key in ("source", "low", "high")
+            if item.get(key) is not None]
+    if both:
+        errors.append(f"{'、'.join(both)} と一緒に書けません。測った値を渡す"
+                      "入力には seen だけを書いてください。")
 
     return errors
 
