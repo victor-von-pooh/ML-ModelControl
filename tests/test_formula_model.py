@@ -73,6 +73,10 @@ CLOUD = {
     "fixed": {"scale": {"shape": [2]}}, "needs": ["generator", "count"]
 }
 
+# 途中の名前に測った値を渡すときの, 学習で見た値の範囲
+SEEN = {"low": 0.0, "high": 1.5, "size_low": 0.8, "size_high": 1.2,
+        "size_mid": 1.0, "count": 1024}
+
 
 def built(spec: dict, **fixed: Any) -> FormulaModel:
     """
@@ -296,6 +300,14 @@ def test_loop_is_computed() -> None:
      "fixed.D", "名前 D が 2 か所にあります"),
     ({"inputs": {"x": {"shape": [2, 1], "low": 1, "high": 0}}},
      "inputs.x.low", "high より小さい数"),
+    ({"inputs": {"x": {"shape": [2, 1], "seen": {"low": 0, "high": 1}}}},
+     "inputs.x.seen", "数を全て書いた辞書に"),
+    ({"inputs": {"x": {"shape": [2, 1], "seen": {**SEEN, "low": 5}}}},
+     "inputs.x.seen", "low を high 以下に"),
+    ({"inputs": {"x": {"shape": [2, 1], "seen": {**SEEN, "count": 0}}}},
+     "inputs.x.seen", "count を 1 以上の整数に"),
+    ({"inputs": {"x": {"shape": [2, 1], "low": 0, "high": 1, "seen": SEEN}}},
+     "inputs.x.seen", "座標の範囲 (low と high) と一緒に書けません"),
     ({"inputs": {"x": {"dtype": "float32"}}}, "inputs.x.shape",
      "shape を書いてください"),
     ({"fixed": {"D": {"shape": [], "dtype": "real"}}}, "fixed.D.dtype",

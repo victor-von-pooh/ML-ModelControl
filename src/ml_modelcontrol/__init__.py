@@ -10,6 +10,7 @@ if TYPE_CHECKING:
     from ml_modelcontrol.custom import register_units_from
     from ml_modelcontrol.defaults import KIND_NAMES, default_spec
     from ml_modelcontrol.export import export_python
+    from ml_modelcontrol.formula.seen import compare_seen, measure_seen
     from ml_modelcontrol.hub import save_hub_settings
     from ml_modelcontrol.infer import infer
     from ml_modelcontrol.model import GraphModel, SpecError, build_model
@@ -44,6 +45,7 @@ SOURCES = {
     "build_model": "model",
     "classify_license": "pretrained",
     "clear_pretrained_cache": "pretrained",
+    "compare_seen": "formula.seen",
     "default_spec": "defaults",
     "describe_spec_units": "validate",
     "describe_units": "registry",
@@ -58,6 +60,7 @@ SOURCES = {
     "list_examples": "spec",
     "load_example": "spec",
     "load_spec": "spec",
+    "measure_seen": "formula.seen",
     "pretrained_info": "pretrained",
     "register_unit": "units",
     "register_units_from": "custom",
@@ -77,12 +80,12 @@ __all__ = [
     "UNKNOWN_REASON_STEPS",
     "__version__",
     "adapt_example", "array_values", "build_model",
-    "classify_license", "clear_pretrained_cache", "default_spec",
-    "describe_spec_units",
+    "classify_license", "clear_pretrained_cache", "compare_seen",
+    "default_spec", "describe_spec_units",
     "describe_units", "dump_spec", "embed_subgraph", "example_args",
     "export_python", "file_weights_info",
     "get_unit", "hub_weights_info", "infer", "list_examples", "load_example",
-    "load_spec",
+    "load_spec", "measure_seen",
     "pretrained_info", "register_unit", "register_units_from",
     "save_hub_settings", "validate"
 ]
