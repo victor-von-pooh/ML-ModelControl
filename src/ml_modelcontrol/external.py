@@ -297,7 +297,7 @@ class LayerError(ValueError):
 class HuggingFaceModel(nn.Module):
     # 番号と層の対応を確かめる計算は, 層に付けた目印で値を集める. 同じモデルを別の
     # スレッドから同時に始めて呼んでも混ざらないように, 1 つずつ行う
-    LAYER_LOCK = importlib.import_module("threading").Lock()
+    LAYER_LOCK = importlib.import_module("threading").RLock()
 
     def __init__(
         self, kind: str, model_name: str, pretrained: bool = True,
@@ -934,11 +934,13 @@ class HuggingFaceModel(nn.Module):
         LayerError
             locate_layers と同じ場合と, 番号の層が無い場合
         """
-        # 番号と層の対応は, 始めの 1 回だけ確かめる
-        with self.LAYER_LOCK:
-            if self.place is None:
-                self.place = self.locate_layers(kwargs)
-            place = self.place
+        # 番号と層の対応は, 始めの 1 回だけ確かめる. 決まった後は, 別のモデルを確か
+        # めている間も待たない
+        if self.place is None:
+            with self.LAYER_LOCK:
+                if self.place is None:
+                    self.place = self.locate_layers(kwargs)
+        place = self.place
         if not place["first"] <= self.layer <= place["last"]:
             raise LayerError(
                 f"このモデルの layer に書けるのは {place['first']} から "

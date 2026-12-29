@@ -645,6 +645,11 @@ def test_first_step_of_mixed_precision(tmp_path: Path) -> None:
         unit.removeprefix("hf."), str(tmp_path), local_files_only=True,
         layer=2
     ).train()
+    # 確かめる計算 (勾配を求めない) の間だけ, 控えを使わない
+    cached = []
+    model.model.register_forward_pre_hook(lambda *_: cached.append(
+        (torch.is_grad_enabled(), torch.is_autocast_cache_enabled())
+    ))
     reached = []
     for _ in range(2):
         model.zero_grad(set_to_none=True)
@@ -657,6 +662,7 @@ def test_first_step_of_mixed_precision(tmp_path: Path) -> None:
             if value.grad is not None
         })
     assert reached[0] and reached[0] == reached[1]
+    assert cached == [(False, False), (True, True), (True, True)]
 
 
 @pytest.mark.parametrize("name", ["bert", "timm"])
