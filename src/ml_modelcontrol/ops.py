@@ -618,6 +618,92 @@ class Rescale(nn.Module):
         return output
 
 
+class Standardize(nn.Module):
+    def __init__(self, size: Optional[int] = None, trailing: int = 0):
+        # 親クラスのコンストラクタを呼び出す
+        super(Standardize, self).__init__()
+
+        # 列かチャンネルごとの平均と幅を, 値をそのまま返す 0 と 1 で用意. 学習はし
+        # ないが, 重みのファイルに残す. 推論でも途中からの再開でも, 学習のときと
+        # 同じ値で計算できる
+        shape = [] if size is None else [size, *[1] * trailing]
+        self.trailing = trailing
+        self.register_buffer("mean", torch.zeros(shape))
+        self.register_buffer("scale", torch.ones(shape))
+
+    @torch.no_grad()
+    def fill(self, mean: torch.Tensor, scale: torch.Tensor) -> None:
+        """
+        平均と幅を入れる関数
+
+        学習の前に, 学習に使う値から計算して入れる. 重みを学習した後に入れると,
+        同じ重みでも出す値が変わる
+
+        Parameters
+        ----------
+        mean: torch.Tensor
+            引く平均 (列かチャンネルの数だけ並べる. 1 つの数にそろえる部品では数
+            1 つ). 複素数を受け取るときは, 向きが変わらないように 0
+        scale: torch.Tensor
+            割る幅 (mean と同じ形)
+
+        Returns
+        ----------
+        None
+
+        Raises
+        ----------
+        ValueError
+            有限でない値か, 0 以下の幅がある場合
+        """
+        mean, scale = mean.float(), scale.float()
+        if not (mean.isfinite() & scale.isfinite() & (scale > 0)).all():
+            raise ValueError(
+                "平均と幅には有限の数を渡し、幅は 0 より大きくしてください。"
+            )
+        self.mean.copy_(mean.reshape(self.mean.shape))
+        self.scale.copy_(scale.reshape(self.scale.shape))
+
+    def forward(self, input: torch.Tensor) -> torch.Tensor:
+        """
+        列かチャンネルごとに, 平均を引いて幅で割る関数
+
+        平均 0, 幅 1 のままなら, 値は 1 つも変わらない. 複素数は, 平均が 0 なら
+        大きさだけが変わり, 向きは変わらない
+
+        Parameters
+        ----------
+        input: torch.Tensor
+            そろえるテンソル
+
+        Returns
+        ----------
+        output: torch.Tensor
+            同じ形のテンソル
+
+        Raises
+        ----------
+        ValueError
+            列かチャンネルの数が, 決めた数と違う場合
+        """
+        if self.mean.dim():
+            place = -1 - self.trailing
+            size = input.shape[place] if input.dim() >= -place else "なし"
+            if size != len(self.mean):
+                raise ValueError(
+                    f"値をそろえる列かチャンネルの数 {len(self.mean)} が、入力の"
+                    f"大きさ {size} と違います (入力の形は "
+                    f"{list(input.shape)})。"
+                )
+        output = (input - self.mean) / self.scale
+
+        # 半精度の値は, 半精度のまま返す
+        if input.is_floating_point():
+            output = output.to(input.dtype)
+
+        return output
+
+
 class ToRange(nn.Module):
     def __init__(
         self, low: Union[float, list[Optional[float]]],

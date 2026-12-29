@@ -298,10 +298,12 @@ def test_coordinate_range(shape: list) -> None:
     assert_screen_sentence(spec["description"])
     assert "範囲 20〜100" in spec["description"]
 
-    # 重みの名前と並びは, 範囲が無いときと同じ
+    # 重みの名前と並びは, 範囲が無いときと同じ. 範囲の無い x だけにある平均と幅
+    # は, 何も変えない値のまま使う
     model = build_model(spec, seed=0).double()
     base = build_model(default_spec(plain, outputs, width=16), seed=0).double()
-    base.load_state_dict(model.state_dict())
+    with pytest.warns(UserWarning, match="x_standard の平均と幅"):
+        base.load_state_dict(model.state_dict())
     raw = {
         "x": torch.rand(6, *shape, dtype=torch.float64) * 80 + 20,
         "t": torch.randn(6, 1, dtype=torch.float64),

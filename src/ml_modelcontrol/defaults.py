@@ -321,13 +321,16 @@ def default_spec(
     虚部) を持つので, 同じ width でも, 実数のモデルより 2 倍ほど大きくなる
 
     座標は, low と high に範囲を書くと, モデルの先頭で -1 から 1 に直す
-    (範囲は定義に残り, 出力は元の座標で微分できる). ほかの値の標準化は
-    しない. 範囲を書かない座標と数の並びは, -1 から 1 ほどの範囲にそろえて
-    渡す. 出すものは, low と high に範囲を書くと, -1 から 1 ほどの値をモデル
-    の最後で元の範囲に広げるので, 元の単位のまま学べる (範囲の外の値も出せ
-    る). 範囲を書かないときは, 正解を平均 0, 標準偏差 1 ほどに標準化してから
-    学び, 出した値を元の範囲に戻して使う (平均 300, 幅 10 の正解は, そのまま
-    では学べない)
+    (範囲は定義に残り, 出力は元の座標で微分できる). 範囲を書かない受け取るも
+    のの先頭には, 平均を引いて幅で割る op.Standardize を, 何も変えない値 (平均
+    0, 幅 1) で置く. 大きさが 1 から離れた値 (300 前後の温度, 0.01 ほどの波形
+    など) は, そのままでは学びにくい. 学習の前に, 学習に使う値の平均と幅を
+    fill で入れるか, 値をそろえてから渡す
+
+    出すものは, low と high に範囲を書くと, -1 から 1 ほどの値をモデルの最後で
+    元の範囲に広げるので, 元の単位のまま学べる (範囲の外の値も出せる). 範囲を
+    書かないときは, 正解を平均 0, 標準偏差 1 ほどに標準化してから学び, 出した値
+    を元の範囲に戻して使う (平均 300, 幅 10 の正解は, そのままでは学べない)
 
     座標が端から端まで動く間に値が何回も上下する課題 (細かい波や模様など) は,
     tanh では学べない. 座標の cycles に, 上下するおよその回数を書くと, 全結
@@ -427,6 +430,7 @@ def default_spec(
     else:
         heads = write_heads(draft, received, produced)
     enter_singles(draft, received)
+    enter_standard(draft, received)
     for part in produced:
         if part.single:
             first = -len(part.shape)
@@ -459,9 +463,8 @@ def enter_singles(draft: Draft, received: list[Part]) -> None:
     """
     1 つだけのチャンネルか列の軸を省いて書いた受け取るものに, その軸を足す関数
 
-    中の層は, 軸を省かずに書いたときと同じ. 入力を直接読むノードの入力元だけを,
-    軸を足したノードに替える. 軸の番号は, バッチの軸の無い 1 件だけの値も渡せ
-    るように, 後ろから数える
+    中の層は, 軸を省かずに書いたときと同じ. 軸の番号は, バッチの軸の無い 1 件だ
+    けの値も渡せるように, 後ろから数える
 
     Parameters
     ----------
@@ -477,13 +480,73 @@ def enter_singles(draft: Draft, received: list[Part]) -> None:
     for part in received:
         if not part.single:
             continue
-        inner = {**draft.nodes}
         size = [-1, 1] if part.kind in CHANNEL_LAST else [1, -1]
-        name = draft.add(f"{part.name}_channel", "nn.Unflatten", part.name,
-                         dim=-len(part.written), unflattened_size=size)
-        for node in inner.values():
-            node["inputs"] = renamed_source(node["inputs"], part.name, name)
-        draft.nodes = {name: draft.nodes[name], **inner}
+        put_first(draft, part, "channel", "nn.Unflatten",
+                  dim=-len(part.written), unflattened_size=size)
+
+
+def enter_standard(draft: Draft, received: list[Part]) -> None:
+    """
+    受け取るものを, 平均を引いて幅で割ってから使うようにする関数
+
+    平均と幅は, 画像, 波形, 格子ならチャンネルごと, ほかは最後の軸の列ごとに持
+    つ. 位置ごとには持たないので, 学習と違う大きさの格子も渡せる. 初めは何も変
+    えない値なので, 入れなければ, この部品の無いモデルと同じ値を出す. 範囲か,
+    上下する回数を書いた座標には置かない (範囲から -1 から 1 に直していて, 大
+    きさを変えると, 上下する回数がずれる)
+
+    Parameters
+    ----------
+    draft: Draft
+        出すものまで書き終えた定義 (ノードを足す)
+    received: list[Part]
+        受け取るもの
+
+    Returns
+    ----------
+    None
+    """
+    for part in received:
+        if part.limits or part.cycles:
+            continue
+        first = part.kind in CHANNEL_FIRST
+        sizes = [1, *part.shape]
+        size = sizes[1] if first else sizes[-1]
+        rest = {"trailing": len(part.shape) - 1} if first else {}
+        put_first(draft, part, "standard", "op.Standardize",
+                  **({"size": size, **rest} if size > 1 else {}))
+
+
+def put_first(
+    draft: Draft, part: Part, label: str, unit: str, **params: Any
+) -> None:
+    """
+    受け取るもののすぐ後に, ノードを 1 つ挟む関数
+
+    中の層は変えず, 入力を直接読むノードの入力元だけを, 挟んだノードに替える
+
+    Parameters
+    ----------
+    draft: Draft
+        出すものまで書き終えた定義 (ノードを足す)
+    part: Part
+        受け取るもの
+    label: str
+        ノードの名前の後ろに付ける言葉
+    unit: str
+        部品の名前
+    **params: Any
+        部品の引数
+
+    Returns
+    ----------
+    None
+    """
+    inner = {**draft.nodes}
+    name = draft.add(f"{part.name}_{label}", unit, part.name, **params)
+    for node in inner.values():
+        node["inputs"] = renamed_source(node["inputs"], part.name, name)
+    draft.nodes = {name: draft.nodes[name], **inner}
 
 
 def renamed_source(source: Any, old: str, new: str) -> Any:

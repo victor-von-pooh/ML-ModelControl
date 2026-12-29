@@ -1,3 +1,4 @@
+import warnings
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Iterable, Optional, Union
 
@@ -5,6 +6,7 @@ import torch
 from torch import nn
 
 from ml_modelcontrol.hub import HUB_READING, PLACE, HubReading, build_unit
+from ml_modelcontrol.ops import Standardize
 from ml_modelcontrol.pretrained import (
     gated_error, hub_read_error, linked_errors
 )
@@ -341,6 +343,47 @@ class GraphModel(nn.Module):
             if nodes[name].get("eval_mode") is True
         ]
         self.train(self.training)
+
+    def _load_from_state_dict(
+        self, state_dict: dict, prefix: str, *args: Any
+    ) -> None:
+        """
+        保存した重みをこのモデルに読む関数 (load_state_dict が呼ぶ)
+
+        op.Standardize の無いモデルで学習した重みには, 平均と幅が無い. 値をそのま
+        ま渡して学習した重みなので, 平均 0 と幅 1 に戻して使い, そのことを伝える.
+        このモデルの重みが 1 つも無ければ (ほかのモデルの重みだけを読むときは),
+        今の値を変えない
+
+        Parameters
+        ----------
+        state_dict: dict
+            名前から, 重み (足りない平均と幅を足す)
+        prefix: str
+            このモデルの重みの名前の前に付く文字
+        *args: Any
+            残りの引数 (そのまま渡す)
+
+        Returns
+        ----------
+        None
+        """
+        given = any(key.startswith(prefix) for key in state_dict)
+        for name, node in self.nodes.items():
+            keys = [f"{prefix}nodes.{name}.{key}" for key in ("mean", "scale")]
+            if not given or not isinstance(node, Standardize) or any(
+                key in state_dict for key in keys
+            ):
+                continue
+            state_dict.update(zip(keys, (
+                torch.zeros_like(node.mean), torch.ones_like(node.scale)
+            )))
+            warnings.warn(
+                f"読んだ重みに、ノード {name} の平均と幅がありません。受け取る値"
+                "の大きさをそろえずに学習した重みなので、そろえずに使います。",
+                stacklevel=2
+            )
+        super()._load_from_state_dict(state_dict, prefix, *args)
 
     def share_node(self, name: str, share: Any) -> None:
         """
