@@ -121,6 +121,38 @@ def divided(value: torch.Tensor, count: int) -> torch.Tensor:
     return result
 
 
+def belled(value: torch.Tensor, *widths: Any) -> torch.Tensor:
+    """
+    最後の軸から順に, ガウス関数のフィルタを外が 0 の値に掛け, 中にあった重みの合
+    計で割る関数
+
+    Parameters
+    ----------
+    value: torch.Tensor
+        格子の上の値
+    widths: Any
+        ぼかす軸ごとの, ガウス関数の標準偏差
+
+    Returns
+    ----------
+    result: torch.Tensor
+        ぼかした値
+    """
+    result = value
+    for axis, width in zip(range(-len(widths), 0), widths):
+        lines = result.movedim(axis, -1)
+        size = lines.shape[-1]
+        steps = torch.arange(1 - size, size, dtype=torch.double)
+        bell = torch.exp(-steps ** 2 / (2 * width ** 2))
+        rows = lines.reshape(-1, 1, size)
+        total, inside = (torch.conv1d(
+            line, bell[None, None].to(line.dtype), padding=size - 1
+        ) for line in (rows, torch.ones(1, 1, size, dtype=torch.double)))
+        result = (total / inside).reshape(lines.shape).movedim(-1, axis)
+
+    return result
+
+
 def grid_sample(value: torch.Tensor, places: torch.Tensor) -> torch.Tensor:
     """
     番号で書いた場所の値を, torch.grid_sampler で取り出す関数
@@ -664,6 +696,24 @@ CASES: list[tuple[str, str, Callable]] = [
     ("between(v, 5)", "v", partial(divided, count=5)),
     ("between(c[:, 0], 2)", "c", lambda c: divided(c[:, 0], 2)),
     ("between(a, 1)", "a", torch.clone),
+    # 1 つの数の広がりは, 最後の 2 つの軸 (軸が 1 つなら, その軸) に掛かる. 求め
+    # る 1 個の値の形 (1,) も, 1 つの数と同じ
+    ("blur(g, 1.5)", "g", lambda g: belled(g, 1.5, 1.5)),
+    ("blur(g, 1 + one ^ 2)", "g one",
+     lambda g, one: belled(g, 1 + one ** 2, 1 + one ** 2)),
+    ("blur(v, 0.7)", "v", lambda v: belled(v, 0.7)),
+    ("blur(c, [1, 0.5, 2 + one ^ 2])", "c one",
+     lambda c, one: belled(c, 1, 0.5, 2 + one ** 2)),
+    ("blur(g, 1 + v[:1] ^ 2)", "g v",
+     lambda g, v: belled(g, 1 + v[0] ** 2, 1 + v[0] ** 2)),
+    ("blur(s, 3, dim=1)", "s", lambda s: belled(s, 3)),
+    ("blur(c, 1 + one ^ 2, dim=-3)", "c one", lambda c, one: belled(
+        c.movedim(1, -1), 1 + one ** 2
+    ).movedim(-1, 1)),
+    ("blur(zg, 1.5)", "zg", lambda g: belled(g, 1.5, 1.5)),
+    # 0 以下の広がりの軸は, 元のまま
+    ("blur(g, 0)", "g", torch.clone), ("blur(zg, -3)", "zg", torch.clone),
+    ("blur(g, [2, 0])", "g", lambda g: belled(g.mT, 2).mT),
     ("resample(s, p1)", "s p1", grid_sample),
     ("resample(g, p2)", "g p2", grid_sample),
     ("resample(g[0], p2)", "g p2",
@@ -757,6 +807,13 @@ MISTAKES = [
     ("between(a[:1], 4)", "2 行以上.*1 × 3"), ("between(2, 4)", "2 行以上"),
     ("between(a, 0)", "正の整数"), ("between(a, 2.5)", "正の整数"),
     ("between(a, a)", "正の整数"),
+    ("blur(2, 4)", "軸のある値"), ("blur(g, za)", "広がり.*複素数"),
+    ("blur(g, a)", "x の形は 2 × 8 × 9、広がりの形は 4 × 3"),
+    ("blur(v, [1, 1])", r"1 つの軸だけなら blur\(x, 5, dim=1\)"),
+    ("blur(c, [1, 1, 1, 1])", r"最後の 3 つの軸なら blur\(x, \[2, 2, 2\]\)"),
+    ("blur(c, [1, 2], dim=1)", "広がりの形は 2"),
+    ("blur(c, 1, dim=4)", "dim= に書いた番号の軸"),
+    ("blur(zeros(2, 4097), 1)", "4,096 個まで.*2 × 4097"),
     ("resample(g, p1)", "2 × 8 × 9.*3 × 7 × 1"),
     ("resample(g, p2[0])", "2 × 8 × 9.*7 × 2"),
     ("resample(g, 1)", "軸のある値"), ("resample(g, zg)", "合いません|複素数"),
@@ -990,7 +1047,8 @@ def test_every_new_function_is_compared() -> None:
         "one_hot", "put", "int", "floor", "ceil", "argmin", "argmax",
         "argsort", "cumprod", "log_softmax", "logp", "cdf", "cross", "svd",
         "eigh", "expm", "einsum", "conv", "stft", "istft", "resample", "kl",
-        "sum_at", "min_at", "max_at", "solve", "lstsq", "between", "rays"
+        "sum_at", "min_at", "max_at", "solve", "lstsq", "between", "rays",
+        "blur"
     ]
     compared = " ".join(case[0] for case in CASES)
     for name in names:
@@ -1060,6 +1118,7 @@ def test_made_values_are_counted(
      (16, 16, 64, 64, 64)),
     ("resample(a, b)", [(32, 64, 128, 128), (32, 1, 256, 256, 2)],
      (32, 64, 256, 256)),
+    ("blur(a, b)", [(32, 64, 256, 256), ()], (32, 64, 256, 256)),
     ("stft(a, 1024, 256)", [(256, 160000)], (256, 513, 626)),
     ("istft(stft(a, 1024, 256), 1024, 256)", [(256, 160000)], (256, 160000)),
     ("einsum('bhid,bhjd->bhij', a, b)", [(32, 8, 1024, 64)] * 2,
@@ -1225,6 +1284,65 @@ def test_parts_restore_the_matrix() -> None:
         # 元の値に戻るので, 勾配は行列そのものの勾配と同じ
         slope, = torch.autograd.grad((found.abs() ** 2).sum(), values[name])
         assert torch.allclose(slope, 2 * values[name]), name
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+def test_blur_fades_to_the_same_values(dtype: torch.dtype) -> None:
+    """
+    広がりを 0 まで小さくすると, 値が跳ばずに元の値と完全に同じになり, 勾配が NaN
+    にならないことを確かめる関数
+
+    Parameters
+    ----------
+    dtype: torch.dtype
+        値の種類
+
+    Returns
+    ----------
+    None
+    """
+    picture = torch.rand(3, 9, 8, dtype=dtype,
+                         generator=torch.Generator().manual_seed(0))
+    for width in (0.05, 0.0251, 0.025, 0.01, 1e-30, 0, -4):
+        values = {"x": picture.clone(), "s": torch.tensor(width, dtype=dtype)}
+        for value in values.values():
+            value.requires_grad_()
+        found = value_at("blur(x, s)", values)
+        assert found.dtype == dtype and torch.equal(found, picture)
+        slopes = torch.autograd.grad((found ** 2).sum(), list(values.values()))
+        assert torch.equal(slopes[0], 2 * picture)
+        assert slopes[1].abs() < 1e-30
+
+    # 広がりを 0.002 ずつ変えたとき, 値もその分しか変わらない
+    steps = torch.stack([
+        value_at("blur(x, s)", {"x": picture, "s": width})
+        for width in torch.linspace(0, 1, 501, dtype=dtype)
+    ])
+    assert steps.diff(dim=0).abs().max() < 0.01
+
+
+def test_wide_blur_is_the_average() -> None:
+    """
+    絵よりずっと広い広がりでは全体の平均になり, 広がりが NaN なら, 0 とみなさずに
+    NaN を出すことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    picture = torch.rand(3, 9, 8, generator=torch.Generator().manual_seed(0))
+    whole = picture.mean((1, 2), keepdim=True).expand(3, 9, 8)
+    for width in (1e6, float("inf")):
+        found = value_at("blur(x, s)", {"x": picture,
+                                        "s": torch.tensor(width)})
+        assert torch.allclose(found, whole)
+    found = value_at("blur(x, s)", {"x": picture,
+                                    "s": torch.tensor(float("nan"))})
+    assert found.isnan().all()
 
 
 def test_resample_is_differentiable_twice() -> None:

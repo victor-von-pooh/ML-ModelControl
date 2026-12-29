@@ -222,6 +222,13 @@ FUNCTIONS = {
                       "チャンネルを混ぜる重み。stride は動かす幅、pad は端に"
                       "足す 0 の数。幅 3 の w なら pad=1、幅 5 なら pad=2 で、"
                       "結果が x と同じ大きさになる"},
+    "blur": {"args": (2, 2), "options": ("dim",),
+             "label": "ぼかす。blur(x, 4) は、最後の 2 つの軸 (縦と横) を画素 4 "
+                      "つ分の広がり (ガウス関数の標準偏差) でぼかした、x と同じ大"
+                      "きさの値。最後の 3 つの軸なら blur(x, [2, 2, 2])、1 つの軸"
+                      "だけなら blur(x, 5, dim=1)。広がりは式でもよく、0 以下なら"
+                      "ぼかさない。blur(x, 8 * (1 - progress / 0.6)) は、学習の始"
+                      "めの 6 割で、だんだん元の x に近づく"},
     "resample": {"args": (2, 2), "options": (),
                  "label": "決めた場所の値を、間を埋めて取り出す。"
                           "resample(x, p) の p の最後の軸は x の番号 "
@@ -425,6 +432,8 @@ OTHER_NAMES = {name: text for names, text in (
     ("fftshift", "(x) は、x が 5 個なら roll(x, 2)"),
     ("conv1d conv2d conv3d correlate", "(x, w) は conv(x, w)"),
     ("convolve", "(x, w) は、w が 2 個なら conv(x, w[1 - arange(2)], pad=1)"),
+    ("gaussian_blur", "(x, 9, 2) は blur(x, 2)"),
+    ("gaussian_filter", "(x, 2) は blur(x, 2)"),
     ("interp", "(p, i, x) は、i が 0、1、2、… なら "
                "resample(x, stack(p, dim=1))"),
     ("interpolate", "(x, 9) は、x が 5 個なら "
