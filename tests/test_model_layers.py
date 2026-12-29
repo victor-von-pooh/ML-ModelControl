@@ -448,6 +448,9 @@ class Turned(nn.Module):
         super(Turned, self).__init__()
         self.fc = nn.Linear(4, 6)
 
+        # 重みの無い層は, 特徴の数を決めるのに使わない
+        self.norm = nn.LayerNorm(5, elementwise_affine=False)
+
 
 class Shrunk(nn.Module):
     # 特徴が 1 番目の軸に並ぶ層を持つ部品
@@ -464,6 +467,24 @@ class Mixed(nn.Module):
         super(Mixed, self).__init__()
         self.conv = nn.Conv2d(6, 6, 1)
         self.fc = nn.Linear(6, 6)
+
+
+class Scaled(nn.Module):
+    # 畳み込みの値にかける数と足す数を, 最後に書いた全結合で作る部品
+    def __init__(self) -> None:
+        # 親クラスのコンストラクタを呼び出す
+        super(Scaled, self).__init__()
+        self.first, self.second = nn.Conv2d(6, 4, 1), nn.Conv2d(4, 6, 1)
+        self.both = nn.Linear(6, 12)
+
+
+class Patches(nn.Module):
+    # 畳み込みを通してから特徴を最後の軸に置き, 値の大きさをそろえる部品
+    def __init__(self) -> None:
+        # 親クラスのコンストラクタを呼び出す
+        super(Patches, self).__init__()
+        self.conv = nn.Conv2d(3, 6, 1)
+        self.norm = nn.LayerNorm(6)
 
 
 def test_axis_of_unknown_part() -> None:
@@ -501,7 +522,18 @@ def test_axis_of_unknown_part() -> None:
     # 途中だけに持つ部品でも, 出口の並びは最後の重みの層で決まる
     torch.testing.assert_close(tried(value, Mixed())[0],
                                value.mean(dim=(1, 2)))
-    assert tried(torch.randn(3, 6, 5, 6), Mixed()) == (None, NO_AXIS)
+    torch.testing.assert_close(tried(value, Patches())[0],
+                               value.mean(dim=(1, 2)))
+    for module in (Mixed(), Patches()):
+        assert tried(torch.randn(3, 6, 5, 6), module) == (None, NO_AXIS)
+
+    # 最後の軸が全結合の出す数と合っても, 1 番目の軸が畳み込みの特徴の数なら, 幅か
+    # もしれないので決めない
+    for sizes in ((3, 6, 5, 12), (3, 6, 12), (3, 6, 5, 7)):
+        assert tried(torch.randn(*sizes), Scaled()) == (None, NO_AXIS)
+    value = torch.randn(3, 5, 7, 12)
+    torch.testing.assert_close(tried(value, Scaled())[0],
+                               value.mean(dim=(1, 2)))
 
     # 最後に持つ部品では, 幅が特徴の数と同じでも特徴とみなさない
     assert tried(torch.randn(3, 5, 7, 6), Shrunk()) == (None, NO_AXIS)

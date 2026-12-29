@@ -80,9 +80,9 @@ class Tail(NamedTuple):
     step: int
 
 
-def last_width(module: nn.Module) -> tuple[Optional[int], bool]:
+def layer_widths(module: nn.Module) -> list[tuple[int, bool]]:
     """
-    中の構造が分からない部品の, 最後の重みの層が出す特徴の数を返す関数
+    中の構造が分からない部品の, 重みの層が出す特徴の数を, 書いた順に返す関数
 
     Parameters
     ----------
@@ -91,21 +91,22 @@ def last_width(module: nn.Module) -> tuple[Optional[int], bool]:
 
     Returns
     ----------
-    width: tuple[Optional[int], bool]
-        特徴の数 (分からなければ None) と, その層で特徴が 1 番目に並ぶか
+    widths: list[tuple[int, bool]]
+        層ごとの, 特徴の数と, 特徴が 1 番目に並ぶか (数の分からない層は除く)
     """
-    width, first = None, False
+    widths = []
     for inner in module.modules():
-        for name in ("out_channels", "out_features", "num_features",
-                     "num_channels"):
-            value = getattr(inner, name, None)
-            if isinstance(value, int) and any(
-                True for _ in inner.parameters(recurse=False)
-            ):
-                width, first = value, isinstance(inner, CHANNEL_FIRST)
-                break
+        if not any(True for _ in inner.parameters(recurse=False)):
+            continue
+        shape = getattr(inner, "normalized_shape", ())
+        values = [getattr(inner, name, None) for name in (
+            "out_channels", "out_features", "num_features", "num_channels"
+        )] + (list(shape) if len(shape) == 1 else [])
+        width = next((one for one in values if isinstance(one, int)), None)
+        if width is not None:
+            widths.append((width, isinstance(inner, CHANNEL_FIRST)))
 
-    return width, first
+    return widths
 
 
 def feature_axis(module: nn.Module, value: torch.Tensor) -> Optional[int]:
@@ -149,10 +150,17 @@ def feature_axis(module: nn.Module, value: torch.Tensor) -> Optional[int]:
     # や幅が特徴の数とたまたま同じことがあるので, 最後にも置ける部品のほかは, 1 番
     # 目の軸だけを見る. 最後の重みの層で特徴が 1 番目に並ばない部品では, 高さのほう
     # がたまたま同じこともあるので, 最後の軸も合えば決めない
-    width, first = last_width(module)
+    widths = layer_widths(module)
+    width, first = widths[-1] if widths else (None, False)
     places = (1, last) if either or value.ndim == 3 or not first else (1,)
     fits = [place for place in places if value.shape[place] == width]
     axis = fits[0] if len(fits) == 1 else None
+
+    # 最後の軸だけが合っても, 1 番目の軸が畳み込みの特徴の数と同じなら決めない. 最
+    # 後に書いた層が, 畳み込みの値にかける数を作るだけの部品では, 最後の軸は幅
+    channels = [width for width, first in widths if first]
+    if axis == last and channels and value.shape[1] == channels[-1]:
+        axis = None
 
     return axis
 
