@@ -1,5 +1,6 @@
 # 自動で書くモデルの入口で, 受け取る値の平均と幅をそろえ, 出口で, 答えを元の単位に
 # 戻すこと
+from typing import Optional
 import warnings
 
 import pytest
@@ -334,7 +335,7 @@ def test_unit_refuses_what_it_cannot_use() -> None:
 
 def test_half_precision_stays_half() -> None:
     """
-    半精度の値は半精度のまま返す. 整数は小数にする
+    入口では, 半精度の値を半精度のまま返す. 整数は小数にする
     """
     unit = ops.Standardize(2)
     unit.fill(torch.tensor([300.0, 1.0]), torch.tensor([3.0, 1.0]))
@@ -345,7 +346,44 @@ def test_half_precision_stays_half() -> None:
     back.fill(torch.tensor([300.0, 1.0]), torch.tensor([3.0, 1.0]))
     value = torch.randn(4, 2, dtype=torch.float64)
     assert torch.allclose(back(unit(value)), value, atol=1e-5)
-    assert back(torch.ones(4, 2, dtype=torch.float16)).dtype == torch.float16
+
+
+@pytest.mark.parametrize("size", [None, 2])
+@pytest.mark.parametrize("half", [torch.float16, torch.bfloat16])
+def test_answers_are_not_rounded_to_half(
+    size: Optional[int], half: torch.dtype
+) -> None:
+    """
+    層が半精度で計算しても, 元の単位に戻した答えは単精度で返し, 近い値を同じ値に
+    丸めない. 重みごと半精度にしたモデルは, 半精度のまま返す
+    """
+    unit = ops.Standardize(size, inverse=True)
+    count = size or 1
+    unit.fill(torch.full((count,), 302.8), torch.full((count,), 2.3))
+    value = torch.tensor([0.1, 0.11, 0.12, 0.13]).to(half)
+    value = value[:, None].expand(4, count)
+    answer = unit(value)
+    assert answer.dtype == torch.float32
+    assert torch.allclose(answer, 302.8 + 2.3 * value.float(), atol=1e-4)
+    assert len(answer[:, 0].to(half).unique()) == 1
+    assert len(answer[:, 0].unique()) == 4
+    assert unit(value.double()).dtype == torch.float64
+    assert unit.to(half)(value).dtype == half
+
+
+def test_answers_learned_in_half_precision_are_not_rounded() -> None:
+    """
+    半精度で学ぶ設定 (autocast) でも, 自動で書いたモデルの答えは単精度になる
+    """
+    model = build_model(default_spec({"x": {"shape": [3]}},
+                                     {"y": {"shape": [1]}}), seed=0)
+    model.nodes["y_unstandard"].fill(torch.tensor([302.8]),
+                                     torch.tensor([2.3]))
+    value = torch.randn(32, 3, generator=torch.Generator().manual_seed(0))
+    with torch.autocast("cpu", torch.bfloat16), torch.no_grad():
+        answer = model(value)
+    assert answer.dtype == torch.float32
+    assert len(answer.unique()) > len(answer.bfloat16().unique())
 
 
 def test_only_columns_are_calculated_by_place() -> None:

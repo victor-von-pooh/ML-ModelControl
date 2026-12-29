@@ -731,9 +731,12 @@ class Standardize(nn.Module):
                     f"{list(input.shape)})。"
                 )
         if self.inverse:
-            output = input * self.scale + self.mean
-        else:
-            output = (input - self.mean) / self.scale
+            # 層が半精度で計算した値も, 平均と幅の精度で返す. 半精度では 300 の近
+            # くの刻みが 0.25 (bfloat16 では 2) で, 近い答えが同じ値になるため. 平
+            # 均が 1 つの数だと, 掛けて足すだけでは半精度のままになる
+            kind = torch.promote_types(input.dtype, self.scale.dtype)
+            return input.to(kind) * self.scale + self.mean
+        output = (input - self.mean) / self.scale
 
         # 半精度の値は, 半精度のまま返す
         if input.is_floating_point():
