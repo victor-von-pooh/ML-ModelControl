@@ -1,5 +1,5 @@
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Optional, Union
+from typing import TYPE_CHECKING, Any, Iterable, Optional, Union
 
 import torch
 from torch import nn
@@ -164,6 +164,42 @@ def follow_path(value: Any, path: list, lenient: bool = False) -> Any:
     return item
 
 
+def last_uses(
+    order: list[str], connections: dict[str, dict], refs: Iterable[Any]
+) -> dict[str, list[str]]:
+    """
+    ノードごとに, そのノードを計算したら要らなくなる値を調べる関数
+
+    Parameters
+    ----------
+    order: list[str]
+        計算の順に並べたノードの名前
+    connections: dict[str, dict]
+        ノードの名前から, ポートごとの入力元
+    refs: Iterable[Any]
+        モデルの出力の入力元 (「ノード」か「ノード:ポート」)
+
+    Returns
+    ----------
+    finished: dict[str, list[str]]
+        ノードの名前から, 値を最後に使うのがそのノードになるノードの名前
+        (どこでも使わない値は, 計算したノード自身に入る). モデルの出力になる
+        ノードは, どこにも入らない
+    """
+    last = {name: name for name in order}
+    for name in order:
+        for targets in connections.get(name, {}).values():
+            last.update({source: name for source, _ in targets
+                         if source in last})
+    kept = {parse_ref(str(ref))[0] for ref in refs}
+    finished: dict[str, list[str]] = {name: [] for name in order}
+    for source, name in last.items():
+        if source not in kept:
+            finished[name].append(source)
+
+    return finished
+
+
 # 定義の部品を計算の順につないだモデル
 class GraphModel(nn.Module):
     def __init__(self, spec: dict, analysis: Analysis):
@@ -201,6 +237,9 @@ class GraphModel(nn.Module):
             str(name): ref for name, ref in spec["outputs"].items()
         }
         self.connections = analysis.connections
+        self.finished = last_uses(
+            self.order, self.connections, self.outputs.values()
+        )
         self.ports = {
             name: list(analysis.units[name].inputs) for name in self.order
         }
@@ -495,6 +534,30 @@ class GraphModel(nn.Module):
 
         return output
 
+    def run_order(self, names: list[str], values: dict[str, Any]) -> None:
+        """
+        ノードを順に計算し, 使い終わったノードの値をその場で捨てる関数
+
+        全ての層の値を最後まで持つと, 層の数に比例したメモリが要る. 逆伝播に
+        要る値は autograd が別に持つので, 学習の間に捨てても勾配は変わらない
+
+        Parameters
+        ----------
+        names: list[str]
+            計算するノードの名前 (計算の順)
+        values: dict[str, Any]
+            入力の値. 計算したノードの戻り値を, その場で書き加える (残るのは,
+            モデルの出力になるノードと, 後で使うノードの戻り値だけ)
+
+        Returns
+        ----------
+        None
+        """
+        for name in names:
+            values[name] = self.run_node(name, values)
+            for used in self.finished[name]:
+                values.pop(used, None)
+
     def forward(self, *args: Any, **kwargs: Any) -> Union[Any, dict[str, Any]]:
         """
         入力から全てのノードを計算の順に計算し, 出力を返す関数
@@ -513,8 +576,7 @@ class GraphModel(nn.Module):
         """
         # 入力を対応させ, ノードを順に計算
         values = self.bind_inputs(args, kwargs)
-        for name in self.order:
-            values[name] = self.run_node(name, values)
+        self.run_order(self.order, values)
 
         # 出力の取り出し
         result = {
@@ -684,8 +746,7 @@ class GraphModel(nn.Module):
 
         # 要るノードだけを計算の順に計算
         computed = dict(given)
-        for name in self.needed_nodes(names, set(given)):
-            computed[name] = self.run_node(name, computed)
+        self.run_order(self.needed_nodes(names, set(given)), computed)
 
         # 求めた出力の取り出し
         result = {
