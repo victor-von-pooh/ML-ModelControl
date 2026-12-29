@@ -882,7 +882,7 @@ def test_versions() -> None:
     None
     """
     # 同梱の例の読み込みと組み立て, 元のファイルに書いたバージョンのままの
-    # 保存 (部分モデルの中で zero_init を使う例は 2, ほかの例は 1)
+    # 保存 (eval_mode か, 部分モデルの中で zero_init を使う例は 2, ほかの例は 1)
     for path in sorted(EXAMPLES_DIR.glob("*.yaml")):
         written = yaml.safe_load(path.read_text(encoding="utf-8"))
         spec = load_example(path.stem)
