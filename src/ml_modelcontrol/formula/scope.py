@@ -16,6 +16,7 @@ from ml_modelcontrol.formula.compute import (
     numbers_of, shape_text, tensor_of
 )
 from ml_modelcontrol.formula.syntax import FormulaError, normal_name
+from ml_modelcontrol.places import in_portions
 
 # 重みに使うと, 学習の小さな更新が丸めで消える型
 HALVES = (torch.float16, torch.bfloat16)
@@ -445,9 +446,10 @@ class Scope:
         if named and len(names) != len(inputs):
             raise count_error(name, list(names), len(inputs))
         try:
-            value = network(**dict(zip(names, inputs))) if named else (
-                network(*inputs)
-            )
+            value = in_portions(network, lambda parts: (
+                network(**dict(zip(names, parts))) if named
+                else network(*parts)
+            ), inputs)
         except TypeError as error:
             names = refused_names(network, inputs)
             if not names:

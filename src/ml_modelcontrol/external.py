@@ -319,10 +319,11 @@ class HuggingFaceModel(nn.Module):
         self.missing: list[str] = []
 
         # transformers のクラスで, 重みを読むか設定だけから作成
-        # 外部のコード (trust_remote_code) は不使用. 音声と画像のモデルの本体
-        # (AutoAudioModel と AutoVisionModel) は AutoModel で読み込み
+        # 外部のコード (trust_remote_code) は不使用. 音声, 画像, 文のモデルの本
+        # 体 (AutoAudioModel, AutoVisionModel, AutoTextModel) は AutoModel で読
+        # み込み
         transformers = importlib.import_module("transformers")
-        encoder_only = kind == "AutoAudioModel"
+        encoder_only = kind in ("AutoAudioModel", "AutoTextModel")
         vision_only = kind == "AutoVisionModel"
         self.audio = kind in (
             "AutoAudioModel", "AutoModelForAudioClassification",
@@ -377,8 +378,8 @@ class HuggingFaceModel(nn.Module):
             self.model = model_cls.from_config(config)
         whole = self.model
 
-        # エンコーダーとデコーダーを持つ音声のモデル (Whisper など) は
-        # エンコーダーだけを保持
+        # エンコーダーとデコーダーを持つ音声のモデル (Whisper など) と文のモデ
+        # ル (T5 など) は, エンコーダーだけを保持
         # (デコーダーの入力が無いと呼べないため)
         if encoder_only and getattr(
             self.model.config, "is_encoder_decoder", False
@@ -1986,6 +1987,322 @@ class AudioFeatures(nn.Module):
         return found
 
 
+# 文 1 つを 1 つの数の並びにまとめる特徴を, どの文のモデルからも同じ形で取り出す
+# 部品
+class TextFeatures(nn.Module):
+    # まとめ方. 番号を重みと一緒に保存する
+    WAYS = ("mean", "cls", "max", "lasttoken")
+
+    def __init__(
+        self, model_name: str, pretrained: bool = True,
+        revision: str = "main", local_files_only: bool = False
+    ):
+        # 親クラスのコンストラクタを呼び出す
+        super(TextFeatures, self).__init__()
+
+        # 文のまとめ方は, 配布元の設定に従う. 使えないモデルは, 重みを読む前に
+        # 止める. 推論のときも同じ計算になるように, 重みと一緒に保存する
+        self.model_name = model_name
+        way = self.read_way(revision, local_files_only)
+        self.register_buffer("way", torch.tensor(self.WAYS.index(way)))
+
+        # 文のモデルの本体を読み込む. 配布元の重みに無い層は乱数のままなので,
+        # 公開の特徴として使えない. ここで使わない最後の層 (pooler) は除く
+        self.body = HuggingFaceModel(
+            "AutoTextModel", model_name, pretrained, revision,
+            local_files_only, find_missing=True
+        )
+        refuse_fresh(model_name, [
+            name for name in self.body.missing if "pooler" not in name
+        ])
+
+        # 半分の精度で配られた重みもあるので, 後ろの層の精度にそろえる
+        self.body.float()
+        if getattr(self.body.model, "main_input_name", "") != "input_ids":
+            raise ValueError(
+                f"{model_name} は文を読むモデルではないので、この部品では使えま"
+                "せん。sentence-transformers/paraphrase-multilingual-MiniLM-L12-"
+                "v2 のような文のモデルを選んでください。"
+            )
+        self.words, self.limit = self.sizes_of(self.body.model)
+
+    def read_way(self, revision: str, local_files_only: bool) -> str:
+        """
+        文 1 つを 1 つの数の並びにまとめる方法を, 配布元の設定から決める関数
+
+        まとめ方はモデルごとに違い, 違う方法でまとめても止まらずに別の値になる
+
+        Parameters
+        ----------
+        revision: str
+            モデルのリビジョン
+        local_files_only: bool
+            手元のファイルだけを使うか
+
+        Returns
+        ----------
+        way: str
+            mean (単語の平均), cls (先頭の印), max (単語ごとの最大), lasttoken
+            (最後の単語). まとめ方を書いていないモデルは mean
+
+        Raises
+        ----------
+        ValueError
+            画像と文を比べるモデルの場合と, この部品で計算できないまとめ方の場
+            合
+        """
+        # 名前の間違いと接続の失敗は, 先にモデルの設定を読んで見分ける
+        transformers = importlib.import_module("transformers")
+        config = transformers.AutoConfig.from_pretrained(
+            self.model_name, revision=revision, trust_remote_code=False,
+            local_files_only=local_files_only
+        )
+        if hasattr(config, "vision_config"):
+            raise ValueError(
+                f"{self.model_name} は画像と文を比べるモデルなので、この部品では"
+                "使えません。文だけを読むモデルを選んでください。"
+            )
+
+        # 部品の並び. まとめた後に別の層を通すモデルは, その層が無いと配布元と
+        # 違う値になる. 長さを 1 にそろえる段 (Normalize) は, 式の側で書ける
+        # ので飛ばす
+        steps = self.read_setting(
+            "modules.json", revision, local_files_only
+        ) or []
+        kinds = [str(step.get("type")).split(".")[-1] for step in steps]
+        others = [kind for kind in kinds
+                  if kind not in ("Transformer", "Pooling", "Normalize")]
+        if others:
+            raise ValueError(
+                f"{self.model_name} は、文をまとめた後に {others[0]} という層を"
+                "通すモデルなので、この部品では使えません。sentence-transformer"
+                "s/paraphrase-multilingual-MiniLM-L12-v2 のような別の文のモデル"
+                "を選んでください。"
+            )
+        if "Pooling" not in kinds:
+            return "mean"
+
+        # 新しい設定は pooling_mode に名前を, 前からの設定は名前ごとに true か
+        # false を書く
+        setting = self.read_setting(
+            "1_Pooling/config.json", revision, local_files_only
+        ) or {}
+        written = setting.get("pooling_mode")
+        ways = [written] if isinstance(written, str) else list(written or [])
+        if written is None:
+            ways = [
+                key.removeprefix("pooling_mode_").removesuffix("_tokens")
+                .removesuffix("_token") for key, used in setting.items()
+                if key.startswith("pooling_mode_") and used is True
+            ]
+        if len(ways) != 1 or ways[0] not in self.WAYS:
+            raise ValueError(
+                f"{self.model_name} の文のまとめ方 "
+                f"({'、'.join(map(str, ways)) or '記載なし'}) は、この部品では計"
+                "算できません。使えるのは、単語の平均、先頭の印、単語ごとの最大"
+                "、最後の単語のどれか 1 つでまとめるモデルです。"
+            )
+
+        return ways[0]
+
+    def read_setting(
+        self, name: str, revision: str, local_files_only: bool
+    ) -> Any:
+        """
+        配布元の設定のファイルを読む関数
+
+        Parameters
+        ----------
+        name: str
+            ファイルの名前
+        revision: str
+            モデルのリビジョン
+        local_files_only: bool
+            手元のファイルだけを使うか
+
+        Returns
+        ----------
+        setting: Any
+            JSON の中身 (配布元に無いファイルなら None)
+
+        Raises
+        ----------
+        ValueError
+            配布元にあるかどうかを確認できない場合
+        """
+        place = importlib.import_module("pathlib").Path(
+            self.model_name
+        ).expanduser()
+        if place.is_dir():
+            found = place / name if (place / name).is_file() else None
+        else:
+            hub = importlib.import_module("huggingface_hub")
+            errors = importlib.import_module("huggingface_hub.errors")
+
+            # 配布元に無いと前に確かめたファイルでは, 文字でない印が返る
+            found = hub.try_to_load_from_cache(
+                self.model_name, name, revision=revision
+            )
+            if found is None:
+                try:
+                    found = hub.hf_hub_download(
+                        self.model_name, name, revision=revision,
+                        local_files_only=local_files_only
+                    )
+                except errors.EntryNotFoundError as error:
+                    # 接続できないときのエラーも, この種類に入る
+                    if isinstance(error, errors.LocalEntryNotFoundError):
+                        raise ValueError(
+                            f"{self.model_name} の文のまとめ方の設定 ({name}) が"
+                            "配布元にあるかを確認できません。まとめ方が分からな"
+                            "いまま計算すると、別の値になります。ネットワークに"
+                            "つながる所で、1 度組み立ててください。"
+                        ) from error
+            elif not isinstance(found, str):
+                found = None
+        if found is None:
+            return None
+        text = importlib.import_module("pathlib").Path(found).read_text(
+            encoding="utf-8"
+        )
+        setting = importlib.import_module("json").loads(text)
+
+        return setting
+
+    @staticmethod
+    def sizes_of(model: Any) -> tuple[int, Optional[int]]:
+        """
+        モデルが読める番号の種類の数と, 1 つの文の長さの上限を返す関数
+
+        範囲の外の番号を渡すと, GPU では原因の分からないエラーで止まるため
+
+        Parameters
+        ----------
+        model: Any
+            transformers のモデル
+
+        Returns
+        ----------
+        words: int
+            番号の種類の数
+        limit: Optional[int]
+            長さの上限 (位置の表を持たないモデルは None)
+        """
+        words = model.get_input_embeddings().num_embeddings
+
+        # 位置の番号を途中から数え始めるモデル (RoBERTa など) は, その分だけ短い
+        limit = None
+        for name, layer in model.named_modules():
+            if name.endswith("position_embeddings") and hasattr(
+                layer, "num_embeddings"
+            ):
+                skipped = -1 if layer.padding_idx is None else (
+                    layer.padding_idx
+                )
+                limit = layer.num_embeddings - skipped - 1
+
+        return words, limit
+
+    def check_text(self, text: torch.Tensor) -> None:
+        """
+        文の番号の形と範囲が, モデルに渡せるものかを確認する関数
+
+        Parameters
+        ----------
+        text: torch.Tensor
+            文の番号
+
+        Returns
+        ----------
+        None
+
+        Raises
+        ----------
+        ValueError
+            モデルに渡せない値の場合
+        """
+        shape = " x ".join(str(side) for side in text.shape)
+        step = (
+            "データの分析の「既製のモデルの tokenizer でトークン化」の手順で、既"
+            f"製のモデルに {self.model_name} を選ぶと、この部品に渡せる値になり"
+            "ます。"
+        )
+        whole = not (text.is_floating_point() or text.is_complex())
+        if text.ndim != 3 or text.shape[1] != 2 or not whole:
+            raise ValueError(
+                "文は、番号とマスクを並べた整数の値 (件数, 2, 長さ) で渡してく"
+                f"ださい (渡した値は {shape} の "
+                f"{str(text.dtype).removeprefix('torch.')})。{step}"
+            )
+        if not text.numel():
+            return
+        low, high = (int(side) for side in text[:, 0].aminmax())
+        least, most = (int(side) for side in text[:, 1].aminmax())
+        if low < 0 or high >= self.words or least < 0 or most > 1:
+            raise ValueError(
+                f"{self.model_name} が読めるのは、0 から {self.words - 1:,} まで"
+                f"の番号と、0 か 1 のマスクです (渡した番号は {low:,} から "
+                f"{high:,}、マスクは {least} から {most})。別のモデルの区切り方"
+                f"で番号にした文は読めません。{step}"
+            )
+        if self.limit is not None and text.shape[2] > self.limit:
+            raise ValueError(
+                f"{self.model_name} が一度に読めるのは、{self.limit:,} 個の番号"
+                f"までです (渡した文は {text.shape[2]:,} 個)。データの分析の「既"
+                "製のモデルの tokenizer でトークン化」の「並びの長さ」を "
+                f"{self.limit:,} 以下にしてください。"
+            )
+
+    def forward(self, text: torch.Tensor) -> dict:
+        """
+        文の番号から, 単語ごとの特徴と, 文 1 つにまとめた特徴を求める関数
+
+        Parameters
+        ----------
+        text: torch.Tensor
+            文の番号とマスク (件数, 2, 長さ). 0 行目は番号, 1 行目は文のある所
+            が 1 で, 長さをそろえるために足した所が 0
+
+        Returns
+        ----------
+        found: dict
+            features (件数, 長さ, 特徴. 足した所は 0) と summary (件数, 特徴).
+            長さを 1 にそろえる段は通さない
+
+        Raises
+        ----------
+        ValueError
+            モデルに渡せない値の場合
+        """
+        self.check_text(text)
+        numbers, mask = text[:, 0].long(), text[:, 1].long()
+        hidden = self.body(
+            input_ids=numbers, attention_mask=mask
+        ).last_hidden_state
+        used = mask[..., None].to(hidden.dtype)
+        features = hidden * used
+
+        # 足した所を除いてまとめる
+        way = self.WAYS[int(self.way)]
+        if way == "mean":
+            summary = features.sum(dim=1) / used.sum(dim=1).clamp(min=1)
+        elif way == "max":
+            summary = hidden.masked_fill(used == 0, -torch.inf).amax(
+                dim=1
+            ).masked_fill(used.sum(dim=1) == 0, 0)
+        else:
+            # 前に足すモデルもあるので, 文のある所の端を探す
+            places = torch.arange(mask.shape[1], device=mask.device) * mask
+            place = places.argmax(dim=1) if way == "lasttoken" else (
+                mask.argmax(dim=1)
+            )
+            summary = hidden[torch.arange(len(hidden), device=mask.device),
+                             place]
+        found = {"features": features, "summary": summary}
+
+        return found
+
+
 def refuse_fresh(model_name: str, lost: list[str]) -> None:
     """
     配布元の重みに無い層があるモデルを断る関数
@@ -2222,6 +2539,31 @@ def load_huggingface_units() -> None:
         offline={"pretrained": False}
     ))
 
+    # 文 1 つを 1 つの数の並びにまとめる特徴を, 文の番号から取り出す部品
+    register(UnitSpec(
+        name="hf.TextFeatures", category="huggingface",
+        source="transformers", params=[
+            ParamSpec(**vars(param)) for param in HUGGINGFACE_PARAMS
+        ],
+        description=(
+            "Hugging Face の文のモデル (sentence-transformers のモデル、BERT な"
+            "ど) から特徴を取り出す部品。データの分析で番号にした文を受け取り、"
+            "文 1 つにつき 1 つの数の並びを返す。まとめ方は配布元の設定に従う"
+        ),
+        inputs=[PortSpec("text", "文の番号とマスク (件数, 2, 長さ) の int64")],
+        outputs=[
+            PortSpec("features", "単語ごとの特徴 (件数, 長さ, 特徴)",
+                     path=["features"]),
+            PortSpec("summary", "文 1 つにまとめた特徴 (件数, 特徴)",
+                     path=["summary"])
+        ],
+        available=available, reason=reason, builder=TextFeatures,
+        code_name="TextFeatures", code_import=(
+            "from ml_modelcontrol.external import TextFeatures"
+        ),
+        offline={"pretrained": False}
+    ))
+
 
 def make_huggingface_builder(kind: str) -> Any:
     """
@@ -2230,9 +2572,9 @@ def make_huggingface_builder(kind: str) -> Any:
     Parameters
     ----------
     kind: str
-        transformers のクラスの名前 (AutoModel など). 音声のモデルの本体は
-        AutoAudioModel (AutoModel で読み, エンコーダーとデコーダーを持つ
-        モデルではエンコーダーだけを残す). 画像のモデルの本体は
+        transformers のクラスの名前 (AutoModel など). 音声と文のモデルの本体は
+        AutoAudioModel と AutoTextModel (AutoModel で読み, エンコーダーとデコー
+        ダーを持つモデルではエンコーダーだけを残す). 画像のモデルの本体は
         AutoVisionModel (AutoModel で読み, 画像と文を比べるモデルでは画像の
         側だけを残す)
 
