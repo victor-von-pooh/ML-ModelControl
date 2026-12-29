@@ -1,5 +1,7 @@
 # 値の軸ごとの並びを追う部分. 部品の出力の軸が, 入力のどの軸の並びのままかを確か
 # める
+from typing import Optional
+
 import pytest
 import torch
 from torch import nn
@@ -387,6 +389,11 @@ def test_items_are_not_guessed() -> None:
     assert axes.lost([second], (3, 4, 6)).lines[0] is axes.items
     assert axes.items not in axes.lost([second], (3, 3, 6)).lines
 
+    # (件数 × 位置) の軸が先頭に無ければ, 先頭の大きさが件数と同じでも決めない
+    turned = Spread((Line(), merged.lines[0]), (3, 12))
+    assert merged.lines[0].mixed
+    assert axes.items not in axes.lost([turned], (3, 12)).lines
+
     # 件と関係の無い値からは, 件数と同じ大きさでも件とみなさない
     free = axes.given(torch.zeros(4, 5))
     assert axes.items not in axes.lost([free], (3, 5)).lines
@@ -447,6 +454,62 @@ def test_masks_follow_lines() -> None:
     # 位置の分からない余白だけがある並び
     attach(joined.sources[0][0], None)
     assert padding_of(joined.sources[0][0]) == (None, False)
+
+
+def test_padding_of_unknown_place_is_kept_out() -> None:
+    """
+    位置の分からない余白が合流した並びでは, 分かる方のマスクだけで決めず, 後の並び
+    に付いたマスクがあれば, それに従うことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    mask = torch.arange(4) < torch.tensor([[4], [2], [1]])
+
+    def merged(*hidden: Optional[torch.Tensor]) -> tuple[Line, Line, Line]:
+        # 位置の変わった, 余白のある並びと, マスクの付いた並びの合流
+        far, near = Line(), Line()
+        for one in hidden:
+            attach(far, one)
+        attach(near, mask)
+        return line_from([line_from([far], False), near], True), far, near
+
+    # 位置の分からない余白, 長さの違うマスク, 同じ長さで中身の違うマスク
+    longer = (torch.arange(8) < 5).expand(3, -1)
+    for hidden, wanted in (
+        ((None,), True), ((longer,), True), ((~mask,), False),
+        ((~mask, mask.clone()), True)
+    ):
+        both, _, near = merged(*hidden)
+        assert padding_of(both) == (None, False)
+        assert padding_of(near)[0] is mask
+
+        # 合流した先に付いたマスクは, 同じ長さの違うマスクだけがあるのでなければ,
+        # 両方の余白を表す
+        after = line_from([both], True)
+        attach(after, mask.clone())
+        for line in (both, after, line_from([after], True)):
+            assert padding_of(line)[1] is wanted
+        assert padding_of(near)[0] is mask
+
+    # 同じマスクが付いていれば, 位置の変わった方にも余白は残っていない
+    both, _, _ = merged(mask.clone())
+    assert padding_of(both)[0] is mask
+
+    # この並びにつながらない別の枝のマスクでは, 位置は決まらない
+    both, far, near = merged(longer)
+    branch = line_from([far, near], True)
+    attach(branch, mask.clone())
+    assert padding_of(both) == (None, False)
+
+    # 位置の変わった後の値に付いたマスクでも決まらない
+    attach(line_from([both], False), mask.clone())
+    assert padding_of(both) == (None, False)
 
 
 @pytest.mark.parametrize(("unit", "params", "wanted"), [

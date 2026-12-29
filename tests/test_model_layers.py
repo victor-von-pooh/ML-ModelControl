@@ -449,6 +449,14 @@ class Turned(nn.Module):
         self.fc = nn.Linear(4, 6)
 
 
+class Shrunk(nn.Module):
+    # 特徴が 1 番目の軸に並ぶ層を持つ部品
+    def __init__(self) -> None:
+        # 親クラスのコンストラクタを呼び出す
+        super(Shrunk, self).__init__()
+        self.conv = nn.Conv2d(4, 6, 1)
+
+
 def test_axis_of_unknown_part() -> None:
     """
     中の構造を知らない部品では, 重みの層が出す特徴の数と同じ大きさの軸を選び, 2 つ
@@ -464,9 +472,9 @@ def test_axis_of_unknown_part() -> None:
     """
     axes = AxisMap(3)
 
-    def tried(value: Any) -> tuple:
+    def tried(value: Any, module: nn.Module = Turned()) -> tuple:
         spread = axes.given(torch.as_tensor(value))
-        return summed(Turned(), value, spread, axes.items)
+        return summed(module, value, spread, axes.items)
 
     value = torch.randn(3, 6, 5, 7)
     found, reason = tried(value)
@@ -476,10 +484,17 @@ def test_axis_of_unknown_part() -> None:
     torch.testing.assert_close(tried(value)[0], value.mean(dim=1))
     assert tried(torch.randn(3, 6, 6)) == (None, NO_AXIS)
 
-    # 画像の値では, 幅が特徴の数と同じでも特徴とみなさない
-    assert tried(torch.randn(3, 5, 7, 6)) == (None, NO_AXIS)
+    # 画像の値でも, 特徴が 1 番目に並ぶ層を持たない部品では, 最後の軸も見る
+    value = torch.randn(3, 5, 7, 6)
+    torch.testing.assert_close(tried(value)[0], value.mean(dim=(1, 2)))
+    assert tried(torch.randn(3, 6, 5, 6)) == (None, NO_AXIS)
+
+    # 持つ部品では, 幅が特徴の数と同じでも特徴とみなさない
+    assert tried(torch.randn(3, 5, 7, 6), Shrunk()) == (None, NO_AXIS)
     value = torch.randn(3, 6, 5, 6)
-    torch.testing.assert_close(tried(value)[0], value.mean(dim=(2, 3)))
+    torch.testing.assert_close(
+        tried(value, Shrunk())[0], value.mean(dim=(2, 3))
+    )
 
     # 1 件に 1 つの数, 件ごとに並ばない値, 数でない値
     value = torch.randn(3)
@@ -601,6 +616,35 @@ def test_places_are_not_items() -> None:
                               torch.arange(6))
         assert set(result.found) == {("word", None), ("head", None)}
         assert result.skipped == {("place", None): NOT_ITEMS}
+
+
+@pytest.mark.parametrize("known", ["a", "b"])
+def test_inputs_without_shape_are_items(known: str) -> None:
+    """
+    定義に形を書いていない入力も, 件が並ぶとみなして取り出すことを確かめる関数
+
+    Parameters
+    ----------
+    known: str
+        形を書く入力
+
+    Returns
+    ----------
+    None
+    """
+    part = {"unit": "nn.Linear", "params": {"in_features": 3,
+                                            "out_features": 2}}
+    model = build_model({
+        "format_version": 3,
+        "inputs": {name: {"shape": [4, 3]} if name == known else {}
+                   for name in ("a", "b")},
+        "nodes": {"one": {**part, "inputs": "a"},
+                  "two": {**part, "inputs": "b"}},
+        "outputs": {"x": "one", "y": "two"}
+    }, seed=0).eval()
+    result = model_layers(model, torch.randn(4, 3), torch.randn(4, 3))
+    assert set(result.found) == {("one", None), ("two", None)}
+    assert result.skipped == {}
 
 
 def test_frames_go_back_to_items() -> None:

@@ -371,6 +371,43 @@ def test_two_masked_texts_are_added() -> None:
     ))
 
 
+def test_shortened_text_joins_a_masked_text() -> None:
+    """
+    余白のある文を短くしてから, 別の余白のある文に足した値は, 残った余白の位置が分
+    からないので取り出さず, 足す前の値は取り出すことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    layer = ("nn.TransformerEncoderLayer", LAYER)
+    model = built({"ids": ([4, 6], "int64"), "src": ([4, 3], "int64")}, {
+        "pad": PAD, "embed": EMBED, "spad": (*PAD[:2], "src"),
+        "source": (*EMBED[:2], "src"),
+        "one": (*layer, {"src": "embed", "src_key_padding_mask": "pad"}),
+        "two": (*layer, {"src": "source", "src_key_padding_mask": "spad"}),
+        "turned": ("op.Transpose", {"dim0": 1, "dim1": 2}, "one"),
+        "short": ("nn.Conv1d", {"in_channels": 8, "out_channels": 8,
+                                "kernel_size": 2, "stride": 2}, "turned"),
+        "back": ("op.Transpose", {"dim0": 1, "dim1": 2}, "short"),
+        "both": ("op.Add", {}, {"xs": ["two", "back"]}),
+        "head": ("nn.Linear", {"in_features": 8, "out_features": 2}, "both")
+    }, "head")
+    source = SOURCE[:, :3]
+    result = model_layers(model, IDS, source)
+    values = outputs_of(model, IDS, source)
+    assert set(result.skipped) == {
+        (name, None) for name in ("two", "short", "head")
+    }
+    assert set(result.skipped.values()) == {NO_MASK}
+    for name, ids in (("embed", IDS), ("one", IDS), ("source", source)):
+        near(result.found[name, None], used_mean(values[name], ids))
+
+
 def test_attention_weights_as_output() -> None:
     """
     注意の重みも出力するモデルでも, 注意を向ける側の値からは, 向けられる側の余白を

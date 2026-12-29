@@ -147,11 +147,13 @@ def feature_axis(module: nn.Module, value: torch.Tensor) -> Optional[int]:
 
     # ほかの部品は, 最後の重みの層が出す特徴の数と同じ大きさの軸. 画像の値は, 高さ
     # や幅が特徴の数とたまたま同じことがあるので, 最後にも置ける部品のほかは, 1 番
-    # 目の軸だけを見る
+    # 目の軸だけを見る. 特徴が 1 番目に並ぶ層を持たない部品では, 高さのほうがたまた
+    # ま同じこともあるので, 最後の軸も合えば決めない
     width = last_width(module)
-    fits = [place for place in (
-        (1, last) if either or value.ndim == 3 else (1,)
-    ) if value.shape[place] == width]
+    places = (1, last) if either or value.ndim == 3 or not any(
+        isinstance(inner, CHANNEL_FIRST) for inner in module.modules()
+    ) else (1,)
+    fits = [place for place in places if value.shape[place] == width]
     axis = fits[0] if len(fits) == 1 else None
 
     return axis
@@ -972,13 +974,13 @@ def graph_layers(
     """
     walker = Walker(graph, Collector(count, masked_nodes(graph)), prefix)
     values = graph.bind_inputs(args, kwargs)
+    first = graph.input_counts[graph.input_names[0]]
     for name, value in values.items():
         # 定義の形で先頭の大きさが最初の入力と違うもの (位置の番号など) には, 件は
-        # 並ばない
+        # 並ばない (形を書いていない入力には, 並ぶとみなす)
+        size = graph.input_counts[name]
         walker.spreads[name, None] = walker.axes.given(
-            value, graph.input_counts[name] == graph.input_counts[
-                graph.input_names[0]
-            ]
+            value, None in (first, size) or first == size
         )
     walker.run(values)
     layers = walker.collector.result()

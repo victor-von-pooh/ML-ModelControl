@@ -3,6 +3,7 @@
 #
 # 大きさだけで見分けると, 件数と長さや, 長さと特徴の数がたまたま同じときに取り違え
 # る. 余白のマスクも, 同じ並びの値にだけ使えるように, ここで結び付ける
+import hashlib
 from dataclasses import dataclass, field
 from itertools import chain
 from typing import Any, NamedTuple, Optional
@@ -106,17 +107,26 @@ MASK_PORTS = {
 
 @dataclass(eq=False)
 class Line:
-    # 軸に沿った 1 つの並び. sources はこの並びを計算した元の並び, uses はこの並びか
-    # ら計算した並び. どちらも, 同じ位置どうしが対応するかとの組
+    # 軸に沿った 1 つの並び. sources はこの並びを計算した元の並びと, 同じ位置どうし
+    # が対応するかとの組
     sources: list[tuple["Line", bool]] = field(default_factory=list)
-    uses: list[tuple["Line", bool]] = field(default_factory=list)
-    # 直接付いた, 使う位置が 1 のマスク (件数, 位置). 余白はあるが, どの位置かが分か
-    # らなければ None
-    masks: list[Optional[torch.Tensor]] = field(default_factory=list)
+    # この並びか, この並びから計算した先の並びに付いたマスク. マスクの中身の印 (余白
+    # の位置が分からなければ None) と, 付いた並びとこの並びの同じ位置どうしが対応す
+    # るかから
+    marks: dict[tuple[Optional[tuple], bool], "Marked"] = field(
+        default_factory=dict
+    )
     # 件の軸と混ざった並びか ((件数 × 位置) に並べ直した軸など)
     mixed: bool = False
     # 1 つに合わせた軸なら, 合わせる前の並びと大きさ
     parts: tuple[tuple["Line", int], ...] = ()
+
+
+class Marked(NamedTuple):
+    # 使う位置が 1 のマスク (件数, 位置. 余白の位置が分からなければ None) と, それが
+    # 付いた並び
+    mask: Optional[torch.Tensor]
+    lines: set[Line]
 
 
 class Spread(NamedTuple):
@@ -144,14 +154,44 @@ def line_from(lines: list[Line], same: bool) -> Line:
     line = Line(mixed=any(one.mixed for one in lines))
     for one in lines:
         line.sources.append((one, same))
-        one.uses.append((line, same))
 
     return line
+
+
+def origins_of(line: Line) -> list[tuple[Line, bool]]:
+    """
+    並びの, 元の並びを全てたどって返す関数
+
+    Parameters
+    ----------
+    line: Line
+        並び
+
+    Returns
+    ----------
+    origins: list[tuple[Line, bool]]
+        元の並び (line も含む) と, line と同じ位置どうしが対応するかとの組. 両方の
+        道があれば, 組は 2 つ
+    """
+    origins = {(line, True): None}
+    ahead = [(line, True)]
+    while ahead:
+        one, same = ahead.pop()
+        for source, fits in one.sources:
+            place = (source, same and fits)
+            if place not in origins:
+                origins[place] = None
+                ahead.append(place)
+
+    return list(origins)
 
 
 def attach(line: Line, mask: Optional[torch.Tensor]) -> None:
     """
     並びに, 余白のマスクを付ける関数
+
+    余白を調べるたびに先の並びを全てたどると, 深いモデルで遅くなるので, 付けたとき
+    に, 元の並びの全てに書いておく
 
     Parameters
     ----------
@@ -164,8 +204,15 @@ def attach(line: Line, mask: Optional[torch.Tensor]) -> None:
     ----------
     None
     """
-    if mask is None or not bool(mask.all()):
-        line.masks.append(mask)
+    if mask is not None and bool(mask.all()):
+        return
+    key = None if mask is None else (tuple(mask.shape), hashlib.sha256(
+        mask.cpu().numpy().tobytes()
+    ).digest())
+    for origin, same in origins_of(line):
+        origin.marks.setdefault(
+            (key, same), Marked(mask, set())
+        ).lines.add(line)
 
 
 def padding_of(line: Line) -> tuple[Optional[torch.Tensor], bool]:
@@ -174,7 +221,11 @@ def padding_of(line: Line) -> tuple[Optional[torch.Tensor], bool]:
 
     元の並びのどれかに余白があれば, この並びにもある. 後の部品で初めてマスクが渡さ
     れることもあるので, 元の並びのそれぞれから計算した先のマスクも見る. 先で合流し
-    た別の並びにだけ付いたマスクは, この並びには関係しない
+    た別の並びにだけ付いたマスクは, この並びには関係しない.
+
+    位置の分かるマスクが 1 つあっても, 位置の分からない余白が別の元の並びから合流し
+    ていれば, 分からないとする. 分かる方だけで平均すると, もう一方の余白が値に混ざ
+    るため
 
     Parameters
     ----------
@@ -187,35 +238,38 @@ def padding_of(line: Line) -> tuple[Optional[torch.Tensor], bool]:
         使う位置が 1 のマスク (件数, 位置. 余白が無ければ None) と, 余白の位置が分
         かるか
     """
-    masks: list[torch.Tensor] = []
+    # 位置の分かるマスクと, 位置の分からない余白のある元の並び
+    masks: dict[tuple, Optional[torch.Tensor]] = {}
+    vague: list[tuple[Line, Optional[tuple]]] = []
     unknown = False
-    risen, fallen = set(), set()
-    above = [(line, True)]
-    while above:
-        place = above.pop()
-        if place in risen:
-            continue
-        risen.add(place)
-        below = [place]
-        while below:
-            place_below = below.pop()
-            if place_below in fallen:
+    origins = origins_of(line)
+    for origin, risen in origins:
+        for (key, fallen), marked in origin.marks.items():
+            if key is not None and risen and fallen:
+                masks.setdefault(key, marked.mask)
                 continue
-            fallen.add(place_below)
-            one, same = place_below
-            for mask in one.masks:
-                if mask is None or not same:
-                    unknown = True
-                elif not any(torch.equal(mask, other) for other in masks):
-                    masks.append(mask)
-            below += [(use, same and fits) for use, fits in one.uses]
-        one, same = place
-        above += [(source, same and fits) for source, fits in one.sources]
-    if len(masks) == 1:
-        # 位置の分からない余白と合流していても, 分かる方の位置だけを使う
-        padding = (masks[0], True)
-    else:
+            unknown = True
+            if fallen:
+                vague.append((origin, key))
+    if len(masks) != 1:
         padding = (None, not masks and not unknown)
+        return padding
+
+    # 位置の分からない余白も, それより後で, この並びと位置の対応する元か先の並びにマ
+    # スクが付いていれば, そのマスクの位置にある. 件数と長さが同じなのに中身の違う
+    # マスクなら, 別の並びの余白
+    (chosen, mask), = masks.items()
+    linked = {origin for origin, same in origins if same}
+    if (chosen, True) in line.marks:
+        linked |= line.marks[chosen, True].lines
+    shared = any(key == chosen for _, key in vague)
+    known = all(key == chosen or (
+        shared or key is None or key[0] != chosen[0]
+    ) and any(
+        linked & origin.marks[chosen, same].lines for same in (True, False)
+        if (chosen, same) in origin.marks
+    ) for origin, key in vague)
+    padding = (mask, True) if known else (None, False)
 
     return padding
 
@@ -566,7 +620,9 @@ class AxisMap:
         place = None
         if places == {0}:
             place = 0 if 0 in fits else None
-        elif any(line is self.items or line.mixed for line in sources):
+        elif self.items in sources or any(
+            one.lines[0].mixed for one in spreads if one.lines
+        ):
             place = fits[0] if len(fits) == 1 else None
         if place is not None:
             lines[place] = self.items
