@@ -660,6 +660,10 @@ class HuggingFaceModel(nn.Module):
         outputs: Any
             途中の層の出力も入ったモデルの出力
         """
+        # 目印は, 同じモデルを同時に計算している別のスレッドでも動くので, 自分の
+        # 計算の値だけを集める
+        ident = importlib.import_module("threading").get_ident
+        thread = ident()
         calls: dict = {name: [] for name in lists}
         handles = []
         for name, layers in lists.items():
@@ -667,6 +671,8 @@ class HuggingFaceModel(nn.Module):
                 layer: Any, args: Any, kwargs: Any, output: Any,
                 name: str = name
             ) -> None:
+                if ident() != thread:
+                    return
                 source = self.first_tensor(args)
                 if source is None:
                     source = self.first_tensor(kwargs)

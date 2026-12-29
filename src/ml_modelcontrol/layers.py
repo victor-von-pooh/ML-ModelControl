@@ -50,7 +50,8 @@ def evaluating(module: nn.Module) -> Iterator[None]:
     中の計算の間だけ, 評価の状態にする関数
 
     学習の状態のままだと, 層をでたらめに飛ばしたり, 正規化の平均を書き換えたりす
-    る
+    る. 学習の状態の部品を複数のスレッドから呼んだときは, 元の状態を取り違えない
+    ように 1 つずつ計算する. 別のスレッドで学習を進めている部品には使えない
 
     Parameters
     ----------
@@ -61,14 +62,21 @@ def evaluating(module: nn.Module) -> Iterator[None]:
     ----------
     None
     """
-    states = [(part, part.training) for part in module.modules()]
-    module.eval()
-    try:
-        with torch.no_grad():
-            yield
-    finally:
-        for part, training in states:
-            part.training = training
+    with HuggingFaceModel.LAYER_LOCK:
+        states = [(part, part.training) for part in module.modules()]
+        if any(training for _, training in states):
+            module.eval()
+            try:
+                with torch.no_grad():
+                    yield
+            finally:
+                for part, training in states:
+                    part.training = training
+            return
+
+    # 始めから評価の状態なら, 同時に計算できる
+    with torch.no_grad():
+        yield
 
 
 def body_of(module: HuggingFaceModel) -> HuggingFaceModel:
@@ -133,32 +141,36 @@ def used_positions(
     Returns
     ----------
     used: Optional[torch.Tensor]
-        値の位置ごとのマスク (件数, 位置). 位置の並びが無い値なら None
+        値の位置ごとのマスク (件数, 位置). 余白が無い場合と, 位置の並びが無い値
+        なら None
 
     Raises
     ----------
     LayerError
         マスクを値の位置に直せないモデルの場合
     """
-    if mask is None or hidden.ndim != 3:
+    if mask is None or hidden.ndim != 3 or bool(mask.all()):
         return None
     if mask.shape == hidden.shape[:2]:
         return mask
 
-    # 波形のマスクは標本ごと, 値は刻みごと
+    # 波形のマスクは標本ごと, 値は刻みごと. 途中の層だけ刻みの数が違うモデル
+    # (SEW など) では, 直した長さが合わない
     count = hidden.shape[1]
-    model = module.model
-    if hasattr(model, "_get_feature_vector_attention_mask"):
-        used = model._get_feature_vector_attention_mask(count, mask)
-    elif hasattr(model, "_get_feat_extract_output_lengths"):
-        lengths = model._get_feat_extract_output_lengths(mask.sum(dim=1))
-        used = torch.arange(count, device=mask.device) < lengths[:, None]
-    else:
+    steps = None
+    if hasattr(module.model, "_get_feat_extract_output_lengths"):
+        # 最後の 1 つは, 余白の無い件の長さ
+        lengths = torch.cat([mask.long().sum(dim=1), torch.tensor(
+            [mask.shape[1]], device=mask.device
+        )])
+        steps = module.model._get_feat_extract_output_lengths(lengths)
+    if not isinstance(steps, torch.Tensor) or int(steps[-1]) != count:
         raise LayerError(
             "このモデルでは、注意のマスク (attention_mask) を層の値の位置に直せな"
-            "いので、余白を除けません。余白の無い件だけを、マスクを付けずに渡し"
-            "てください。"
+            "いので、余白を除けません。余白の無い件だけを、長さをそろえて渡して"
+            "ください。"
         )
+    used = torch.arange(count, device=mask.device) < steps[:-1, None]
 
     return used
 

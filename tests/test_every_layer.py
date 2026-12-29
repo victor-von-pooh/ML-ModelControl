@@ -1,6 +1,7 @@
 # 公開のモデルを 1 回だけ計算して, 全ての層の特徴を取り出す関数. ネットワークは
 # 使わず, 重みが乱数の小さなモデルを保存して読む
 import gc
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -370,6 +371,99 @@ def test_learning_state_is_kept(tmp_path: Path, name: str) -> None:
         assert module.model.config.layerdrop == 0.9
 
 
+def test_learning_state_is_kept_in_threads(tmp_path: Path) -> None:
+    """
+    学習の状態の部品を複数のスレッドから同時に呼んでも, 評価の状態と同じ値にな
+    り, 終わった後に学習の状態へ戻ることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    unit, whole, _, given = make_body("hubert")
+    whole.config.layerdrop = 0.9
+    whole.save_pretrained(tmp_path)
+    module = build(unit, tmp_path)
+    wanted = layer_features(module, **given)
+    module.train()
+    with ThreadPoolExecutor(4) as pool:
+        results = list(pool.map(
+            lambda number: layer_features(module, **given), range(40)
+        ))
+    assert all(torch.equal(found[key], wanted[key])
+               for found in results for key in wanted)
+    assert all(part.training for part in module.modules())
+
+
+def test_other_threads_are_not_mixed(tmp_path: Path) -> None:
+    """
+    番号と層の対応を確かめている間に, 別のスレッドが同じモデルを計算しても, 対応
+    を決められることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    whole = make_body("bert")[1]
+    transformers.BertForSequenceClassification(
+        whole.config
+    ).save_pretrained(tmp_path)
+    module = build("hf.AutoModelForSequenceClassification", tmp_path)
+    ids = torch.randint(1, 20, (2, 5))
+    other = build("hf.AutoModelForSequenceClassification", tmp_path)
+    wanted = layer_features(other, input_ids=ids)
+    runs: list = []
+
+    def run_elsewhere(*args: Any) -> None:
+        # 始めの計算の途中で, 別のスレッドで同じモデルを計算し終える
+        if not runs:
+            runs.append(1)
+            with ThreadPoolExecutor(1) as pool:
+                pool.submit(module, input_ids=ids).result()
+
+    layers = module.model.base_model.encoder.layer
+    layers[1].register_forward_pre_hook(run_elsewhere)
+    found = layer_features(module, input_ids=ids)
+    assert runs and list(found) == list(wanted)
+    assert all(torch.equal(found[key], wanted[key]) for key in wanted)
+
+
+def test_replaced_body_is_located_again(tmp_path: Path) -> None:
+    """
+    本体を層の数が違うものに入れ替えた後は, 番号と層の対応を確かめ直すことを確か
+    める関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    config = make_body("bert")[1].config
+    transformers.BertForSequenceClassification(config).save_pretrained(
+        tmp_path
+    )
+    module = build("hf.AutoModelForSequenceClassification", tmp_path)
+    ids = torch.randint(1, 20, (2, 5))
+    assert list(layer_features(module, input_ids=ids)) == [0, 1, 2, 3]
+    shorter = type(config)(**{**config.to_dict(), "num_hidden_layers": 2})
+    module.model.bert = transformers.BertModel(shorter).eval()
+    assert list(layer_features(module, input_ids=ids)) == [0, 1, 2]
+
+
 def test_channels_are_found_in_any_unit(tmp_path: Path) -> None:
     """
     特徴を最後の次元に並べる画像のモデルでは, 画像の部品でなくても, 全ての層を画
@@ -428,9 +522,23 @@ def test_sound_mask_is_moved_to_steps(tmp_path: Path) -> None:
                           hidden[1, :steps].mean(dim=0)])
     assert torch.allclose(found[3], wanted, atol=1e-6)
 
+    # 長さを直す関数が無いモデルと, 途中の層だけ刻みの数が違うモデル
     body = SimpleNamespace(model=nn.Identity())
     with pytest.raises(LayerError, match="余白を除けません"):
-        used_positions(body, torch.ones(2, 400), hidden)
+        used_positions(body, given["attention_mask"], hidden)
+    transformers.SEWModel(transformers.SEWConfig(
+        **SIZES, **CONVS, squeeze_factor=2
+    )).save_pretrained(tmp_path / "sew")
+    module = build("hf.AutoAudioModel", tmp_path / "sew")
+    with pytest.raises(LayerError, match="余白を除けません"):
+        layer_features(module, **given)
+
+    # 余白が無ければ, マスクを付けても付けなくても同じ
+    waves = given["input_values"]
+    whole = layer_features(module, input_values=waves)
+    masked = layer_features(module, input_values=waves,
+                            attention_mask=torch.ones(2, 400))
+    assert all(torch.equal(masked[key], whole[key]) for key in whole)
 
 
 def test_wrong_inputs_stop_like_forward(tmp_path: Path) -> None:
