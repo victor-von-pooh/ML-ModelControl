@@ -2023,7 +2023,8 @@ class TextFeatures(nn.Module):
 
     def __init__(
         self, model_name: str, pretrained: bool = True,
-        revision: str = "main", local_files_only: bool = False
+        revision: str = "main", local_files_only: bool = False,
+        layer: Optional[int] = None
     ):
         # 親クラスのコンストラクタを呼び出す
         super(TextFeatures, self).__init__()
@@ -2031,14 +2032,14 @@ class TextFeatures(nn.Module):
         # 文のまとめ方は, 配布元の設定に従う. 使えないモデルは, 重みを読む前に
         # 止める. 推論のときも同じ計算になるように, 重みと一緒に保存する
         self.model_name = model_name
-        way = self.read_way(revision, local_files_only)
+        way = self.read_way(revision, local_files_only, layer is not None)
         self.register_buffer("way", torch.tensor(self.WAYS.index(way)))
 
         # 文のモデルの本体を読み込む. 配布元の重みに無い層は乱数のままなので,
         # 公開の特徴として使えない. ここで使わない最後の層 (pooler) は除く
         self.body = HuggingFaceModel(
             "AutoTextModel", model_name, pretrained, revision,
-            local_files_only, find_missing=True
+            local_files_only, find_missing=True, layer=layer
         )
         refuse_fresh(model_name, [
             name for name in self.body.missing if "pooler" not in name
@@ -2054,7 +2055,9 @@ class TextFeatures(nn.Module):
             )
         self.words, self.limit = self.sizes_of(self.body.model)
 
-    def read_way(self, revision: str, local_files_only: bool) -> str:
+    def read_way(
+        self, revision: str, local_files_only: bool, picked: bool
+    ) -> str:
         """
         文 1 つを 1 つの数の並びにまとめる方法を, 配布元の設定から決める関数
 
@@ -2066,6 +2069,8 @@ class TextFeatures(nn.Module):
             モデルのリビジョン
         local_files_only: bool
             手元のファイルだけを使うか
+        picked: bool
+            使う層を番号で選んでいるか
 
         Returns
         ----------
@@ -2076,8 +2081,8 @@ class TextFeatures(nn.Module):
         Raises
         ----------
         ValueError
-            画像と文を比べるモデルの場合と, この部品で計算できないまとめ方の場
-            合
+            画像と文を比べるモデルの場合と, 層の番号を選ばずに, まとめた後に別
+            の層を通すモデルを使う場合と, この部品で計算できないまとめ方の場合
         """
         # 名前の間違いと接続の失敗は, 先にモデルの設定を読んで見分ける
         transformers = importlib.import_module("transformers")
@@ -2098,14 +2103,30 @@ class TextFeatures(nn.Module):
             "modules.json", revision, local_files_only
         ) or []
         kinds = [str(step.get("type")).split(".")[-1] for step in steps]
-        others = [kind for kind in kinds
-                  if kind not in ("Transformer", "Pooling", "Normalize")]
-        if others:
+        cut = kinds.index("Pooling") + 1 if "Pooling" in kinds else len(kinds)
+        before, after = (
+            [kind for kind in part
+             if kind not in ("Transformer", "Pooling", "Normalize")]
+            for part in (kinds[:cut], kinds[cut:])
+        )
+        other = (
+            "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2 のよう"
+            "な別の文のモデルを選んでください。"
+        )
+        if before:
             raise ValueError(
-                f"{self.model_name} は、文をまとめた後に {others[0]} という層を"
-                "通すモデルなので、この部品では使えません。sentence-transformer"
-                "s/paraphrase-multilingual-MiniLM-L12-v2 のような別の文のモデル"
-                "を選んでください。"
+                f"{self.model_name} は、{before[0]} という部品で文を読むモデルな"
+                f"ので、この部品では使えません。{other}"
+            )
+
+        # まとめた後の層は, 最後の層の値を受け取るように学習されている. 番号で選
+        # んだときに欲しいのはその層の値なので, 後の層を通さなくてよい
+        if after and not picked:
+            raise ValueError(
+                f"{self.model_name} は、文をまとめた後に {after[0]} という層を"
+                "通すモデルなので、配布元と同じ特徴を計算できません。その層を通"
+                "す前の特徴でよければ、layer に層の番号を書くと使えます。配布元"
+                f"と同じ特徴が要るなら、{other}"
             )
         if "Pooling" not in kinds:
             return "mean"
@@ -2295,12 +2316,13 @@ class TextFeatures(nn.Module):
         ----------
         found: dict
             features (件数, 長さ, 特徴. 足した所は 0) と summary (件数, 特徴).
-            長さを 1 にそろえる段は通さない
+            長さを 1 にそろえる段は通さない. 途中の層を選ぶと, その層の値を同
+            じ方法でまとめる
 
         Raises
         ----------
         ValueError
-            モデルに渡せない値の場合
+            モデルに渡せない値の場合と, 選んだ番号の層が無い場合
         """
         self.check_text(text)
         numbers, mask = text[:, 0].long(), text[:, 1].long()
@@ -2571,12 +2593,14 @@ def load_huggingface_units() -> None:
     register(UnitSpec(
         name="hf.TextFeatures", category="huggingface",
         source="transformers", params=[
-            ParamSpec(**vars(param)) for param in HUGGINGFACE_PARAMS
+            ParamSpec(**vars(param))
+            for param in [*HUGGINGFACE_PARAMS, LAYER_PARAM]
         ],
         description=(
             "Hugging Face の文のモデル (sentence-transformers のモデル、BERT な"
             "ど) から特徴を取り出す部品。データの分析で番号にした文を受け取り、"
-            "文 1 つにつき 1 つの数の並びを返す。まとめ方は配布元の設定に従う"
+            "文 1 つにつき 1 つの数の並びを返す。まとめ方は配布元の設定に従う。"
+            "途中の層を選んだときも、同じ方法でまとめる"
         ),
         inputs=[PortSpec("text", "文の番号とマスク (件数, 2, 長さ) の int64")],
         outputs=[

@@ -197,6 +197,49 @@ def test_summary_follows_the_source(
     assert len({tuple(row.tolist()) for row in found["summary"]}) == 3
 
 
+def test_layers_are_picked(tmp_path: Path) -> None:
+    """
+    途中の層を番号で選ぶと, その層の値を同じ方法でまとめ, 最後の層の番号では書
+    かないときと同じ値になることを確かめる関数. 重みの名前は番号で変わらない
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    source, text = save_reader(tmp_path, way="cls"), words()
+    with torch.no_grad():
+        rows = source(
+            input_ids=text[:, 0], attention_mask=text[:, 1],
+            output_hidden_states=True
+        ).hidden_states
+        parts = [TextFeatures(str(tmp_path), layer=layer).eval()
+                 for layer in (0, 1, 2, None)]
+        found = [part(text) for part in parts]
+    names = {"way", *(f"body.model.{name}" for name in source.state_dict())}
+    assert len(rows) == 3
+    assert all({*part.state_dict()} == names for part in parts)
+    for row, item in zip(rows, found):
+        assert torch.allclose(item["summary"], row[:, 0], atol=1e-6)
+    assert torch.equal(found[2]["summary"], found[3]["summary"])
+    assert not torch.allclose(found[1]["summary"], found[2]["summary"],
+                              atol=1e-3)
+    with pytest.raises(ValueError, match="書けるのは 0 から 2 まで"):
+        TextFeatures(str(tmp_path), layer=3).eval()(text)
+
+    # まとめた後に別の層を通すモデルも, 番号を選べば使える. 後の層は通さない
+    write_way(tmp_path, {"pooling_mode": "cls"}, "Dense")
+    with torch.no_grad():
+        kept = TextFeatures(str(tmp_path), layer=1).eval()(text)
+    assert torch.equal(kept["summary"], found[1]["summary"])
+    with pytest.raises(ValueError, match="layer に層の番号を書くと使えます"):
+        TextFeatures(str(tmp_path))
+
+
 def test_padding_does_not_matter(tmp_path: Path) -> None:
     """
     長さをそろえるために足した番号と, そろえる長さを変えても, 同じ文の特徴が変わ
@@ -410,6 +453,7 @@ def test_registry(tmp_path: Path) -> None:
     for path in tmp_path.glob("*.safetensors"):
         path.unlink()
     unit = get_unit("hf.TextFeatures")
+    assert unit.params[-1].name == "layer"
     assert [port.name for port in unit.inputs] == ["text"]
     assert [port.name for port in unit.outputs] == ["features", "summary"]
     module = unit.builder(model_name=str(tmp_path), **unit.offline).eval()
