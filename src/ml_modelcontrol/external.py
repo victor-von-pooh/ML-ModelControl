@@ -281,9 +281,16 @@ LAYER_PARAM = ParamSpec(
     description=(
         "何番目の層の出力を使うか。0 は最初の層に入る前 (埋め込みの直後)、n は "
         "n 番目の層の後。書かなければ最後の層。ResNet や Swin のように段を"
-        "重ねるモデルでは段を数える。timm のモデルは 0 を選べず、1 から数える"
+        "重ねるモデルでは段を数える。0 を選べないモデルや、何番目の層かを確かめ"
+        "られないので layer を使えないモデルもある"
     )
 )
+
+
+# 選んだ層を使えないときのエラー. 画像の大きさや音の長さの案内に書き換えられない
+# ように, ほかのエラーと見分ける
+class LayerError(ValueError):
+    pass
 
 
 # Hugging Face のモデルを, 定義のポートで呼べるようにする入れ物
@@ -300,11 +307,12 @@ class HuggingFaceModel(nn.Module):
 
         # 何番目の層の出力を使うかを保存 (None なら最後の層)
         if layer is not None and layer < 0:
-            raise ValueError(
+            raise LayerError(
                 f"layer には 0 以上の番号を書いてください (今は {layer} です)。"
                 "最後の層を使うときは、layer を書かないでください。"
             )
         self.layer = layer
+        self.place: Optional[dict] = None
 
         # 配布元の重みに無く, 乱数のままになった重みの名前を調べるか
         self.find_missing = find_missing
@@ -446,11 +454,11 @@ class HuggingFaceModel(nn.Module):
 
         Raises
         ----------
-        ValueError
+        LayerError
             途中の層の出力を返さないモデルの場合
         """
-        # 途中の出力を頼む引数を受け取らないモデルの確認. timm のモデルは,
-        # 途中の特徴を返す関数を持つものだけが使える
+        # 途中の層の出力を返すように指定する引数を受け取らないモデルの確認.
+        # timm のモデルは, 途中の特徴を返す関数を持つものだけが使える
         inspect = importlib.import_module("inspect")
         accepted = inspect.signature(self.model.forward).parameters.values()
         backbone = getattr(self.model, "timm_model", None)
@@ -461,7 +469,7 @@ class HuggingFaceModel(nn.Module):
             backbone is not None
             and not hasattr(backbone, "forward_intermediates")
         ):
-            raise ValueError(
+            raise LayerError(
                 "このモデルは途中の層の出力を返さないので、layer を使えません。"
                 "layer を書かずに最後の層を使うか、別のモデルを選んでください。"
             )
@@ -473,14 +481,437 @@ class HuggingFaceModel(nn.Module):
                 if getattr(module, name, None):
                     setattr(module, name, 0.0)
 
-    def pick_layer(self, outputs: Any) -> Any:
+    @staticmethod
+    def first_tensor(value: Any) -> Optional[torch.Tensor]:
         """
-        モデルの出力のうち, 選んだ層の出力だけを残す関数
+        層の入力か出力から, 特徴の tensor を取り出す関数
 
         Parameters
         ----------
+        value: Any
+            tensor か, tensor が入った並びか辞書 (入れ子でもよい)
+
+        Returns
+        ----------
+        found: Optional[torch.Tensor]
+            始めの小数の tensor (無ければ None)
+        """
+        found = None
+        if isinstance(value, torch.Tensor):
+            found = value if value.is_floating_point() else None
+        elif isinstance(value, (dict, list, tuple)):
+            items = value.values() if isinstance(value, dict) else value
+            found = next((
+                item for item in map(HuggingFaceModel.first_tensor, items)
+                if item is not None
+            ), None)
+
+        return found
+
+    @staticmethod
+    def same_features(first: Any, second: Any, exact: bool = False) -> bool:
+        """
+        2 つの特徴が, 次元の並べ方のほかは同じかを返す関数
+
+        Parameters
+        ----------
+        first: Any
+            層が出した特徴 (件数の後が, 系列と特徴か, 高さと幅と特徴か, 特徴と
+            高さと幅). 系列の先頭には, 位置に当たらない印があってもよい
+        second: Any
+            モデルが返した途中の特徴
+        exact: bool = False
+            メモリの同じ場所を指すときだけ同じとみなすか. False の場合は, 写した
+            ものも値を比べて同じとみなす
+
+        Returns
+        ----------
+        same: bool
+            同じなら True (tensor でなければ False)
+        """
+        if not (
+            isinstance(first, torch.Tensor)
+            and isinstance(second, torch.Tensor)
+        ):
+            return False
+        if exact:
+            same = (
+                first.data_ptr() == second.data_ptr()
+                and first.numel() == second.numel()
+            )
+            return same
+        views = [first]
+        if first.ndim == 4 and second.ndim == 4:
+            views.append(first.permute(0, 3, 1, 2))
+        elif first.ndim == 4 and second.ndim == 3:
+            views = [first.flatten(2).transpose(1, 2), first.flatten(1, 2)]
+        elif first.ndim == 3 and second.ndim == 3:
+            # 件数を 2 番目の次元に置いて計算するモデル (XLNet など)
+            views.append(first.transpose(0, 1))
+        elif first.ndim == 3 and second.ndim == 4:
+            height, width = second.shape[2:]
+            if first.shape[1] >= height * width:
+                views = [
+                    first[:, -height * width:].transpose(1, 2).unflatten(
+                        2, (height, width)
+                    )
+                ]
+        same = any(
+            view.shape == second.shape and torch.equal(view, second)
+            for view in views
+        )
+
+        return same
+
+    def trial_inputs(self, given: dict) -> dict:
+        """
+        層の値を見分けるために計算する, 1 件の入力を作る関数
+
+        渡された値のままだと, 音の無い波形や真っ黒な画像で, どの層の出力も同じ
+        値になって見分けられないことがあるので, 形だけを使う. 画像と音は 0 か
+        ら 1 に散らばる決まった値, 単語の番号は語彙の始めから順の番号, 文の印は全
+        ての単語を使う値にする
+
+        Parameters
+        ----------
+        given: dict
+            モデルに渡す入力
+
+        Returns
+        ----------
+        trial: dict
+            同じ形で, 件数だけが 1 の入力
+        """
+        trial = {}
+        for name, value in given.items():
+            shape = torch.Size((1, *value.shape[1:]))
+            order = torch.arange(shape.numel()).reshape(shape)
+            if name == "attention_mask":
+                made = torch.ones(shape)
+            elif value.is_floating_point():
+                # 乱数を作ると torch.vmap の中で止まるので, 順の番号から 0 から
+                # 1 の間に散らばる値を計算する
+                made = torch.sin(order.double() * 12.9898) * 43758.5453
+                made = made - made.floor()
+            else:
+                words = getattr(self.model.config, "vocab_size", None)
+                made = order % (words if name == "input_ids" and words else 1)
+            trial[name] = made.to(dtype=value.dtype, device=value.device)
+
+        return trial
+
+    def watch_layers(self, lists: dict, trial: dict) -> tuple[dict, Any]:
+        """
+        層を並べた部品の, 呼ばれた順の入力と出力を集める関数
+
+        学習の状態でも値が揺れないように, 評価の状態で計算する. 重みも乱数の状
+        態も変えない
+
+        Parameters
+        ----------
+        lists: dict
+            並びの名前から, 層の部品の並びへの辞書
+        trial: dict
+            計算する 1 件の入力
+
+        Returns
+        ----------
+        calls: dict
+            並びの名前から, (入力, 出力) の並びへの辞書
         outputs: Any
-            途中の層の出力も返すように呼んだ, transformers のモデルの出力
+            途中の層の出力も入ったモデルの出力
+        """
+        calls: dict = {name: [] for name in lists}
+        handles = []
+        for name, layers in lists.items():
+            def keep(
+                layer: Any, args: Any, kwargs: Any, output: Any,
+                name: str = name
+            ) -> None:
+                source = self.first_tensor(args)
+                if source is None:
+                    source = self.first_tensor(kwargs)
+                calls[name].append((source, self.first_tensor(output)))
+
+            handles += [
+                layer.register_forward_hook(keep, with_kwargs=True)
+                for layer in dict.fromkeys(layers)
+            ]
+        states = [(item, item.training) for item in self.model.modules()]
+        self.model.eval()
+        try:
+            with torch.no_grad():
+                outputs = self.model(**trial, output_hidden_states=True)
+        finally:
+            for handle in handles:
+                handle.remove()
+            for item, training in states:
+                item.training = training
+
+        return calls, outputs
+
+    def locate_layers(self, given: dict) -> dict:
+        """
+        モデルが返す途中の層の出力の並びが, 何番目の層のものかを確かめる関数
+
+        並びの始めは, モデルによって最初の層に入る前か 1 番目の層の後かが違い,
+        設定や並びの長さだけでは見分けられない. 層が実際に出した値と照らし合わ
+        せて決め, 決められなければ推測せずに断る
+
+        Parameters
+        ----------
+        given: dict
+            モデルに渡す入力
+
+        Returns
+        ----------
+        place: dict
+            first (選べる始めの番号), last (最後の層の番号), shift (番号に足す
+            と並びの中の位置になる数), head (timm のモデルの層の部品の名前の,
+            番号の前の部分. ほかは None)
+
+        Raises
+        ----------
+        LayerError
+            途中の層の出力が無い場合と, 何番目の層のものかを決められない場合
+        """
+        backbone = getattr(self.model, "timm_model", None)
+        if backbone is None:
+            # 段ごとに層の並びを分けて持つモデルでは, 全ての段の層をつないだ並び
+            # (PVT など) と, 段の終わりの層だけの並び (PoolFormer など) を候補
+            # にする
+            kind = torch.nn.ModuleList
+            lists = {}
+            for name, module in self.model.named_modules():
+                if not isinstance(module, kind) or not len(module):
+                    continue
+                if all(isinstance(part, kind) and len(part)
+                       for part in module):
+                    lists[f"{name} (層)"] = [
+                        layer for part in module for layer in part
+                    ]
+                    lists[f"{name} (段)"] = [part[-1] for part in module]
+                else:
+                    lists[name] = list(module)
+        else:
+            lists = self.timm_layers(backbone)
+
+        # 段の間の縮小だけをする部品が混ざる並び (SwiftFormer など) は, 番号が段
+        # の数と合わないので使わない
+        between = ("Embedding", "Embeddings", "PatchEmbed", "Downsample",
+                   "PatchMerging")
+        lists = {
+            name: layers for name, layers in lists.items()
+            if not any(
+                type(layer).__name__.endswith(between) for layer in layers
+            )
+        }
+        trial = self.trial_inputs(given)
+        calls, outputs = self.watch_layers(lists, trial)
+        hidden = list(getattr(outputs, "hidden_states", None) or [])
+        if not hidden:
+            raise LayerError(
+                "このモデルは途中の層の出力を返さないので、layer を使えません。"
+                "layer を書かずに最後の層を使うか、別のモデルを選んでください。"
+            )
+
+        # 層の並びごとに, 途中の出力と全て合う位置のずれを探す. 最後の層の出力
+        # は, 最後の正規化を通した値に替わっていることがあるので比べない. 重みが
+        # 0 に近いとどの層の値も同じになるので, 先にメモリの場所で見分け, 写した
+        # 値を返すモデルだけ値を比べる
+        found: list = []
+        for exact in (True, False):
+            for name, items in calls.items():
+                if backbone is not None:
+                    shifts = [0] if self.timm_matches(
+                        backbone, name, items, hidden, exact
+                    ) else []
+                else:
+                    shifts = [
+                        shift for shift in (0, -1)
+                        if self.shift_fits(
+                            items, hidden, shift, outputs, exact
+                        )
+                    ]
+                found += [(len(items), shift, name) for shift in shifts]
+            if found:
+                break
+        longest = [
+            item for item in found if item[0] == max(row[0] for row in found)
+        ]
+        if len({item[:2] for item in longest}) != 1:
+            raise LayerError(
+                "このモデルが返す途中の値は、何番目の層の出力かを確かめられない"
+                "ので、layer を使えません。layer を書かずに最後の層を使うか、"
+                "別のモデルを選んでください。"
+            )
+
+        # 並びの始めが, 最初の層に入る値と違うか, 渡した入力そのもののモデルでは,
+        # 0 を選べない
+        last, shift, name = longest[0]
+        source = calls[name][0][0]
+        first = 0 if source is not None and (
+            backbone is not None
+            or shift == 0 and self.same_features(source, hidden[0])
+        ) and not any(
+            self.same_features(source, value) for value in trial.values()
+        ) else 1
+        place = {
+            "first": first, "last": last, "shift": shift,
+            "head": name if backbone is not None else None
+        }
+
+        return place
+
+    def shift_fits(
+        self, items: list, hidden: list, shift: int, outputs: Any,
+        exact: bool
+    ) -> bool:
+        """
+        番号にずれを足した位置の途中の出力が, どの層でも合うかを返す関数
+
+        Parameters
+        ----------
+        items: list
+            層の (入力, 出力) の, 呼ばれた順の並び
+        hidden: list
+            モデルが返した途中の層の出力
+        shift: int
+            番号に足す数 (0 なら始めが最初の層に入る前, -1 なら 1 番目の層の後)
+        outputs: Any
+            モデルの出力
+        exact: bool
+            same_features と同じ
+
+        Returns
+        ----------
+        fits: bool
+            最後の層の前までの全てが合い, 並びの後ろに別の値が無ければ True
+        """
+        count = len(items)
+        if not count or len(hidden) < count + shift:
+            return False
+        # 値を比べるときは, 途中の値が互いに違わないと位置を見分けられない
+        used = hidden[:count + shift]
+        if not exact and any(
+            self.same_features(value, after)
+            for value, after in zip(used, used[1:])
+        ):
+            return False
+        # 層が 1 つだけなら比べる途中の出力が無いので, 入力で確かめる
+        if count == 1:
+            fits = shift == 0 and self.same_features(
+                items[0][0], hidden[0], exact
+            )
+        else:
+            fits = all(
+                self.same_features(
+                    items[number - 1][1], hidden[number + shift], exact
+                )
+                for number in range(1, count)
+            )
+        ends = [items[-1][1], getattr(outputs, "last_hidden_state", None)]
+        fits = fits and all(
+            any(self.same_features(end, extra) for end in ends)
+            for extra in hidden[count + shift + 1:]
+        )
+
+        return fits
+
+    @staticmethod
+    def timm_layers(backbone: Any) -> dict:
+        """
+        timm のモデルの, 番号の付いた層か段の部品を並べる関数
+
+        Parameters
+        ----------
+        backbone: Any
+            timm のモデル
+
+        Returns
+        ----------
+        lists: dict
+            名前の番号の前の部分 (blocks. や layer など) から, 番号の順に並べた
+            部品への辞書. 決められなければ空
+        """
+        re = importlib.import_module("re")
+        split = re.compile(r"(.*?)(\d+)")
+        names = [
+            split.fullmatch(str(item["module"]))
+            for item in getattr(backbone, "feature_info", None) or []
+        ]
+        heads = [item.group(1) for item in names if item]
+        head = max(heads, key=heads.count, default=None)
+        numbered = {
+            int(item.group(2)): module
+            for name, module in backbone.named_modules()
+            if (item := split.fullmatch(name)) and item.group(1) == head
+        }
+
+        # 番号が続いていて, どれも中に部品を持つものだけを層とみなす (畳み込みと
+        # 活性化関数を 1 列に並べたモデルでは, 層の区切りが決まらない)
+        order = sorted(numbered)
+        whole = bool(order) and order == list(
+            range(order[0], order[0] + len(order))
+        ) and all(list(module.children()) for module in numbered.values())
+        lists = {head: [numbered[key] for key in order]} if whole else {}
+
+        return lists
+
+    def timm_matches(
+        self, backbone: Any, head: str, items: list, hidden: list,
+        exact: bool
+    ) -> bool:
+        """
+        timm のモデルの層の出力が, timm が返す途中の特徴と合うかを返す関数
+
+        Parameters
+        ----------
+        backbone: Any
+            timm のモデル
+        head: str
+            層の名前の, 番号の前の部分
+        items: list
+            層の (入力, 出力) の, 呼ばれた順の並び
+        hidden: list
+            timm が返した途中の特徴
+        exact: bool
+            same_features と同じ
+
+        Returns
+        ----------
+        matches: bool
+            どの層も 1 回ずつ呼ばれ, 名前の合う途中の特徴が 1 つ以上あって, 全て
+            同じなら True
+        """
+        layers = self.timm_layers(backbone)[head]
+        names = [str(item["module"]) for item in backbone.feature_info]
+        modules = dict(backbone.named_modules())
+        # 最後の段の値は, 最後の正規化を通した値に替わっていることがあるので比べ
+        # ない. ほかに比べる段が無ければ, 確かめられないとみなす
+        pairs = [
+            (index, value) for name, value in zip(names, hidden)
+            for index, layer in enumerate(layers[:-1])
+            if modules.get(name) is layer
+        ]
+        matches = (
+            len(items) == len(layers) and len(names) == len(hidden)
+            and bool(pairs) and all(
+                self.same_features(items[index][1], value, exact)
+                for index, value in pairs
+            )
+        )
+
+        return matches
+
+    def run_layer(self, kwargs: dict) -> Any:
+        """
+        モデルを計算し, 選んだ層の出力だけを残す関数
+
+        Parameters
+        ----------
+        kwargs: dict
+            モデルに渡す入力
 
         Returns
         ----------
@@ -490,45 +921,101 @@ class HuggingFaceModel(nn.Module):
 
         Raises
         ----------
-        ValueError
-            途中の層の出力が無い場合と, 番号の層が無い場合
+        LayerError
+            locate_layers と同じ場合と, 番号の層が無い場合
         """
-        hidden = getattr(outputs, "hidden_states", None)
-        if not hidden:
-            raise ValueError(
-                "このモデルは途中の層の出力を返さないので、layer を使えません。"
-                "layer を書かずに最後の層を使うか、別のモデルを選んでください。"
+        # 番号と層の対応は, 始めの 1 回だけ確かめる
+        if self.place is None:
+            self.place = self.locate_layers(kwargs)
+        place = self.place
+        if not place["first"] <= self.layer <= place["last"]:
+            raise LayerError(
+                f"このモデルの layer に書けるのは {place['first']} から "
+                f"{place['last']} までです (今は {self.layer} です)。"
+                f"{place['last']} が最後の層です。"
             )
 
-        # 並びの始めは埋め込みの直後. timm のモデルの並びには埋め込みの直後が
-        # 無く, 1 つ目の層 (か段) の後から始まる
-        first = 0 if getattr(self.model, "timm_model", None) is None else 1
-        last = first + len(hidden) - 1
-        if not first <= self.layer <= last:
-            raise ValueError(
-                f"このモデルの layer に書けるのは {first} から {last} までです "
-                f"(今は {self.layer} です)。{last} が最後の層です。"
-            )
+        # 最後の層の番号では, layer を書かないときと同じ値を返す. 途中の出力の並
+        # びの最後は, モデルと transformers の版によって最後の正規化の前か後かが
+        # 違い, そのまま返すと, 同じ層なのに書き方で値が変わるため
+        if self.layer == place["last"]:
+            outputs = self.model(**kwargs)
+            return outputs
 
-        # 最後の層の番号では, layer を書かないときと同じ値を返す. 並びの最後は
-        # モデルと transformers の版によって最後の正規化の前か後かが違い, その
-        # まま返すと, 同じ層なのに書き方で値が変わるため
+        # timm は, 途中の特徴から先頭の印を外して返すので, 最後の層と同じ形になる
+        # ように, 層の出力をそのまま使う
+        if place["head"] is not None:
+            kept: list = []
+            layers = self.timm_layers(self.model.timm_model)[place["head"]]
+            handle = layers[max(self.layer - 1, 0)].register_forward_hook(
+                lambda layer, args, kwargs, output: kept.append(
+                    self.first_tensor(output if self.layer else [args, kwargs])
+                ), with_kwargs=True
+            )
+            try:
+                outputs = self.model(**kwargs)
+            finally:
+                handle.remove()
+            value, others = kept[0], []
+        else:
+            outputs = self.model(**kwargs, output_hidden_states=True)
+            others = list(outputs.hidden_states)
+            value = others[self.layer + place["shift"]]
+        value = self.match_layout(
+            value, others, outputs.last_hidden_state,
+            kwargs.get("pixel_values")
+        )
         result = importlib.import_module("transformers.modeling_outputs")
-        if self.layer == last:
-            return result.BaseModelOutputWithPooling(
-                last_hidden_state=outputs.last_hidden_state,
-                pooler_output=getattr(outputs, "pooler_output", None)
-            )
-
-        # チャンネルを最後に置いた特徴の並べ替え (最後の層は forward で並べ替
-        # える. timm は途中の特徴だけを, 初めから (バッチ, チャンネル, 高さ,
-        # 幅) で返す)
-        value = hidden[self.layer - first]
-        if self.channels_last and first == 0 and value.ndim == 4:
-            value = value.permute(0, 3, 1, 2)
         picked = result.BaseModelOutputWithPooling(last_hidden_state=value)
 
         return picked
+
+    def match_layout(
+        self, value: torch.Tensor, others: list, final: Any,
+        image: Optional[torch.Tensor]
+    ) -> torch.Tensor:
+        """
+        途中の層の画像の特徴の次元を, 最後の層と同じ並べ方にする関数
+
+        Parameters
+        ----------
+        value: torch.Tensor
+            選んだ層の出力
+        others: list
+            ほかの層の出力 (特徴の次元の場所を見分けるのに使う)
+        final: Any
+            最後の層の出力 (並べ替える前)
+        image: Optional[torch.Tensor]
+            渡した画像 (画像のモデルでなければ None)
+
+        Returns
+        ----------
+        value: torch.Tensor
+            縦横に並ぶ特徴は (件数, 特徴, 高さ, 幅). 最後の層が 1 列に並べて返す
+            モデルでは (件数, 位置, 特徴)
+        """
+        if image is None or value.ndim != 4:
+            return value
+
+        # 高さと幅の比が画像と同じになる 2 つの次元を探し, 残りを特徴の次元と
+        # する. 特徴の数が高さや幅と同じ層では決まらないので, ほかの層も見る.
+        # どの層でも決まらなければ, 最後の層と同じとみなす
+        height, width = image.shape[2:]
+        ends = []
+        for item in [value, *others]:
+            if item.ndim != 4:
+                continue
+            front, back = (
+                abs(rows * width / height - columns) <= 1
+                for rows, columns in (item.shape[2:], item.shape[1:3])
+            )
+            ends += [back] if front != back else []
+        if ends[0] if ends else self.channels_last:
+            value = value.permute(0, 3, 1, 2)
+        if isinstance(final, torch.Tensor) and final.ndim == 3:
+            value = value.flatten(2).transpose(1, 2)
+
+        return value
 
     def read_model(
         self, model_cls: Any, place: str, **options: Any
@@ -864,9 +1351,11 @@ class HuggingFaceModel(nn.Module):
         Raises
         ----------
         ValueError
-            文か画像の部品で音声のモデルを読んだ場合, 音声のモデルに受け取る
-            名前 (input_values か input_features) の入力だけがつながっていない
-            場合, 選んだ番号の層が無い場合
+            文か画像の部品で音声のモデルを読んだ場合と, 音声のモデルに
+            受け取る名前 (input_values か input_features) の入力だけが
+            つながっていない場合
+        LayerError
+            選んだ番号の層を使えない場合
         """
         # 音声のモデルを読んだ文か画像の部品は, 音声の部品への案内
         audio = {"input_values": input_values,
@@ -924,21 +1413,21 @@ class HuggingFaceModel(nn.Module):
             if encoded is not None:
                 kwargs.pop(sources[0])
                 kwargs["encoder_outputs"] = encoded
-        if self.layer is not None:
-            kwargs["output_hidden_states"] = True
-        outputs = self.model(**kwargs)
+        outputs = (
+            self.model(**kwargs) if self.layer is None
+            else self.run_layer(kwargs)
+        )
 
         # チャンネルを最後に置いた特徴は, 他の画像のモデルと同じ (バッチ,
         # チャンネル, 高さ, 幅) に並べ替え (後ろの部品が次元を取り違えて
         # も, エラーにならないことがあるため)
-        if self.channels_last and outputs.last_hidden_state.ndim == 4:
+        last = self.layer is None or self.layer == self.place["last"]
+        if self.channels_last and last and (
+            outputs.last_hidden_state.ndim == 4
+        ):
             outputs.last_hidden_state = (
                 outputs.last_hidden_state.permute(0, 3, 1, 2)
             )
-
-        # 選んだ層の出力だけを残す (残りの層の値は, ここで手放す)
-        if self.layer is not None:
-            outputs = self.pick_layer(outputs)
 
         return outputs
 
@@ -1160,6 +1649,9 @@ class ImageFeatures(nn.Module):
         height, width = image.shape[2:]
         try:
             outputs = self.body(pixel_values=values)
+        except LayerError:
+            # 番号の間違いは, 画像の大きさの案内に書き換えない
+            raise
         except (AssertionError, RuntimeError, ValueError) as error:
             # 決まった大きさの画像だけを受け取るモデル
             if (height, width) == self.size:
@@ -1465,6 +1957,9 @@ class AudioFeatures(nn.Module):
         length = wave.shape[1]
         try:
             outputs = self.body(**{self.main: self.extracted(wave)})
+        except LayerError:
+            # 番号の間違いは, 音の長さの案内に書き換えない
+            raise
         except (RuntimeError, ValueError) as error:
             # 0.1 秒より短い音は, 層を重ねる途中で刻みが無くなることがある
             if length >= self.rate // 10:
