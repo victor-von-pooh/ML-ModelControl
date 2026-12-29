@@ -152,12 +152,15 @@ class Field:
 class Draft:
     # 書きかけの定義のノードと, 使った名前 (入力の名前を含む). complex なら,
     # 途中の値も重みも複素数にする. fine は, 画像や波形を縮めながら読むときの,
-    # 一番細かい段のチャンネルの数
+    # 一番細かい段のチャンネルの数. numbers は, つないだ数の並びと座標. told は,
+    # それを全ての段に渡すときの, 全結合の層を通した特徴
     width: int
     depth: int
     activation: str
     complex: bool = False
     fine: int = 0
+    numbers: Optional[Feature] = None
+    told: Optional[Feature] = None
     nodes: dict[str, dict] = field(default_factory=dict)
     taken: set[str] = field(default_factory=set)
 
@@ -233,13 +236,34 @@ class Draft:
         """
         if self.complex:
             unit, activation = as_complex(unit), "complex.Cardioid"
+        node = self.activate(
+            f"{name}_act", self.add(name, unit, source, **params), activation
+        )
+
+        return node
+
+    def activate(self, name: str, source: str, activation: str) -> str:
+        """
+        活性化関数を足す関数
+
+        Parameters
+        ----------
+        name: str
+            活性化関数の名前
+        source: str
+            入力元の名前
+        activation: str
+            活性化関数の部品の名前
+
+        Returns
+        ----------
+        node: str
+            活性化関数のノードの名前
+        """
         inside = {"frequency": SINE_FREQUENCY} if (
             activation == "op.Sine"
         ) else {}
-        node = self.add(
-            f"{name}_act", activation, self.add(name, unit, source, **params),
-            **inside
-        )
+        node = self.add(name, activation, source, **inside)
 
         return node
 
@@ -511,6 +535,8 @@ def write_heads(
     heads: dict[str, str]
         出すものの名前ごとの, 値を出すノードの名前
     """
+    if deep_axes(received, produced):
+        tell_numbers(draft, received)
     fields = read_fields(draft, received, produced)
     clouds = {
         part.name: read_points(draft, part)
@@ -1242,6 +1268,30 @@ def field_axes(parts: list[Part]) -> set[int]:
     return axes
 
 
+def deep_axes(received: list[Part], produced: list[Part]) -> set[int]:
+    """
+    段を畳み込みで読み直す課題の, 空間の軸の数を返す関数
+
+    Parameters
+    ----------
+    received: list[Part]
+        受け取るもの
+    produced: list[Part]
+        出すもの
+
+    Returns
+    ----------
+    axes: set[int]
+        受け取るものと出すもののどちらにもある, 1 か 2 の軸の数. 読み直さない
+        課題 (複素数を受け取るものと, 3 次元の格子を含む) では空
+    """
+    if any(part.complex for part in received):
+        return set()
+    axes = (field_axes(received) & field_axes(produced)) - {3}
+
+    return axes
+
+
 def enter_part(draft: Draft, part: Part) -> str:
     """
     受け取るものを, 最初の層が読める値にする関数
@@ -1415,7 +1465,8 @@ def refine_level(draft: Draft, name: str, feature: Feature) -> Feature:
     大きさを消すので入れない. 複素数の特徴は, 読み直しても誤差がほとんど変わ
     らず, 計算の時間だけが延びるので, そのまま返す. 3 次元の格子は, 層を増やす
     と学習の途中で誤差が跳ね上がることがあり, 位置の数が DEEP_CELLS より多い段
-    は, メモリが足りなくなるので, どちらもそのまま返す
+    は, メモリが足りなくなるので, どちらもそのまま返す. 数の並びや座標もあれば,
+    1 つ目の畳み込みの後で全ての位置に足す
 
     Parameters
     ----------
@@ -1440,9 +1491,13 @@ def refine_level(draft: Draft, name: str, feature: Feature) -> Feature:
         "in_channels": feature.channels, "out_channels": feature.channels,
         "kernel_size": 3, "padding": 1
     }
-    inside = draft.layer(
-        f"{name}_refine1", unit, feature.node, draft.activation, **same
-    )
+    inside = draft.add(f"{name}_refine1", unit, feature.node, **same)
+    if draft.told is not None:
+        spread = spread_vector(
+            draft, f"{name}_told", draft.told, feature.channels, feature.sizes
+        )
+        inside = draft.add(f"{name}_told_add", "op.Add", [inside, spread])
+    inside = draft.activate(f"{name}_refine1_act", inside, draft.activation)
     change = draft.add(f"{name}_refine2", unit, inside, **same)
     refined = Feature(
         draft.add(f"{name}_sum", "op.Add", [feature.node, change]),
@@ -1450,6 +1505,42 @@ def refine_level(draft: Draft, name: str, feature: Feature) -> Feature:
     )
 
     return refined
+
+
+def spread_vector(
+    draft: Draft, name: str, vector: Feature, channels: int,
+    sizes: tuple[int, ...]
+) -> str:
+    """
+    位置の無い特徴を, 段の特徴の全ての位置に足せる形にする関数
+
+    Parameters
+    ----------
+    draft: Draft
+        書きかけの定義 (ノードを足す)
+    name: str
+        ノードの名前の始まり
+    vector: Feature
+        位置の無い特徴
+    channels: int
+        段の特徴のチャンネルの数
+    sizes: tuple[int, ...]
+        段の特徴の空間の大きさ
+
+    Returns
+    ----------
+    node: str
+        空間の軸を 1 にした, 足す値のノードの名前
+    """
+    changed = draft.add(
+        f"{name}_fc", as_complex("nn.Linear") if draft.complex else
+        "nn.Linear", vector.node, in_features=vector.channels,
+        out_features=channels
+    )
+    node = draft.add(f"{name}_whole", "op.Reshape", changed,
+                     shape=[channels, *[1] * len(sizes)])
+
+    return node
 
 
 def axis_value(values: list[int]) -> Union[int, list[int]]:
@@ -1509,9 +1600,7 @@ def fine_channels(
     # 位置が多いと, 一番細かい段の計算が学習の時間のほとんどを占める
     limit = width if cells > WIDE_CELLS else 2 * width
     narrow = min(width, max(8, width // 4))
-    if (field_axes(received) & field_axes(produced)) - {3} and not any(
-        part.complex for part in received
-    ):
+    if deep_axes(received, produced):
         narrow = max(narrow, min(
             width, round(narrow * math.sqrt(FEW_CELLS / cells))
         ))
@@ -1600,6 +1689,73 @@ def read_points(draft: Draft, part: Part) -> str:
     return node
 
 
+def read_numbers(draft: Draft, received: list[Part]) -> Optional[Feature]:
+    """
+    数の並びと座標を, 1 本の並びにそろえてからつなぐ関数
+
+    バッチの前に足した軸を残すため, 軸は後ろから数える
+
+    Parameters
+    ----------
+    draft: Draft
+        書きかけの定義 (ノードを足す)
+    received: list[Part]
+        受け取るもの
+
+    Returns
+    ----------
+    numbers: Optional[Feature]
+        つないだ並び. 数の並びも座標も無ければ None
+    """
+    flats = []
+    for part in received:
+        if part.kind not in ("vector", "coordinate"):
+            continue
+        node = enter_part(draft, part)
+        if not part.shape:
+            node = draft.add(f"{node}_column", "nn.Unflatten", node, dim=-1,
+                             unflattened_size=[-1, 1])
+        elif len(part.shape) > 1:
+            node = draft.add(f"{node}_flat", "nn.Flatten", node,
+                             start_dim=-len(part.shape))
+        flats.append(Feature(node, math.prod(part.shape), ()))
+    numbers = join_features(draft, "numbers", flats) if flats else None
+
+    return numbers
+
+
+def tell_numbers(draft: Draft, received: list[Part]) -> None:
+    """
+    数の並びと座標を全ての段に渡す準備をする関数
+
+    一番粗い段だけに渡すと, 押す量や回す角度のような数で形を大きく動かす課題
+    で, 細かい段が元の位置の形をそのまま出し, 件数や重みの初めの値によっては動
+    きを学べない
+
+    Parameters
+    ----------
+    draft: Draft
+        書きかけの定義 (ノードを足し, numbers と told を入れる)
+    received: list[Part]
+        受け取るもの
+
+    Returns
+    ----------
+    None
+    """
+    draft.numbers = read_numbers(draft, received)
+    if draft.numbers is None:
+        return
+    first = draft.layer(
+        "told1", "nn.Linear", draft.numbers.node, draft.activation,
+        in_features=draft.numbers.channels, out_features=draft.width
+    )
+    draft.told = Feature(draft.layer(
+        "told2", "nn.Linear", first, draft.activation,
+        in_features=draft.width, out_features=draft.width
+    ), draft.width, ())
+
+
 def mix_features(
     draft: Draft, received: list[Part], fields: list[Field],
     clouds: dict[str, str]
@@ -1623,21 +1779,9 @@ def mix_features(
     node: str
         混ぜた特徴 (バッチ, width) のノードの名前
     """
-    # 数の並びと座標は, 1 本の並びにそろえてからそのままつなぐ. バッチの前に
-    # 足した軸を残すため, 軸は後ろから数える
-    flats = []
-    for part in received:
-        if part.kind not in ("vector", "coordinate"):
-            continue
-        node = enter_part(draft, part)
-        if not part.shape:
-            node = draft.add(f"{node}_column", "nn.Unflatten", node, dim=-1,
-                             unflattened_size=[-1, 1])
-        elif len(part.shape) > 1:
-            node = draft.add(f"{node}_flat", "nn.Flatten", node,
-                             start_dim=-len(part.shape))
-        flats.append(Feature(node, math.prod(part.shape), ()))
-    ends = [join_features(draft, "numbers", flats)] if flats else []
+    # 数の並びと座標は, そのままつなぐ
+    numbers = draft.numbers or read_numbers(draft, received)
+    ends = [numbers] if numbers else []
 
     # 畳み込みの一番粗い段 (どこにあるかを残すため, 平均せずに並べる) と,
     # 点ごとの特徴の最大値
@@ -1659,7 +1803,7 @@ def mix_features(
         ))
 
     # ほかの特徴とつなぐ数の並びは, 特徴の数の差で埋もれないよう幅をそろえる
-    if flats and len(ends) > 1:
+    if numbers and len(ends) > 1:
         ends[0] = Feature(draft.layer(
             "numbers_fc", "nn.Linear", ends[0].node, draft.activation,
             in_features=ends[0].channels, out_features=draft.width
@@ -1938,13 +2082,9 @@ def climb_levels(
     """
     # 全体の特徴を, 空間の軸を 1 にして全ての位置に足す
     *finer, last = main.levels
-    whole = draft.add(
-        f"{name}_fc", as_complex("nn.Linear") if draft.complex else
-        "nn.Linear", shared, in_features=draft.width,
-        out_features=last.channels
+    spread = spread_vector(
+        draft, name, Feature(shared, draft.width, ()), last.channels, wanted
     )
-    spread = draft.add(f"{name}_whole", "op.Reshape", whole,
-                       shape=[last.channels, *[1] * len(wanted)])
     feature = Feature(
         draft.add(f"{name}_add", "op.Add", [last.node, spread]),
         last.channels, last.sizes
