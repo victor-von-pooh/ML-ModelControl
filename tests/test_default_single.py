@@ -128,6 +128,20 @@ def test_inside_is_the_same(kind: str, extra: dict) -> None:
         assert torch.equal(other(values[0]), one(values[:1, None][0])[0])
 
 
+@pytest.mark.parametrize("kind", PLAIN)
+def test_numbers_reach_the_same_levels(kind: str) -> None:
+    """
+    一緒に受け取った数は, 軸を省いても, 省かずに書いたときと同じ段に届く
+    """
+    told = []
+    for shape in (with_axis(kind), PLAIN[kind]):
+        item = {"shape": shape, "kind": kind}
+        nodes = default_spec({"x": item, "t": {"shape": [2]}},
+                             {"y": item})["nodes"]
+        told.append([name for name in nodes if name.endswith("_told_add")])
+    assert told[0] == told[1] and told[0]
+
+
 @pytest.mark.parametrize(("output", "shape"), [
     # 種類を省いた出すものは, 同じ形なら同じ種類
     ({"shape": [28, 28]}, (28, 28)),

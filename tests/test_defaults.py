@@ -578,20 +578,23 @@ def test_learn_field_from_image_and_numbers() -> None:
     assert loss < target.square().mean() * 0.3
 
 
-def test_learn_moved_box() -> None:
+@pytest.mark.parametrize("seed", [0, 1, 2])
+def test_learn_moved_box(seed: int) -> None:
     """
-    画像の中の箱を, 数で渡した分だけ動かした画像を学べることを確かめる関数
+    画像の中の箱を, 数で渡した分だけ動かした画像を, 重みの初めの値によらず学べる
+    ことを確かめる関数
 
     Parameters
     ----------
-    None
+    seed: int
+        データと重みの乱数の種
 
     Returns
     ----------
     None
     """
     # 縦と横に -2 から 2 マス動く, 2 x 2 の箱
-    torch.manual_seed(0)
+    torch.manual_seed(seed)
     image, target = torch.zeros(2, 256, 1, 8, 8)
     move = torch.randint(-2, 3, (256, 2))
     corner = torch.randint(2, 5, (256, 2))
@@ -604,7 +607,7 @@ def test_learn_moved_box() -> None:
         {"image": {"shape": [1, 8, 8]}, "move": {"shape": [2]}},
         {"moved": {"shape": [1, 8, 8]}}, width=32
     )
-    model = build_model(spec, seed=0)
+    model = build_model(spec, seed=seed)
     optimizer = optim.Adam(model.parameters(), lr=3e-3)
     for _ in range(200):
         pick = torch.randint(256, (32,))
@@ -618,7 +621,7 @@ def test_learn_moved_box() -> None:
     # いつも平均の画像を出す場合の誤差は, 正解の分散くらい
     with torch.no_grad():
         error = nn.MSELoss()(model(image=image, move=move / 2), target)
-    assert error < target.var() * 0.2
+    assert error < target.var() * 0.05
 
 
 def field_channels(spec: dict) -> list[int]:
@@ -815,6 +818,49 @@ def test_refined_levels(
     spec = default_spec(inputs, outputs)
     assert [name.removesuffix("_refine2") for name in spec["nodes"]
             if name.endswith("_refine2")] == found
+    run_spec(spec)
+
+
+@pytest.mark.parametrize("inputs, outputs, found", [
+    # 数の並びも座標も, 縮める段と広げる段の全てに足す
+    ({"x": {"shape": [1, 16, 16]}, "z": {"shape": [3]}},
+     {"y": {"shape": [1, 16, 16]}},
+     ["x_conv1", "x_conv2", "x_conv3", "y_merge1", "y_merge2"]),
+    ({"x": {"shape": [16, 2]}, "z": {"shape": [3]},
+      "t": {"shape": [], "kind": "coordinate", "low": 0, "high": 9}},
+     {"y": {"shape": [16, 1]}},
+     ["x_swap_conv1", "x_swap_conv2", "x_swap_conv3", "y_merge1",
+      "y_merge2"]),
+    # 数を受け取らない課題と, 位置を残して出さない課題では足さない
+    ({"x": {"shape": [1, 16, 16]}}, {"y": {"shape": [1, 16, 16]}}, []),
+    ({"x": {"shape": [1, 16, 16]}, "z": {"shape": [3]}},
+     {"label": {"shape": [5]}}, []),
+    # 3 次元の格子は, 段の畳み込みを足さないので, 一番粗い段だけに渡す
+    ({"x": {"shape": [1, 8, 8, 8]}, "z": {"shape": [3]}},
+     {"y": {"shape": [1, 8, 8, 8]}}, []),
+])
+def test_numbers_reach_levels(
+    inputs: dict, outputs: dict, found: list[str]
+) -> None:
+    """
+    数の並びと座標を足す段を確かめる関数
+
+    Parameters
+    ----------
+    inputs: dict
+        受け取るもの
+    outputs: dict
+        出すもの
+    found: list[str]
+        数を足した段の, 畳み込みのノードの名前
+
+    Returns
+    ----------
+    None
+    """
+    spec = default_spec(inputs, outputs)
+    assert [name.removesuffix("_told_add") for name in spec["nodes"]
+            if name.endswith("_told_add")] == found
     run_spec(spec)
 
 
