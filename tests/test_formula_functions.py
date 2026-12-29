@@ -59,6 +59,11 @@ def samples() -> dict:
                                    dtype=torch.double) - 2
     values["p3"] = 8 * torch.rand(2, 7, 3, generator=generator,
                                   dtype=torch.double) - 1
+    # c の画像を撮ったカメラの位置と, 焦点距離と主点
+    values["pose"] = torch.randn(2, 3, 4, generator=generator,
+                                 dtype=torch.double)
+    values["lens"] = 0.5 + torch.rand(2, 4, generator=generator,
+                                      dtype=torch.double)
     for value in values.values():
         value.requires_grad_()
     values.update(i=INDEX, y=LABELS, keep=KEEP)
@@ -146,6 +151,34 @@ def grid_sample(value: torch.Tensor, places: torch.Tensor) -> torch.Tensor:
     result = result.reshape(len(value), -1)
 
     return result
+
+
+def pixel_ways(pose: torch.Tensor, lens: torch.Tensor) -> torch.Tensor:
+    """
+    縦 5, 横 6 の写真の画素の真ん中を通る光線の向きを, 1 つずつ計算する関数
+
+    Parameters
+    ----------
+    pose: torch.Tensor
+        (枚数, 3, 4) のカメラの位置
+    lens: torch.Tensor
+        (枚数, 4) の焦点距離の横と縦, 主点の横と縦
+
+    Returns
+    ----------
+    ways: torch.Tensor
+        (枚数, 30, 3) の向き (左上の画素から右へ順)
+    """
+    ways = torch.stack([torch.stack([
+        ((column + 0.5) / 6 - lens[number, 2]) / lens[number, 0]
+        * pose[number, :, 0]
+        - ((row + 0.5) / 5 - lens[number, 3]) / lens[number, 1]
+        * pose[number, :, 1]
+        - pose[number, :, 2]
+        for row in range(5) for column in range(6)
+    ]) for number in range(len(pose))])
+
+    return ways
 
 
 def picked_logp(logits: torch.Tensor, labels: torch.Tensor) -> torch.Tensor:
@@ -593,6 +626,21 @@ CASES: list[tuple[str, str, Callable]] = [
     ("resample(zg, p2)", "zg p2", lambda g, p: torch.complex(
         grid_sample(g.real, p), grid_sample(g.imag, p)
     )),
+    # カメラと光線 (c は縦 5, 横 6 の 2 枚の写真)
+    ("rays(c, pose, lens)[0]", "pose",
+     lambda pose: pose[:, None, :, 3].expand(2, 30, 3)),
+    ("rays(c, pose, lens)[1]", "pose lens", pixel_ways),
+    ("rays(c, pose, lens)[2]", "c", lambda c: c.flatten(2).mT),
+    ("rays(c, pose, lens, stack(0, 7, 29))[1]", "pose lens",
+     lambda pose, lens: pixel_ways(pose, lens)[:, [0, 7, 29]]),
+    ("rays(c, pose, lens, stack(0, 7, 29))[2]", "c",
+     lambda c: c.flatten(2).mT[:, [0, 7, 29]]),
+    ("rays(c, pose, lens, reshape(i, 2, 2))[2]", "c", lambda c: torch.stack(
+        [c[0].flatten(1).mT[[0, 2]], c[1].flatten(1).mT[[1, 1]]]
+    )),
+    ("rays(c[0], pose[0], lens[0])[1]", "pose lens",
+     lambda pose, lens: pixel_ways(pose, lens)[0]),
+    ("rays(zeros(3, 5, 6), pose, lens)[1]", "pose lens", pixel_ways),
 ]
 
 # 形が違うか使えない書き方と, エラーの文に入る言葉
@@ -690,6 +738,14 @@ MISTAKES = [
     ("max(a, b, dim=1, keepdim=True)", "dim と keepdim を書けません"),
     ("mean(a, dim=2, keepdim=True)", "dim= に書いた番号の軸"),
     ("uniform(a)", r"uniform_noise\(x\)"), ("normal(a)", r"、noise\(x\)"),
+    ("rays(m, pose, lens)", r"zeros\(3, 縦, 横\)"),
+    ("rays(c, lens, pose)", "2 つ目.*camera_pose.*2 × 3 × 4 の形"),
+    ("rays(c, pose, pose)", "3 つ目.*camera_intrinsics.*2 × 4 の形"),
+    ("rays(c, pose, lens, 8)", r"randint\(30, 64\) と書きます"),
+    ("rays(c, pose, lens, stack(0, 30))", "画素は 30 個"),
+    ("rays(c, pose, lens, y)", "画素は 30 個"),
+    ("rays(c, pose, lens, zeros(3, 4))", "画像ごとに並べた形"),
+    ("rays(c, pose, lens, v)", "整数"),
 ]
 
 # 1,000 個を超える値を作る式と, 超えない式 (作る値の数え方のテストに使う)
@@ -849,7 +905,7 @@ def test_every_new_function_is_compared() -> None:
         "one_hot", "put", "int", "floor", "ceil", "argmin", "argmax",
         "argsort", "cumprod", "log_softmax", "logp", "cdf", "cross", "svd",
         "eigh", "expm", "einsum", "conv", "stft", "istft", "resample", "kl",
-        "sum_at", "min_at", "max_at", "solve", "lstsq", "between"
+        "sum_at", "min_at", "max_at", "solve", "lstsq", "between", "rays"
     ]
     compared = " ".join(case[0] for case in CASES)
     for name in names:
@@ -1180,6 +1236,49 @@ def test_axis_of_length_one_is_kept(text: str, shapes: list) -> None:
                              for name, value in values.items()})
     assert single.shape == whole[:1].shape
     assert torch.allclose(single, whole[:1])
+
+
+def test_rays_return_to_their_pixels() -> None:
+    """
+    カメラの向きの決まり (右が +X, 上が +Y, 見ている向きが -Z) と, 光線の上の点
+    を写真に写し直すと元の画素の真ん中に戻ることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 原点のカメラの, 左上の画素は左上の手前から奥へ, 右下はその反対
+    flat = torch.eye(4, dtype=torch.double)[None, :3]
+    lens = torch.tensor([[1.0, 1.0, 0.5, 0.5]], dtype=torch.double)
+    values = {"image": torch.zeros(1, 3, 2, 2), "pose": flat, "lens": lens}
+    ways = value_at("rays(image, pose, lens)[1]", values)
+    assert ways[0].tolist() == [
+        [-0.25, 0.25, -1], [0.25, 0.25, -1], [-0.25, -0.25, -1],
+        [0.25, -0.25, -1]
+    ]
+
+    # 回して動かしたカメラの光線の上の, 深さの違う点を写し直す
+    generator = torch.Generator().manual_seed(0)
+    turn = torch.linalg.qr(torch.randn(3, 3, 3, generator=generator,
+                                       dtype=torch.double))[0]
+    move = torch.randn(3, 3, 1, generator=generator, dtype=torch.double)
+    lens = 0.4 + torch.rand(3, 4, generator=generator, dtype=torch.double)
+    starts, ways, _ = value_at("rays(image, pose, lens)", {
+        "image": torch.zeros(3, 1, 4, 7), "lens": lens,
+        "pose": torch.cat([turn, move], -1)
+    })
+    depth = 1 + torch.rand(3, 28, 1, generator=generator, dtype=torch.double)
+    seen = (starts + depth * ways - move.mT) @ turn
+    assert torch.allclose(-seen[..., 2:], depth)
+    side = lens[:, :1] * seen[..., 0] / depth[..., 0] + lens[:, 2:3]
+    down = lens[:, 3:] - lens[:, 1:2] * seen[..., 1] / depth[..., 0]
+    spots = torch.arange(28)
+    assert torch.allclose(7 * side, (spots % 7 + 0.5).double())
+    assert torch.allclose(4 * down, (spots // 7 + 0.5).double())
 
 
 def test_unknown_place_is_not_a_number() -> None:

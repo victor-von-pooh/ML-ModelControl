@@ -3234,6 +3234,95 @@ def wave_length(length: Any, count: int, step: int, most: int) -> int:
     return size
 
 
+def camera_rays(image: Any, pose: Any, lens: Any, spots: Any = None) -> tuple:
+    """
+    写真の画素の真ん中を通る光線の, 始点と向きと, その画素の値を返す関数
+
+    カメラの位置の決まりは, ML-EDA が書き出す camera_pose (カメラから世界への変
+    換. 右が +X, 上が +Y, 見ている向きが -Z) と camera_intrinsics (焦点距離と主
+    点を, 画像の幅と高さで割った値) と同じ
+
+    Parameters
+    ----------
+    image: Any
+        (前の軸, 色, 縦, 横) の画像. (色, 縦, 横) なら, 全てのカメラで同じ画像
+    pose: Any
+        (前の軸, 3, 4) のカメラの位置
+    lens: Any
+        (前の軸, 4) の焦点距離の横と縦, 主点の横と縦
+    spots: Any = None
+        使う画素の番号 (左上から右へ順に 0 から). (本数,) なら全ての画像で同じ
+        画素, (前の軸, 本数) なら画像ごとに選ぶ. None なら全ての画素
+
+    Returns
+    ----------
+    rays: tuple
+        始点と向き (前の軸, 本数, 3) と, 画素の値 (前の軸, 本数, 色). 向きは, カ
+        メラの前の向きの成分が 1 で, 長さは 1 とは限らない
+
+    Raises
+    ----------
+    FormulaError
+        形が違う場合と, 番号が整数でないか, 画素の数の範囲に無い場合
+    """
+    image, pose, lens = (tensor_of(value) for value in (image, pose, lens))
+    if image.ndim < 3:
+        raise FormulaError(
+            "rays の 1 つ目には、色 × 縦 × 横 の画像を渡してください (今の形は "
+            f"{shape_text(image)})。写真の無い向きを描くなら、zeros(3, 縦, 横) "
+            "のような、形だけの画像を渡します。"
+        )
+    if image.ndim == 3:
+        image = image.expand(*pose.shape[:-2], *image.shape)
+    heads, (high, wide) = image.shape[:-3], image.shape[-2:]
+    for value, tail, order, name in (
+        (pose, (3, 4), "2 つ目", "カメラの位置 (camera_pose)"),
+        (lens, (4,), "3 つ目", "焦点距離と主点 (camera_intrinsics)")
+    ):
+        if value.shape != (*heads, *tail):
+            wanted = " × ".join(map(str, (*heads, *tail)))
+            raise FormulaError(
+                f"rays の {order}には、{name}を渡してください。画像の形が "
+                f"{shape_text(image)} なら、{wanted} の形です (今の形は "
+                f"{shape_text(value)})。"
+            )
+
+    # 使う画素の番号. 数を 1 つだけ書いたら, 本数を書いたつもりとみなす
+    total = high * wide
+    if spots is None:
+        numbers = torch.arange(total, device=image.device)
+    else:
+        numbers = whole_numbers("rays", spots).to(image.device)
+        if numbers.ndim == 0:
+            raise FormulaError(
+                "rays の 4 つ目には、使う画素の番号を並べて渡してください。"
+                f"{high} × {wide} の画像から 64 本を選ぶなら、randint({total}, "
+                "64) と書きます。"
+            )
+        check_numbers("rays", numbers, total,
+                      f"{high} × {wide} の画像の画素は {total:,} 個です。")
+        if numbers.shape[:-1] not in ((), heads):
+            raise FormulaError(
+                "rays の 4 つ目の画素の番号は、並べた数だけの形か、画像ごとに並"
+                f"べた形にしてください (今の形は {shape_text(numbers)})。"
+            )
+    numbers = numbers.expand(*heads, numbers.shape[-1])
+    colors = image.flatten(-2).gather(
+        -1, numbers[..., None, :].expand(*image.shape[:-2], -1)
+    ).transpose(-1, -2)
+
+    # 画素の真ん中を通る, カメラから見た向き (上が正) を, 世界の向きに回す
+    lens = lens[..., None, :]
+    side = ((numbers % wide + 0.5) / wide - lens[..., 2]) / lens[..., 0]
+    down = ((numbers // wide + 0.5) / high - lens[..., 3]) / lens[..., 1]
+    seen = torch.stack([side, -down, -torch.ones_like(side)], dim=-1)
+    ways = seen @ pose[..., :3].transpose(-1, -2)
+    starts = pose[..., None, :, 3].expand_as(ways)
+    rays = starts, ways, colors
+
+    return rays
+
+
 def resample(value: Any, places: Any) -> torch.Tensor:
     """
     決めた場所の値を, 隣の値の間を直線でつないで取り出す関数
@@ -3459,6 +3548,7 @@ COMPUTERS = {
     "ifft2": partial(on_tensor, partial(torch.fft.ifft2, norm="ortho")),
     "stft": short_transform, "istft": inverse_transform,
     "conv": convolution, "resample": resample, "between": between,
+    "rays": camera_rays,
     "transpose": lambda value: value.transpose(-1, -2),
     "trace": lambda value: value.diagonal(dim1=-2, dim2=-1).sum(-1),
     "det": partial(on_tensor, torch.linalg.det),
