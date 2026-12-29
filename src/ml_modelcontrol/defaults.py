@@ -39,6 +39,12 @@ KIND_AXES: dict[str, tuple[str, int, Optional[int]]] = {
 CHANNEL_FIRST = ("image", "wave", "grid")
 CHANNEL_LAST = ("series",)
 
+# 1 チャンネルか 1 列だけなら, その軸を省いて書ける種類と, 省いた形の軸の並び
+SINGLE_AXES: dict[str, str] = {
+    "image": "高さ、幅", "wave": "長さ", "series": "時刻の数",
+    "grid": "格子の軸の大きさ",
+}
+
 # 畳み込みで縮めるのをやめる, 軸ごとの大きさ. これより大きい間は 1/2 に,
 # FAR より大きい間は段の数を減らすために 1/4 に縮める
 NEAR = 4
@@ -86,7 +92,8 @@ class Part:
     # 囲 (下の端, 上の端. 書いていなければ None. 出すものは, 要素ごとに並べた
     # 端と, 端が無い要素の None もある), 値が複素数か, 座標の範囲の中で値が上
     # 下する回数 (書いていなければ None), 格子の端がつながるか, 格子の点が何点
-    # 先までを見るか (書いていなければ None)
+    # 先までを見るか (書いていなければ None), 1 つだけのチャンネルか列の軸を省い
+    # て書いたか (shape には, 省いた軸も入れておく)
     name: str
     kind: str
     shape: tuple[int, ...]
@@ -95,6 +102,27 @@ class Part:
     cycles: Optional[Union[int, float]] = None
     periodic: bool = False
     near: Optional[int] = None
+    single: bool = False
+
+    @property
+    def written(self) -> tuple[int, ...]:
+        """
+        書いてあったままの, 1 件の形を返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        shape: tuple[int, ...]
+            1 つだけのチャンネルか列の軸を省いて書いたなら, その軸の無い形
+        """
+        shape = self.shape
+        if self.single:
+            shape = shape[:-1] if self.kind in CHANNEL_LAST else shape[1:]
+
+        return shape
 
 
 @dataclass
@@ -302,7 +330,9 @@ def default_spec(
     inputs: Mapping[str, Mapping]
         受け取るものの名前ごとの, shape (バッチの軸を除いた 1 件の形. 数 1 つを
         (バッチ,) で渡すなら []) と kind (KIND_NAMES の種類. 省くと
-        guess_input の決まりで決める). 座標には, 範囲の low と high も
+        guess_input の決まりで決める). kind を書けば, 1 チャンネルの画像, 波
+        形, 格子と 1 列の時系列は, チャンネルか列の軸を省ける (例: {"shape":
+        [28, 28], "kind": "image"}). 座標には, 範囲の low と high も
         書ける (例: {"shape": [1], "kind": "coordinate", "low": 0,
         "high": 100}). 範囲の中で値が上下する回数 (山と谷の 1 組で 1 回)
         の cycles も書ける (例: "cycles": 20). 端がつながる格子には
@@ -314,7 +344,8 @@ def default_spec(
         "complex": True})
     outputs: Mapping[str, Mapping]
         出すものの名前ごとの shape と kind (省くと guess_output の決まりで
-        決める. 座標は選べない). 複素数なら complex に True を書く. 実数なら,
+        決める. 座標は選べない. チャンネルの軸を省いた受け取るものと同じ形な
+        ら, 同じ種類). 複素数なら complex に True を書く. 実数なら,
         範囲の low と high も, 数 1 つか, 最後の軸の要素ごとの並び (端の無い
         要素は None) で書ける (例: {"shape": [2], "low": [0, -50],
         "high": [0.08, 50]})
@@ -361,7 +392,13 @@ def default_spec(
         heads = write_periodic(draft, received, produced)
     else:
         heads = write_heads(draft, received, produced)
+    enter_singles(draft, received)
     for part in produced:
+        if part.single:
+            heads[part.name] = draft.add(
+                f"{part.name}_flat", "nn.Flatten", heads[part.name],
+                start_dim=1, end_dim=2
+            )
         if part.limits:
             low, high = part.limits
             heads[part.name] = draft.add(
@@ -373,7 +410,7 @@ def default_spec(
         "description": describe_parts(received, produced),
         "inputs": {
             part.name: {
-                "shape": [2, *part.shape],
+                "shape": [2, *part.written],
                 **({"dtype": "complex64"} if part.complex else {})
             } for part in received
         },
@@ -381,6 +418,65 @@ def default_spec(
     }
 
     return spec
+
+
+def enter_singles(draft: Draft, received: list[Part]) -> None:
+    """
+    1 つだけのチャンネルか列の軸を省いて書いた受け取るものに, その軸を足す関数
+
+    中の層は, 軸を省かずに書いたときと同じ. 入力を直接読むノードの入力元だけを,
+    軸を足したノードに替える
+
+    Parameters
+    ----------
+    draft: Draft
+        出すものまで書き終えた定義 (ノードを足す)
+    received: list[Part]
+        受け取るもの
+
+    Returns
+    ----------
+    None
+    """
+    for part in received:
+        if not part.single:
+            continue
+        inner = {**draft.nodes}
+        size = [-1, 1] if part.kind in CHANNEL_LAST else [1, -1]
+        name = draft.add(f"{part.name}_channel", "nn.Unflatten", part.name,
+                         dim=1, unflattened_size=size)
+        for node in inner.values():
+            node["inputs"] = renamed_source(node["inputs"], part.name, name)
+        draft.nodes = {name: draft.nodes[name], **inner}
+
+
+def renamed_source(source: Any, old: str, new: str) -> Any:
+    """
+    ノードの入力元のうち, 1 つの名前だけを替える関数
+
+    Parameters
+    ----------
+    source: Any
+        入力元 (名前, 名前の並び, 部品が受け取る値の名前ごとの入力元)
+    old: str
+        替える名前
+    new: str
+        替えた後の名前
+
+    Returns
+    ----------
+    renamed: Any
+        替えた入力元
+    """
+    if isinstance(source, Mapping):
+        renamed: Any = {key: renamed_source(item, old, new)
+                        for key, item in source.items()}
+    elif isinstance(source, list):
+        renamed = [renamed_source(item, old, new) for item in source]
+    else:
+        renamed = new if source == old else source
+
+    return renamed
 
 
 def write_heads(
@@ -690,8 +786,8 @@ def read_part(
         )
     sizes = tuple(int(size) for size in shape)
 
-    # 種類と, 種類ごとの軸の数
-    kind = item.get("kind") or ""
+    # 種類と, 種類ごとの軸の数. 1 チャンネルの波形や画像は, その軸を省ける
+    kind, single = item.get("kind") or "", False
     if kind and (not isinstance(kind, str) or kind not in KIND_NAMES):
         raise ValueError(
             f"{label} {name} の kind {kind!r} は使えません。使えるのは "
@@ -699,11 +795,18 @@ def read_part(
         )
     if kind:
         axes, least, most = KIND_AXES[kind]
-        if len(sizes) < least or most is not None and len(sizes) > most:
+        single = kind in SINGLE_AXES and len(sizes) == least - 1
+        if single:
+            sizes = (*sizes, 1) if kind in CHANNEL_LAST else (1, *sizes)
+        elif len(sizes) < least or most is not None and len(sizes) > most:
+            unit = "1 列" if kind in CHANNEL_LAST else "1 チャンネル"
             raise ValueError(
                 f"{label} {name} の shape {list(sizes)} は、{KIND_NAMES[kind]}"
                 f"の形ではありません。バッチの軸を除いた 1 件の形を「{axes}」"
-                "で書いてください。"
+                "で書いてください。" + (
+                    f"{unit}なら「{SINGLE_AXES[kind]}」だけでも書けます。"
+                    if kind in SINGLE_AXES else ""
+                )
             )
 
     # 値が複素数か
@@ -718,7 +821,7 @@ def read_part(
             f"{label} {name} は座標なので、complex を書けません。複素数の値な"
             "ら kind を vector にしてください。"
         )
-    part = Part(name, kind, sizes, complex=imaginary)
+    part = Part(name, kind, sizes, complex=imaginary, single=single)
 
     return part
 
@@ -1038,6 +1141,14 @@ def read_outputs(outputs: Any, received: list[Part]) -> list[Part]:
                 f"出すもの {part.name} の kind に coordinate は使えません。"
                 "座標の値を出すなら vector にしてください。"
             )
+        # 1 つだけのチャンネルか列を省いて書いた入力と同じ形なら, 出すものも同じ
+        # 書き方とみなす
+        same = None if part.kind else next((
+            other for other in received
+            if other.single and other.written == part.shape
+        ), None)
+        if same is not None:
+            part.kind, part.shape, part.single = same.kind, same.shape, True
         part.kind = part.kind or guess_output(part.shape, received)
         part.limits = read_output_limits(part, outputs[part.name])
 
@@ -1860,7 +1971,7 @@ def describe_parts(received: list[Part], produced: list[Part]) -> str:
     for parts in (received, produced):
         items = []
         for part in parts:
-            sizes = " × ".join(str(size) for size in part.shape)
+            sizes = " × ".join(str(size) for size in part.written)
             shown = f" {sizes}" if math.prod(part.shape) > 1 else ""
             if part.limits:
                 low, high = part.limits
