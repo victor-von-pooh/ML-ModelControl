@@ -148,6 +148,8 @@ def used_positions(
     ----------
     LayerError
         マスクを値の位置に直せないモデルの場合
+    ValueError
+        値の位置が 1 つも無い, 短すぎる件がある場合
     """
     if mask is None or hidden.ndim != 3 or bool(mask.all()):
         return None
@@ -157,20 +159,26 @@ def used_positions(
     # 波形のマスクは標本ごと, 値は刻みごと. 途中の層だけ刻みの数が違うモデル
     # (SEW など) では, 直した長さが合わない
     count = hidden.shape[1]
-    steps = None
-    if hasattr(module.model, "_get_feat_extract_output_lengths"):
-        # 最後の 1 つは, 余白の無い件の長さ
-        lengths = torch.cat([mask.long().sum(dim=1), torch.tensor(
-            [mask.shape[1]], device=mask.device
-        )])
-        steps = module.model._get_feat_extract_output_lengths(lengths)
-    if not isinstance(steps, torch.Tensor) or int(steps[-1]) != count:
+    shortened = getattr(
+        module.model, "_get_feat_extract_output_lengths", None
+    )
+    # 最後の 1 つは, 余白の無い件の長さ. まとめて渡せないモデル (Moonshine など)
+    # があるので, 1 件ずつ直す
+    lengths = [*mask.long().sum(dim=1).cpu(), torch.tensor(mask.shape[1])]
+    steps = [shortened(length) for length in lengths] if shortened else []
+    if not steps or isinstance(steps[-1], tuple) or int(steps[-1]) != count:
         raise LayerError(
             "このモデルでは、注意のマスク (attention_mask) を層の値の位置に直せな"
             "いので、余白を除けません。余白の無い件だけを、長さをそろえて渡して"
             "ください。"
         )
-    used = torch.arange(count, device=mask.device) < steps[:-1, None]
+    ends = torch.tensor([int(step) for step in steps[:-1]])
+    if ends.min() < 1:
+        raise ValueError(
+            f"{int(ends.argmin()) + 1} 件目が短すぎて、層の値の位置が 1 つもありま"
+            "せん。長い件だけを渡してください。"
+        )
+    used = (torch.arange(count) < ends[:, None]).to(mask.device)
 
     return used
 

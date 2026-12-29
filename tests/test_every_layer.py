@@ -522,6 +522,20 @@ def test_sound_mask_is_moved_to_steps(tmp_path: Path) -> None:
                           hidden[1, :steps].mean(dim=0)])
     assert torch.allclose(found[3], wanted, atol=1e-6)
 
+    # 短すぎて, 刻みが 1 つも無い件
+    short = {**given, "attention_mask": (
+        torch.arange(400) < torch.tensor([[400], [12]])
+    ).long()}
+    with pytest.raises(ValueError, match="2 件目が短すぎて"):
+        layer_features(module, **short)
+
+    # 長さを 1 件ずつしか直せないモデル
+    body = SimpleNamespace(model=SimpleNamespace(
+        _get_feat_extract_output_lengths=lambda length: int(length) // 10
+    ))
+    used = used_positions(body, given["attention_mask"], torch.zeros(2, 40, 3))
+    assert used.sum(dim=1).tolist() == [40, 20]
+
     # 長さを直す関数が無いモデルと, 途中の層だけ刻みの数が違うモデル
     body = SimpleNamespace(model=nn.Identity())
     with pytest.raises(LayerError, match="余白を除けません"):
