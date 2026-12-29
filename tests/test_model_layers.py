@@ -10,7 +10,9 @@ from torch import nn
 from ml_modelcontrol import (
     LayerError, build_model, load_example, model_layers, stages
 )
-from ml_modelcontrol.stages import summed
+from ml_modelcontrol.model import GraphModel
+from ml_modelcontrol.stages import NO_AXIS, NOT_ITEMS, summed
+from ml_modelcontrol.value_axes import AxisMap, Line, Spread
 from test_formula_model import layers as one_layer
 
 
@@ -239,10 +241,17 @@ def test_items_in_second_axis() -> None:
         torch.testing.assert_close(result.found["fc", None],
                                    model.nodes["fc"](hidden).mean(dim=0))
 
-    # 件数と長さが同じだと, 全結合の値の件の軸が分からない
-    result = model_layers(turned, torch.randn(7, 7, 3))
-    assert list(result.found) == [("lstm", None)]
-    assert "1 件ごとに並んでいない" in result.skipped["fc"]
+    # 件数と長さが同じでも, 件の軸を取り違えない
+    x = torch.randn(7, 7, 3)
+    result = model_layers(turned, x)
+    with torch.no_grad():
+        hidden = model.nodes["lstm"](x.transpose(0, 1))[0]
+        torch.testing.assert_close(result.found["fc", None],
+                                   model.nodes["fc"](hidden).mean(dim=0))
+
+    # 件の軸を系列として計算する部品の値は, 件が混ざっている
+    result = model_layers(model, x)
+    assert result.skipped["lstm"] == NOT_ITEMS
 
 
 def test_output_and_model_stay_the_same() -> None:
@@ -453,20 +462,34 @@ def test_axis_of_unknown_part() -> None:
     ----------
     None
     """
+    axes = AxisMap(3)
+
+    def tried(value: Any) -> tuple:
+        spread = axes.given(torch.as_tensor(value))
+        return summed(Turned(), value, spread, axes.items)
+
     value = torch.randn(3, 6, 5, 7)
-    found, reason = summed(Turned(), value, 3, None)
+    found, reason = tried(value)
     torch.testing.assert_close(found, value.mean(dim=(2, 3)))
     assert reason == ""
     value = torch.randn(3, 5, 6)
-    torch.testing.assert_close(summed(Turned(), value, 3, None)[0],
-                               value.mean(dim=1))
-    found, reason = summed(Turned(), torch.randn(3, 6, 6), 3, None)
-    assert found is None and "どの軸" in reason
+    torch.testing.assert_close(tried(value)[0], value.mean(dim=1))
+    assert tried(torch.randn(3, 6, 6)) == (None, NO_AXIS)
 
-    # 件ごとに並ばない値と, 数でない値
-    assert summed(Turned(), torch.randn(4, 6), 3, None)[0] is None
-    assert summed(Turned(), torch.ones(3, dtype=torch.bool), 3, None)[1]
-    assert summed(Turned(), None, 3, None)[0] is None
+    # 画像の値では, 幅が特徴の数と同じでも特徴とみなさない
+    assert tried(torch.randn(3, 5, 7, 6)) == (None, NO_AXIS)
+    value = torch.randn(3, 6, 5, 6)
+    torch.testing.assert_close(tried(value)[0], value.mean(dim=(2, 3)))
+
+    # 1 件に 1 つの数, 件ごとに並ばない値, 数でない値
+    value = torch.randn(3)
+    torch.testing.assert_close(tried(value)[0], value[:, None])
+    assert tried(torch.randn(4, 6)) == (None, NOT_ITEMS)
+    value = torch.randn(6, 3)
+    second = Spread((Line(), axes.items), (6, 3))
+    found, _ = summed(Turned(), value, second, axes.items)
+    torch.testing.assert_close(found, value.T)
+    assert tried(torch.ones(3, dtype=torch.bool))[0] is None
 
 
 def test_complex_values_are_split() -> None:
@@ -507,3 +530,361 @@ def test_other_models_stop() -> None:
     model = build_model(load_example("mlp"), seed=0)
     with pytest.raises(ValueError, match="件の並びが無い"):
         model_layers(model)
+
+
+@pytest.mark.parametrize("source", ["encoder", "norm"])
+def test_last_layer_of_stack_is_its_output(
+    monkeypatch: pytest.MonkeyPatch, source: str
+) -> None:
+    """
+    重ねた部品の最後の番号は, 部品が持つ正規化と, 続く正規化の後の値になることを
+    確かめる関数. 後ろの部品には普段の計算の値を渡し, 速い計算の設定にも, 元の部
+    品にも触らない
+
+    Parameters
+    ----------
+    monkeypatch: pytest.MonkeyPatch
+        速い計算の設定を変えたら止まるようにする道具
+    source: str
+        平均する値. 部品の出力か, 続く正規化の値
+
+    Returns
+    ----------
+    None
+    """
+    order = {"unit": "nn.TransformerEncoderLayer", "params": {
+        "d_model": 8, "nhead": 2, "dim_feedforward": 16, "dropout": 0.0,
+        "batch_first": True
+    }}
+    model = built({"ids": ([4, 6], "int64")}, {
+        "pad": ("op.Equal", {"value": 0}, "ids"),
+        "embed": ("nn.Embedding", {"num_embeddings": 20,
+                                   "embedding_dim": 8}, "ids"),
+        "encoder": ("nn.TransformerEncoder", {
+            "encoder_layer": order, "num_layers": 2,
+            "norm": {"unit": "nn.LayerNorm", "params": {
+                "normalized_shape": 8
+            }}
+        }, {"src": "embed", "src_key_padding_mask": "pad"}),
+        "norm": ("nn.LayerNorm", {"normalized_shape": 8}, "encoder"),
+        "mean": ("op.Mean", {"dim": 1}, source),
+        "head": ("nn.Linear", {"in_features": 8, "out_features": 2}, "mean")
+    }, "head")
+    ids = torch.tensor([[3, 4, 5, 6, 7, 8], [3, 9, 0, 0, 0, 0],
+                        [5, 5, 5, 1, 0, 0], [2, 0, 0, 0, 0, 0]])
+    # 層の出口も正規化した値なので, 部品が持つ正規化の後と見分けられるようにする
+    nn.init.constant_(model.nodes["encoder"].norm.weight, 2.0)
+    before = {name: dict(vars(module)) for name, module in
+              model.named_modules()}
+    monkeypatch.setattr(torch.backends.mha, "set_fastpath_enabled", None)
+    result = model_layers(model, ids)
+    assert list(result.found) == [("embed", None), ("encoder", 1),
+                                  ("encoder", 2), ("head", None)]
+    for name, module in model.named_modules():
+        assert {key: id(value) for key, value in vars(module).items()} == {
+            key: id(value) for key, value in before[name].items()
+        }, name
+    with torch.no_grad():
+        # 余白の位置の値は速い計算だと 0 になるので, 余白も平均する頭の値は, 普
+        # 段の計算と同じときだけ合う
+        torch.testing.assert_close(result.found["head", None], model(ids))
+        nodes, used = model.nodes, (ids != 0)[..., None].float()
+        value = nodes["encoder"](
+            nodes["embed"](ids), src_key_padding_mask=ids == 0
+        )
+        value = value if source == "encoder" else nodes["norm"](value)
+        torch.testing.assert_close(
+            result.found["encoder", 2],
+            (value * used).sum(dim=1) / used.sum(dim=1)
+        )
+
+
+def test_value_is_followed_out_of_blocks() -> None:
+    """
+    部分モデルの出口の値は, 外側の正規化と活性化関数の後で取り出し, 部分モデルに
+    入ってすぐの活性化関数も手前の部品の続きにすることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    def linear(size: int) -> dict:
+        return {"in_features": size, "out_features": 8}
+
+    model = built({"x": ([4, 3], "float32")}, {
+        "first": ("nn.Linear", linear(3), "x"),
+        "block": ("sub.block", {}, {"x": "first"}),
+        "norm": ("nn.GroupNorm", {"num_groups": 2, "num_channels": 8},
+                 "block"),
+        "last": ("op.Sine", {"frequency": 3.0}, "norm")
+    }, "last", subgraphs={"block": {
+        "inputs": {"x": {"shape": [4, 8]}}, "nodes": {
+            "act": {"unit": "nn.ReLU", "inputs": "x"},
+            "fc": {"unit": "nn.Linear", "params": linear(8),
+                   "inputs": "act"},
+            "add": {"unit": "op.Add", "inputs": {"xs": ["act", "fc"]}}
+        }, "outputs": {"y": "add"}
+    }})
+    x = torch.randn(4, 3)
+    found = model_layers(model, x).found
+    assert list(found) == [("first", None), ("block.fc", None)]
+    with torch.no_grad():
+        torch.testing.assert_close(
+            found["first", None], torch.relu(model.nodes["first"](x))
+        )
+        torch.testing.assert_close(found["block.fc", None], model(x))
+
+
+def test_value_used_twice_around_blocks() -> None:
+    """
+    部分モデルの外と中のどちらかで 2 か所に渡る値は, 片方の活性化関数の後の値に取
+    り替えないことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    params = {"in_features": 8, "out_features": 8}
+    model = built({"x": ([4, 8], "float32")}, {
+        "first": ("nn.Linear", params, "x"),
+        "block": ("sub.block", {}, {"x": "first"}),
+        "act": ("nn.ReLU", {}, "block:y"),
+        "all": ("op.Multiply", {}, {"xs": ["first", "act", "block:z"]})
+    }, "all", subgraphs={"block": {
+        "inputs": {"x": {"shape": [4, 8]}}, "nodes": {
+            "act": {"unit": "nn.ReLU", "inputs": "x"},
+            "fc": {"unit": "nn.Linear", "params": params, "inputs": "act"},
+            "flat": {"unit": "op.Mean", "params": {"dim": 1, "keepdim": True},
+                     "inputs": "fc"}
+        }, "outputs": {"y": "fc", "z": "flat"}
+    }})
+    x = torch.randn(4, 8)
+    found = model_layers(model, x).found
+    with torch.no_grad():
+        value = model.nodes["first"](x)
+        torch.testing.assert_close(found["first", None], value)
+        torch.testing.assert_close(found["block.fc", None],
+                                   model.nodes["block"](value)["y"])
+
+
+def test_finished_values_are_released(
+    monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    使い終わった値を, 計算の終わりまで持ち続けないことを確かめる関数
+
+    Parameters
+    ----------
+    monkeypatch: pytest.MonkeyPatch
+        計算の終わりに残った値を見る道具
+
+    Returns
+    ----------
+    None
+    """
+    left: list[set] = []
+    taken = GraphModel.pick_outputs
+
+    def pick(self: GraphModel, values: dict) -> Any:
+        left.append(set(values))
+        return taken(self, values)
+
+    monkeypatch.setattr(GraphModel, "pick_outputs", pick)
+    model = build_model(load_example("cnn_classifier"), seed=0).eval()
+    shape = next(iter(model.input_shapes.values()))
+    model(torch.rand(2, *shape))
+    model_layers(model, torch.rand(2, *shape))
+    assert left[1] == left[0] and len(left[0]) < len(model.order)
+
+
+@pytest.mark.parametrize("port", ["output", "h_n"])
+def test_only_taken_value_is_followed(port: str) -> None:
+    """
+    取り出した値と違うポートや, 形の違う値に続く部品では, 値を取り替えないことを
+    確かめる関数
+
+    Parameters
+    ----------
+    port: str
+        活性化関数に渡す, LSTM の出力ポート
+
+    Returns
+    ----------
+    None
+    """
+    model = built({"x": ([4, 7, 3], "float32")}, {
+        "lstm": ("nn.LSTM", {"input_size": 3, "hidden_size": 5,
+                             "batch_first": True}, "x"),
+        "act": ("nn.ReLU", {}, f"lstm:{port}")
+    }, "act")
+    x = torch.randn(4, 7, 3)
+    found = model_layers(model, x).found["lstm", None]
+    with torch.no_grad():
+        value = model.nodes["lstm"](x)[0]
+    value = torch.relu(value) if port == "output" else value
+    torch.testing.assert_close(found, value.mean(dim=1))
+
+    # 広げて足した後の値は, 足す前の部品の値ではない
+    model = built({"x": ([4, 1, 3], "float32"), "y": ([4, 5, 6], "float32")},
+                  {
+        "fc": ("nn.Linear", {"in_features": 3, "out_features": 6}, "x"),
+        "add": ("op.Add", {}, {"xs": ["fc", "y"]})
+    }, "add")
+    x, y = torch.randn(4, 1, 3), torch.randn(4, 5, 6)
+    found = model_layers(model, x, y).found["fc", None]
+    with torch.no_grad():
+        torch.testing.assert_close(found, model.nodes["fc"](x)[:, 0])
+
+
+def test_nearest_part_takes_the_sum() -> None:
+    """
+    2 つの部品の値を足した値は, 計算の順で後の部品の値になることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    params = {"in_features": 3, "out_features": 6}
+    model = built({"x": ([4, 3], "float32")}, {
+        "left": ("nn.Linear", params, "x"),
+        "right": ("nn.Linear", params, "x"),
+        "both": ("op.Add", {}, {"xs": ["right", "left"]})
+    }, "both")
+    x = torch.randn(4, 3)
+    found = model_layers(model, x).found
+    order = model.order
+    near, far = sorted(("left", "right"), key=order.index, reverse=True)
+    with torch.no_grad():
+        torch.testing.assert_close(found[near, None], model(x))
+        torch.testing.assert_close(found[far, None], model.nodes[far](x))
+
+
+def test_norm_without_owner_is_kept() -> None:
+    """
+    手前に重みを持つ部品の無い正規化は, 自分の部品として並ぶことを確かめる関数.
+    手前の部品の値がほかにも使われるときは, 正規化を別の部品としては並べない
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    model = built({"x": ([4, 3, 9], "float32")}, {
+        "norm": ("nn.BatchNorm1d", {"num_features": 3}, "x"),
+        "conv": ("nn.Conv1d", {"in_channels": 3, "out_channels": 6,
+                               "kernel_size": 3}, "norm"),
+        "second": ("nn.BatchNorm1d", {"num_features": 6}, "conv"),
+        "add": ("op.Add", {}, {"xs": ["conv", "second"]})
+    }, "add")
+    x = torch.randn(4, 3, 9)
+    result = model_layers(model, x)
+    assert list(result.found) == [("norm", None), ("conv", None)]
+    assert result.skipped == {}
+    with torch.no_grad():
+        value = model.nodes["norm"](x)
+        torch.testing.assert_close(result.found["norm", None],
+                                   value.mean(dim=2))
+        torch.testing.assert_close(result.found["conv", None],
+                                   model.nodes["conv"](value).mean(dim=2))
+
+
+def test_error_tells_every_name() -> None:
+    """
+    部分モデルの中で起きたエラーに, 中のノードと外側のノードの名前が付くことを確
+    かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    model = built({"x": ([4, 3], "float32")}, {
+        "block": ("sub.block", {}, {"x": "x"})
+    }, "block", subgraphs={"block": {
+        "inputs": {"x": {"shape": [4, 3]}}, "nodes": {"fc": {
+            "unit": "nn.Linear", "params": {"in_features": 3,
+                                            "out_features": 2},
+            "inputs": "x"
+        }}, "outputs": {"y": "fc"}
+    }})
+    with pytest.raises(RuntimeError) as plain:
+        model(torch.randn(4, 5))
+    with pytest.raises(RuntimeError) as raised:
+        model_layers(model, torch.randn(4, 5))
+    notes = getattr(raised.value, "__notes__", [])
+    assert notes == getattr(plain.value, "__notes__", [])
+    if hasattr(raised.value, "add_note"):
+        assert "fc" in notes[0] and "block" in notes[1]
+
+
+def test_count_is_from_first_input() -> None:
+    """
+    件数は, 渡した順でなく定義の順で最初の入力から決まり, 件ごとに並ばない入力だ
+    けから計算した値は理由を付けて除くことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    model = built({"x": ([4, 3], "float32"), "table": ([7, 3], "float32")}, {
+        "fc": ("nn.Linear", {"in_features": 3, "out_features": 2}, "x"),
+        "rows": ("nn.Linear", {"in_features": 3, "out_features": 2}, "table"),
+        "turn": ("op.Transpose", {"dim0": 0, "dim1": 1}, "rows"),
+        "both": ("op.MatMul", {}, {"input": "fc", "other": "turn"})
+    }, "both")
+    result = model_layers(model, table=torch.randn(7, 3),
+                          x=torch.randn(4, 3))
+    assert [(name, len(value)) for (name, _), value in
+            result.found.items()] == [("fc", 4)]
+    assert result.skipped == {"rows": NOT_ITEMS}
+
+
+def test_formula_keeps_marks_and_tells_unused() -> None:
+    """
+    式のモデルに付いた目印を変えず, 式の中で使わないモデルを理由を付けて並べるこ
+    とを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    model = build_model({
+        "format_version": 4, "formula": "f(x)",
+        "inputs": {"x": {"shape": [2, 3]}},
+        "models": {"f": {"spec": one_layer(3, 3)},
+                   "g": {"spec": one_layer(3, 1)}}
+    }, seed=0).eval()
+    calls: list[int] = []
+    graph = model.models["f"]
+    graph.register_forward_pre_hook(lambda *_: calls.append(1))
+    marks = dict(graph._forward_pre_hooks)
+    result = model_layers(model, torch.randn(4, 3))
+    assert list(result.found) == [("f.fc", None)]
+    assert result.skipped == {"g": "式の中で使われていません。"}
+    assert graph._forward_pre_hooks == marks and model.models["f"] is graph

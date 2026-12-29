@@ -594,14 +594,31 @@ class GraphModel(nn.Module):
         try:
             output = self.nodes[name](*args, **kwargs)
         except Exception as error:
-            if hasattr(error, "add_note"):
-                error.add_note(
-                    f"ノード {name} ({self.unit_names.get(name, '?')}) で起きた"
-                    "エラー"
-                )
+            self.note_error(name, error)
             raise
 
         return output
+
+    def note_error(self, name: str, error: Exception) -> None:
+        """
+        部品の中のエラーに, 起きたノードの名前を付ける関数
+
+        Parameters
+        ----------
+        name: str
+            ノードの名前
+        error: Exception
+            エラー
+
+        Returns
+        ----------
+        None
+        """
+        if hasattr(error, "add_note"):
+            error.add_note(
+                f"ノード {name} ({self.unit_names.get(name, '?')}) で起きた"
+                "エラー"
+            )
 
     def run_node(self, name: str, values: dict[str, Any]) -> Any:
         """

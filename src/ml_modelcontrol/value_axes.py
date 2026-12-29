@@ -1,0 +1,698 @@
+# モデルの中の値の軸ごとに, 件が並ぶか, 特徴が並ぶか, 位置 (時刻や画素) が並ぶかと,
+# どの値と同じ位置の並びかを追う
+#
+# 大きさだけで見分けると, 件数と長さや, 長さと特徴の数がたまたま同じときに取り違え
+# る. 余白のマスクも, 同じ並びの値にだけ使えるように, ここで結び付ける
+from dataclasses import dataclass, field
+from itertools import chain
+from typing import Any, NamedTuple, Optional
+
+import torch
+from torch import nn
+
+from ml_modelcontrol import ops
+from ml_modelcontrol.complex_units import (
+    Cardioid, ComplexBatchNorm, ComplexLinear, ComplexMagnitudeNorm, CReLU,
+    FromChannels, FromPolar, FromRealImag, ModReLU, ToChannels, ToPolar,
+    ToRealImag, ZReLU
+)
+from ml_modelcontrol.external import HuggingFaceModel, TextFeatures
+
+# 正規化と活性化関数. 値の並びと形を変えない
+NORMS = (
+    nn.BatchNorm1d, nn.BatchNorm2d, nn.BatchNorm3d, nn.SyncBatchNorm,
+    nn.InstanceNorm1d, nn.InstanceNorm2d, nn.InstanceNorm3d,
+    nn.LayerNorm, nn.GroupNorm, nn.RMSNorm, nn.LocalResponseNorm,
+    ComplexBatchNorm, ComplexMagnitudeNorm
+)
+ACTIVATIONS = (
+    nn.ReLU, nn.ReLU6, nn.LeakyReLU, nn.PReLU, nn.RReLU, nn.ELU, nn.CELU,
+    nn.SELU, nn.GELU, nn.SiLU, nn.Mish, nn.Hardswish, nn.Hardtanh,
+    nn.Hardsigmoid, nn.Hardshrink, nn.Softshrink, nn.Tanhshrink, nn.Tanh,
+    nn.Sigmoid, nn.LogSigmoid, nn.Softplus, nn.Softsign, nn.Threshold,
+    ModReLU, CReLU, ZReLU, Cardioid, ops.Sine
+)
+
+# 値をそのままか, 一定の倍にして渡す部品 (評価の状態での Dropout など)
+PASSING = (
+    nn.Dropout, nn.Dropout1d, nn.Dropout2d, nn.Dropout3d, nn.AlphaDropout,
+    nn.FeatureAlphaDropout, nn.Identity, ops.Scale, ops.Detach
+)
+
+# timm と torchvision の, 上の 3 つと同じ働きの部品のクラスの名前 (入っていない環境
+# でも動くように, 名前で見分ける). 正規化は, 名前に Norm があり, 畳み込みや全結合も
+# 計算する部品の名前でないもの
+OTHER_PACKAGES = ("timm", "torchvision")
+OTHER_NAMES = (
+    "DropPath", "StochasticDepth", "LayerScale", "LayerScale2d", "GELU",
+    "GELUTanh", "QuickGELU", "Mish", "HardMish", "HardSwish", "Swish",
+    "HardSigmoid", "Sigmoid", "Tanh", "PReLU", "InplaceAbn"
+)
+MIXING_NAMES = ("Conv", "Mlp", "Head")
+
+# 位置ごとの特徴を最後に置いたまま計算する, timm と torchvision の部品のクラスの名
+# 前
+OTHER_SEQUENCES = (
+    "Attention", "AttentionRope", "DiffAttention", "Mlp", "GluMlp", "SwiGLU",
+    "MLP"
+)
+
+# ほかの, 軸の並びを変えない部品 (大きさの変わる軸があるものも含む)
+SAME_ORDER = (
+    nn.Softmax, nn.Softmax2d, nn.Softmin, nn.LogSoftmax, nn.GLU, ops.Equal,
+    ops.Exp, ops.Rescale, ops.Standardize, ops.ToRange, ops.CheckSize,
+    ops.CumSum, ops.L2Normalize, ops.Chunk, ops.PeriodicResize,
+    ops.PeriodicResizeLike, ToRealImag, ToPolar
+)
+
+# 全ての入力を要素ごとに計算する部品と, 要素の順を変えずに形を変える部品
+ELEMENTWISE = (
+    ops.Add, ops.Multiply, ops.Reparameterize, FromRealImag, FromPolar
+)
+RESHAPING = (ops.Reshape, nn.Flatten, nn.Unflatten)
+
+# 特徴を 1 番目の軸に置き, 残りの軸を位置ごとに計算する部品
+CONVOLUTIONS = (
+    nn.Conv1d, nn.Conv2d, nn.Conv3d, nn.ConvTranspose1d, nn.ConvTranspose2d,
+    nn.ConvTranspose3d
+)
+POOLINGS = (
+    nn.MaxPool1d, nn.MaxPool2d, nn.MaxPool3d, nn.AvgPool1d, nn.AvgPool2d,
+    nn.AvgPool3d, nn.LPPool1d, nn.LPPool2d, nn.AdaptiveAvgPool1d,
+    nn.AdaptiveAvgPool2d, nn.AdaptiveAvgPool3d, nn.AdaptiveMaxPool1d,
+    nn.AdaptiveMaxPool2d, nn.AdaptiveMaxPool3d, nn.Upsample
+)
+
+# 系列の部品と, 出力の位置の並びが従うポート
+SEQUENCES = {
+    nn.RNNBase: "input", nn.MultiheadAttention: "query",
+    nn.TransformerEncoder: "src", nn.TransformerEncoderLayer: "src",
+    nn.TransformerDecoder: "tgt", nn.TransformerDecoderLayer: "tgt",
+    nn.Transformer: "tgt"
+}
+
+# 余白のマスクを渡すポートと, そのマスクが表す値のポート (先に見つかったもの). 名前
+# に padding のあるポートは余白が 1, ほかは使う位置が 1
+MASK_PORTS = {
+    "src_key_padding_mask": ("src",), "tgt_key_padding_mask": ("tgt",),
+    "memory_key_padding_mask": ("memory",), "key_padding_mask": ("key",),
+    "attention_mask": ("input_ids", "input_values", "input_features"),
+    "decoder_attention_mask": ("decoder_input_ids",)
+}
+
+
+@dataclass(eq=False)
+class Line:
+    # 軸に沿った 1 つの並び. same は同じ並びと分かった相手, kin は位置の対応が分か
+    # らなくなる計算でつながった相手 (どちらも, 自分なら代表)
+    same: Optional["Line"] = None
+    kin: Optional["Line"] = None
+    # 代表だけが持つ, 使う位置が 1 のマスク (件数, 位置) と, 違うマスクが 2 つ付いた
+    # か (same の代表) と, つながった並びのどれかに余白があるか (kin の代表)
+    mask: Optional[torch.Tensor] = None
+    clash: bool = False
+    padded: bool = False
+    # 件の軸と混ざった並びか ((件数 × 位置) に並べ直した軸など)
+    mixed: bool = False
+
+
+class Spread(NamedTuple):
+    # 値の軸ごとの並びと大きさ
+    lines: tuple[Line, ...]
+    sizes: tuple[int, ...]
+
+
+def same_line(line: Line) -> Line:
+    """
+    同じ並びの代表を返す関数
+
+    Parameters
+    ----------
+    line: Line
+        並び
+
+    Returns
+    ----------
+    line: Line
+        代表
+    """
+    while line.same is not None:
+        line = line.same
+
+    return line
+
+
+def kin_line(line: Line) -> Line:
+    """
+    つながった並びの代表を返す関数
+
+    Parameters
+    ----------
+    line: Line
+        並び
+
+    Returns
+    ----------
+    line: Line
+        代表
+    """
+    while line.kin is not None:
+        line = line.kin
+
+    return line
+
+
+def relate(line: Line, other: Line) -> None:
+    """
+    2 つの並びを, 位置の対応は分からないがつながっているとみなす関数
+
+    Parameters
+    ----------
+    line: Line
+        並び
+    other: Line
+        もう片方の並び
+
+    Returns
+    ----------
+    None
+    """
+    first, second = kin_line(line), kin_line(other)
+    if first is not second:
+        second.kin = first
+        first.padded |= second.padded
+
+
+def join(line: Line, other: Line) -> None:
+    """
+    2 つの並びを, 同じ並びとみなす関数
+
+    Parameters
+    ----------
+    line: Line
+        並び
+    other: Line
+        もう片方の並び
+
+    Returns
+    ----------
+    None
+    """
+    first, second = same_line(line), same_line(other)
+    if first is second:
+        return
+    second.same = first
+    first.clash |= second.clash
+    relate(first, second)
+    if second.mask is not None:
+        attach(first, second.mask)
+
+
+def attach(line: Line, mask: torch.Tensor) -> None:
+    """
+    並びに, 余白のマスクを付ける関数
+
+    Parameters
+    ----------
+    line: Line
+        並び
+    mask: torch.Tensor
+        使う位置が 1 のマスク (件数, 位置)
+
+    Returns
+    ----------
+    None
+    """
+    if bool(mask.all()):
+        return
+    line = same_line(line)
+    if line.mask is None:
+        line.mask = mask
+    elif not torch.equal(line.mask, mask):
+        line.clash = True
+    kin_line(line).padded = True
+
+
+def derived(*lines: Line) -> Line:
+    """
+    ほかの並びから計算した, 位置の対応が分からない並びを作る関数
+
+    Parameters
+    ----------
+    *lines: Line
+        元の並び
+
+    Returns
+    ----------
+    line: Line
+        新しい並び
+    """
+    line = Line(mixed=any(one.mixed for one in lines))
+    for one in lines:
+        relate(line, one)
+
+    return line
+
+
+def is_other(module: nn.Module) -> bool:
+    """
+    timm か torchvision の部品かを返す関数
+
+    Parameters
+    ----------
+    module: nn.Module
+        部品
+
+    Returns
+    ----------
+    other: bool
+        当てはまれば True
+    """
+    other = type(module).__module__.split(".")[0] in OTHER_PACKAGES
+
+    return other
+
+
+def is_finishing(module: nn.Module) -> bool:
+    """
+    値の並びと形を変えない, 正規化, 活性化関数, 値をそのまま渡す部品かを返す関数
+
+    Parameters
+    ----------
+    module: nn.Module
+        部品
+
+    Returns
+    ----------
+    fits: bool
+        当てはまれば True
+    """
+    if isinstance(module, (*NORMS, *ACTIVATIONS, *PASSING)):
+        return True
+    name = type(module).__name__
+    fits = is_other(module) and (name in OTHER_NAMES or (
+        "Norm" in name and not any(part in name for part in MIXING_NAMES)
+    ))
+
+    return fits
+
+
+def lead_port(module: nn.Module, ports: list[str]) -> Optional[str]:
+    """
+    出力の並びが従うポートの名前を返す関数
+
+    Parameters
+    ----------
+    module: nn.Module
+        部品
+    ports: list[str]
+        入力元のあるポートの名前 (部品の引数の順)
+
+    Returns
+    ----------
+    name: Optional[str]
+        ポートの名前. 入力が無ければ None
+    """
+    name = next((port for kind, port in SEQUENCES.items()
+                 if isinstance(module, kind)), None)
+    if name is None and "decoder_input_ids" in ports:
+        # 文を作る公開のモデルの出力は, デコーダーの入力の位置に並ぶ
+        name = "decoder_input_ids"
+    if name is None:
+        name = next(iter(ports), None)
+
+    return name
+
+
+def axis_origins(
+    module: nn.Module, ndim: int
+) -> Optional[list[Optional[int]]]:
+    """
+    部品の出力の軸ごとに, 入力の何番目の軸から来るかを返す関数
+
+    Parameters
+    ----------
+    module: nn.Module
+        入力が 1 つか, 並びの従う入力が決まっている部品
+    ndim: int
+        その入力の軸の数
+
+    Returns
+    ----------
+    origins: Optional[list[Optional[int]]]
+        出力の軸ごとの, 入力の軸の番号 (新しく作った特徴の軸は None). 分からない部
+        品なら None
+    """
+    whole: list[Optional[int]] = list(range(ndim))
+    if is_finishing(module) or isinstance(module, (*SAME_ORDER, *POOLINGS)):
+        return whole
+    if isinstance(module, (nn.Embedding, ops.SinusoidalEmbedding)):
+        return [*whole, None]
+    if isinstance(module, (nn.Linear, nn.Bilinear, nn.RNNCellBase,
+                           ComplexLinear)):
+        return [*whole[:-1], None]
+    if isinstance(module, (*CONVOLUTIONS, ToChannels, FromChannels)):
+        return [0, None, *whole[2:]]
+    if isinstance(module, tuple(SEQUENCES)) or (
+        is_other(module) and type(module).__name__ in OTHER_SEQUENCES
+    ):
+        return [*whole[:-1], None]
+    if isinstance(module, ops.Positions):
+        return [0, 1]
+    if isinstance(module, TextFeatures):
+        return [0, 2, None]
+    if isinstance(module, HuggingFaceModel) and ndim == 2:
+        # 文の番号の並びか波形から, 位置ごとの特徴
+        return [0, 1, None]
+    if isinstance(module, ops.Transpose):
+        first, second = module.dim0 % ndim, module.dim1 % ndim
+        whole[first], whole[second] = whole[second], whole[first]
+        return whole
+    if isinstance(module, ops.Permute):
+        return [dim % ndim for dim in module.dims]
+    if isinstance(module, (ops.Mean, ops.Max, ops.Index)):
+        place = module.dim % ndim
+        if getattr(module, "keepdim", False):
+            whole[place] = None
+        else:
+            whole.pop(place)
+        return whole
+    if isinstance(module, ops.FeatureMean):
+        return [0, 2] if ndim == 3 else [0, 1]
+
+    return None
+
+
+@dataclass
+class AxisMap:
+    # 件数と, 件の並び
+    count: int
+    items: Line = field(default_factory=Line)
+
+    def given(self, value: Any) -> Optional[Spread]:
+        """
+        モデルの入力の, 軸ごとの並びを返す関数
+
+        Parameters
+        ----------
+        value: Any
+            入力の値
+
+        Returns
+        ----------
+        spread: Optional[Spread]
+            先頭の大きさが件数と同じなら, 先頭が件の並び. テンソルでなければ None
+        """
+        if not isinstance(value, torch.Tensor) or value.is_nested:
+            return None
+        lines = [Line() for _ in value.shape]
+        if lines and value.shape[0] == self.count:
+            lines[0] = self.items
+        spread = Spread(tuple(lines), tuple(value.shape))
+
+        return spread
+
+    def broadcast(
+        self, spreads: list[Spread], sizes: tuple[int, ...],
+        joined: Optional[int] = None
+    ) -> Spread:
+        """
+        要素ごとに計算した値か, つないだ値の, 軸ごとの並びを返す関数
+
+        Parameters
+        ----------
+        spreads: list[Spread]
+            入力の並び. 軸の数が違えば, 後ろの軸からそろえる
+        sizes: tuple[int, ...]
+            出力の大きさ
+        joined: Optional[int] = None
+            つないだ軸 (要素ごとの計算なら None)
+
+        Returns
+        ----------
+        spread: Spread
+            出力の並び. 同じ軸の並びは, 入力どうしでも同じ並びとみなす
+        """
+        lines = []
+        for place, size in enumerate(sizes):
+            back = place - len(sizes)
+            found = [
+                (one.lines[back], one.sizes[back]) for one in spreads
+                if -back <= len(one.lines)
+            ]
+            if place == joined:
+                lines.append(self.derived(*(line for line, _ in found)))
+                continue
+            same = [line for line, own in found if own == size]
+            if any(line is self.items for line in same):
+                lines.append(self.items)
+                continue
+            for line in same[1:]:
+                join(same[0], line)
+            lines.append(same[0] if same else Line())
+        spread = Spread(tuple(lines), sizes)
+
+        return spread
+
+    def derived(self, *lines: Line) -> Line:
+        """
+        件の並びを除いた並びから計算した, 新しい並びを作る関数
+
+        Parameters
+        ----------
+        *lines: Line
+            元の並び
+
+        Returns
+        ----------
+        line: Line
+            新しい並び. 件の並びから計算したなら, 件と混ざった印を付ける
+        """
+        line = derived(*(one for one in lines if one is not self.items))
+        line.mixed |= any(one is self.items for one in lines)
+
+        return line
+
+    def reshaped(self, spread: Spread, sizes: tuple[int, ...]) -> Spread:
+        """
+        要素の順を変えずに形を変えた値の, 軸ごとの並びを返す関数
+
+        Parameters
+        ----------
+        spread: Spread
+            元の並び
+        sizes: tuple[int, ...]
+            出力の大きさ
+
+        Returns
+        ----------
+        spread: Spread
+            出力の並び. 分けも合わせもしなかった軸は, 元の並びのまま
+        """
+        lines: list[Line] = []
+        old = list(zip(spread.lines, spread.sizes))
+        if old and sizes and old[0][1] == sizes[0]:
+            lines.append(old.pop(0)[0])
+
+        # 前から, 大きさの積が同じになる所までを 1 組にする
+        old = [one for one in old if one[1] != 1]
+        while len(lines) < len(sizes):
+            start = end = len(lines)
+            if sizes[start] == 1:
+                lines.append(Line())
+                continue
+            group = [old.pop(0)] if old else []
+            total, wanted = group[0][1] if group else 1, sizes[start]
+            while total != wanted:
+                if total < wanted and old:
+                    group.append(old.pop(0))
+                    total *= group[-1][1]
+                elif end + 1 < len(sizes):
+                    end += 1
+                    wanted *= sizes[end]
+                else:
+                    break
+            sources = [line for line, _ in group]
+            if len(sources) == 1 and end == start:
+                lines += sources
+            else:
+                lines += [self.derived(*sources)
+                          for _ in range(start, end + 1)]
+        reshaped = Spread(tuple(lines), sizes)
+
+        return reshaped
+
+    def lost(self, spreads: list[Spread], sizes: tuple[int, ...]) -> Spread:
+        """
+        中の計算が分からない部品の出力の, 軸ごとの並びを返す関数
+
+        Parameters
+        ----------
+        spreads: list[Spread]
+            全ての入力の並び
+        sizes: tuple[int, ...]
+            出力の大きさ
+
+        Returns
+        ----------
+        spread: Spread
+            全ての入力とつながった並び. 件の軸は, 入力と同じ所か先頭にあるとみな
+            せるときだけ
+        """
+        sources = [line for one in spreads for line in one.lines]
+        lines = [self.derived(*sources) for _ in sizes]
+
+        # 件の軸の候補. 先頭以外にあった値や, (件数 × 位置) などに並べ直した後で元に
+        # 戻した値は, 件数と同じ大きさの軸が前の 2 つのうち 1 つだけのときに限る
+        places = {one.lines.index(self.items) for one in spreads
+                  if self.items in one.lines}
+        fits = [place for place in (0, 1) if sizes[place:place + 1] == (
+            self.count,
+        )]
+        place = None
+        if places == {0}:
+            place = 0 if 0 in fits else None
+        elif any(line is self.items or line.mixed for line in sources):
+            place = fits[0] if len(fits) == 1 else None
+        if place is not None:
+            lines[place] = self.items
+            for line in lines:
+                line.mixed = False
+        spread = Spread(tuple(lines), sizes)
+
+        return spread
+
+    def output(
+        self, module: nn.Module, given: dict[str, list[Spread]], value: Any,
+        main: bool = True
+    ) -> Spread:
+        """
+        部品の出力の, 軸ごとの並びを返す関数
+
+        Parameters
+        ----------
+        module: nn.Module
+            部品
+        given: dict[str, list[Spread]]
+            入力のポートの名前から並び (部品の引数の順)
+        value: Any
+            出力の値
+        main: bool = True
+            最初の出力か. ほかの出力 (注意の重みなど) は, 決まりのあるものだけを追
+            う
+
+        Returns
+        ----------
+        spread: Spread
+            出力の並び. テンソルでない値 (値の組など) は, 中の値が件ごとに並ぶかだ
+            けを表す並び
+        """
+        everything = list(chain.from_iterable(given.values()))
+        if not isinstance(value, torch.Tensor) or value.is_nested:
+            return self.lost(everything, (self.count, 0))
+        sizes = tuple(value.shape)
+        lead = next(iter(given.get(lead_port(module, list(given)) or "", [])),
+                    None)
+        if lead is None or not sizes:
+            return Spread(tuple(Line() for _ in sizes), sizes)
+        if isinstance(module, ELEMENTWISE):
+            return self.broadcast(everything, sizes)
+        if isinstance(module, ops.Concat):
+            return self.broadcast(everything, sizes, module.dim % len(sizes))
+        if isinstance(module, ops.Stack):
+            place = module.dim % len(sizes)
+            lines = list(self.broadcast(
+                everything, sizes[:place] + sizes[place + 1:]
+            ).lines)
+            lines.insert(place, Line())
+            return Spread(tuple(lines), sizes)
+        if isinstance(module, ops.MatMul) and len(everything) == 2 and all(
+            len(one.lines) >= 2 for one in everything
+        ):
+            left, right = everything
+            shared = self.broadcast([
+                Spread(one.lines[:-2], one.sizes[:-2]) for one in everything
+            ], sizes[:-2]).lines
+            return Spread((*shared, left.lines[-2], right.lines[-1]), sizes)
+        if isinstance(module, RESHAPING):
+            return self.reshaped(lead, sizes)
+        if isinstance(module, nn.RNNBase) and not main and len(sizes) == 3:
+            # 層ごとの最後の状態 (h_n, c_n) は, 件の軸が 2 番目
+            batch = lead.lines[0 if module.batch_first else 1]
+            return Spread((Line(), batch, Line()), sizes)
+        origins = axis_origins(module, len(lead.lines))
+        if origins is None or len(origins) != len(sizes) or not (
+            main or isinstance(module, SAME_ORDER)
+        ):
+            return self.lost(everything, sizes)
+
+        # 大きさの変わった軸は, 位置の対応が分からない
+        lines = []
+        for origin, size in zip(origins, sizes):
+            if origin is None:
+                lines.append(Line())
+            elif lead.sizes[origin] == size:
+                lines.append(lead.lines[origin])
+            else:
+                lines.append(self.derived(lead.lines[origin]))
+        spread = Spread(tuple(lines), sizes)
+
+        return spread
+
+    def note_masks(
+        self, module: nn.Module, given: dict[str, list[Spread]],
+        values: dict[str, Any]
+    ) -> None:
+        """
+        部品に渡した余白のマスクを, そのマスクが表す値の位置の並びに付ける関数
+
+        Parameters
+        ----------
+        module: nn.Module
+            部品
+        given: dict[str, list[Spread]]
+            入力のポートの名前から並び
+        values: dict[str, Any]
+            入力のポートの名前から値
+
+        Returns
+        ----------
+        None
+        """
+        for port, owners in MASK_PORTS.items():
+            owner = next((name for name in owners if name in given), None)
+            mask = values.get(port)
+            if owner is None or not isinstance(mask, torch.Tensor):
+                continue
+            # 小数の余白のマスクは, 足す値 (使う位置が 0)
+            used = mask == 0 if "padding" in port else mask != 0
+            self.mark(given[owner][0], used)
+        if isinstance(module, TextFeatures) and "text" in given:
+            # (件数, 2, 長さ) の 2 行目がマスク
+            spread, text = given["text"][0], values["text"]
+            if len(spread.lines) == 3:
+                self.mark(Spread(spread.lines[::2], spread.sizes[::2]),
+                          text[:, 1] != 0)
+
+    def mark(self, spread: Spread, used: torch.Tensor) -> None:
+        """
+        値の位置の並びに, マスクを付ける関数
+
+        Parameters
+        ----------
+        spread: Spread
+            値の並び. 位置の軸は, 先頭の 2 つの軸の, 件の軸でない方
+        used: torch.Tensor
+            使う位置が 1 のマスク
+
+        Returns
+        ----------
+        None
+        """
+        if len(spread.lines) < 2:
+            return
+        place = 0 if spread.lines[1] is self.items else 1
+        if used.shape == (self.count, spread.sizes[place]):
+            attach(spread.lines[place], used)
+        elif not bool(used.all()):
+            kin_line(spread.lines[place]).padded = True
