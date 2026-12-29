@@ -67,11 +67,15 @@ HUGGINGFACE_MODELS = [
     (
         "AutoModel", "AutoModel", "text",
         (
-            "Hugging Face の文のモデルの本体 (BERT など)。出力は最後の層の"
-            "隠れ状態"
+            "Hugging Face の文のモデルの本体 (BERT など)。出力は最後の層 "
+            "(layer を書けばその層) の隠れ状態"
         ),
-        [("last_hidden_state", "最後の層の隠れ状態 (バッチ, 系列, 隠れ層)"),
-         ("pooler_output", "文全体の表現 (モデルによっては None)")],
+        [("last_hidden_state",
+          "最後の層 (layer を書けばその層) の隠れ状態 (バッチ, 系列, "
+          "隠れ層)"),
+         ("pooler_output",
+          "文全体の表現 (モデルによっては None。layer で途中の層を選んだ"
+          "ときも None)")],
         False
     ),
     (
@@ -112,9 +116,11 @@ HUGGINGFACE_MODELS = [
             "側だけを残す)"
         ),
         [("last_hidden_state",
-          "最後の層の特徴 (ViT などは (バッチ, 系列, 隠れ層)、ResNet などは "
-          "(バッチ, チャンネル, 高さ, 幅))"),
-         ("pooler_output", "画像全体の表現 (モデルによっては None)")],
+          "最後の層 (layer を書けばその層) の特徴 (ViT などは (バッチ, 系列, "
+          "隠れ層)、ResNet などは (バッチ, チャンネル, 高さ, 幅))"),
+         ("pooler_output",
+          "画像全体の表現 (モデルによっては None。layer で途中の層を選んだ"
+          "ときも None)")],
         False
     ),
     (
@@ -128,11 +134,12 @@ HUGGINGFACE_MODELS = [
         (
             "Hugging Face の音声のモデルの本体 (wav2vec 2.0、Whisper など。"
             "transformers の AutoModel で読み、Whisper のようにエンコーダーと"
-            "デコーダーを持つモデルはエンコーダーだけを残す)。出力は最後の層の"
-            "隠れ状態"
+            "デコーダーを持つモデルはエンコーダーだけを残す)。出力は最後の層 "
+            "(layer を書けばその層) の隠れ状態"
         ),
         [("last_hidden_state",
-          "最後の層の隠れ状態 (バッチ, フレーム, 隠れ層)")],
+          "最後の層 (layer を書けばその層) の隠れ状態 (バッチ, フレーム, "
+          "隠れ層)")],
         False
     ),
     (
@@ -268,6 +275,16 @@ HUGGINGFACE_PARAMS = [
               description="手元のファイルだけを使い、ネットワークを使わないか")
 ]
 
+# 何番目の層の出力を使うかの引数 (特徴を出す部品だけが持つ)
+LAYER_PARAM = ParamSpec(
+    "layer", "int", None, minimum=0,
+    description=(
+        "何番目の層の出力を使うか。0 は最初の層に入る前 (埋め込みの直後)、n は "
+        "n 番目の層の後。書かなければ最後の層。ResNet や Swin のように段を"
+        "重ねるモデルでは段を数える。timm のモデルは 0 を選べず、1 から数える"
+    )
+)
+
 
 # Hugging Face のモデルを, 定義のポートで呼べるようにする入れ物
 class HuggingFaceModel(nn.Module):
@@ -275,10 +292,19 @@ class HuggingFaceModel(nn.Module):
         self, kind: str, model_name: str, pretrained: bool = True,
         revision: str = "main", local_files_only: bool = False,
         num_labels: Optional[int] = None,
-        ignore_mismatched_sizes: bool = False, find_missing: bool = False
+        ignore_mismatched_sizes: bool = False, find_missing: bool = False,
+        layer: Optional[int] = None
     ):
         # 親クラスのコンストラクタを呼び出す
         super(HuggingFaceModel, self).__init__()
+
+        # 何番目の層の出力を使うかを保存 (None なら最後の層)
+        if layer is not None and layer < 0:
+            raise ValueError(
+                f"layer には 0 以上の番号を書いてください (今は {layer} です)。"
+                "最後の層を使うときは、layer を書かないでください。"
+            )
+        self.layer = layer
 
         # 配布元の重みに無く, 乱数のままになった重みの名前を調べるか
         self.find_missing = find_missing
@@ -401,6 +427,108 @@ class HuggingFaceModel(nn.Module):
             "AutoModelForImageTextToText"
         )
         self.encoded: Optional[tuple] = None
+
+        # 途中の層を番号で選ぶ準備
+        if layer is not None:
+            self.prepare_layers()
+
+    def prepare_layers(self) -> None:
+        """
+        途中の層の出力を, 番号で選べるようにする関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        None
+
+        Raises
+        ----------
+        ValueError
+            途中の層の出力を返さないモデルの場合
+        """
+        # 途中の出力を頼む引数を受け取らないモデルの確認. timm のモデルは,
+        # 途中の特徴を返す関数を持つものだけが使える
+        inspect = importlib.import_module("inspect")
+        accepted = inspect.signature(self.model.forward).parameters.values()
+        backbone = getattr(self.model, "timm_model", None)
+        if not any(
+            item.name == "output_hidden_states"
+            or item.kind is item.VAR_KEYWORD for item in accepted
+        ) or (
+            backbone is not None
+            and not hasattr(backbone, "forward_intermediates")
+        ):
+            raise ValueError(
+                "このモデルは途中の層の出力を返さないので、layer を使えません。"
+                "layer を書かずに最後の層を使うか、別のモデルを選んでください。"
+            )
+
+        # 学習の間に層をでたらめに飛ばす設定 (LayerDrop) を外す. 飛ばした層の
+        # 出力は並びに入らず, 番号の指す層が呼ぶたびに変わるため
+        for module in [*self.model.modules(), self.model.config]:
+            for name in ("layerdrop", "encoder_layerdrop"):
+                if getattr(module, name, None):
+                    setattr(module, name, 0.0)
+
+    def pick_layer(self, outputs: Any) -> Any:
+        """
+        モデルの出力のうち, 選んだ層の出力だけを残す関数
+
+        Parameters
+        ----------
+        outputs: Any
+            途中の層の出力も返すように呼んだ, transformers のモデルの出力
+
+        Returns
+        ----------
+        picked: Any
+            last_hidden_state に選んだ層の出力を入れたもの. pooler_output は最後
+            の層から作る値なので, 途中の層を選んだときは None にする
+
+        Raises
+        ----------
+        ValueError
+            途中の層の出力が無い場合と, 番号の層が無い場合
+        """
+        hidden = getattr(outputs, "hidden_states", None)
+        if not hidden:
+            raise ValueError(
+                "このモデルは途中の層の出力を返さないので、layer を使えません。"
+                "layer を書かずに最後の層を使うか、別のモデルを選んでください。"
+            )
+
+        # 並びの始めは埋め込みの直後. timm のモデルの並びには埋め込みの直後が
+        # 無く, 1 つ目の層 (か段) の後から始まる
+        first = 0 if getattr(self.model, "timm_model", None) is None else 1
+        last = first + len(hidden) - 1
+        if not first <= self.layer <= last:
+            raise ValueError(
+                f"このモデルの layer に書けるのは {first} から {last} までです "
+                f"(今は {self.layer} です)。{last} が最後の層です。"
+            )
+
+        # 最後の層の番号では, layer を書かないときと同じ値を返す. 並びの最後は
+        # モデルと transformers の版によって最後の正規化の前か後かが違い, その
+        # まま返すと, 同じ層なのに書き方で値が変わるため
+        result = importlib.import_module("transformers.modeling_outputs")
+        if self.layer == last:
+            return result.BaseModelOutputWithPooling(
+                last_hidden_state=outputs.last_hidden_state,
+                pooler_output=getattr(outputs, "pooler_output", None)
+            )
+
+        # チャンネルを最後に置いた特徴の並べ替え (最後の層は forward で並べ替
+        # える. timm は途中の特徴だけを, 初めから (バッチ, チャンネル, 高さ,
+        # 幅) で返す)
+        value = hidden[self.layer - first]
+        if self.channels_last and first == 0 and value.ndim == 4:
+            value = value.permute(0, 3, 1, 2)
+        picked = result.BaseModelOutputWithPooling(last_hidden_state=value)
+
+        return picked
 
     def read_model(
         self, model_cls: Any, place: str, **options: Any
@@ -736,9 +864,9 @@ class HuggingFaceModel(nn.Module):
         Raises
         ----------
         ValueError
-            文か画像の部品で音声のモデルを読んだ場合と, 音声のモデルに
-            受け取る名前 (input_values か input_features) の入力だけが
-            つながっていない場合
+            文か画像の部品で音声のモデルを読んだ場合, 音声のモデルに受け取る
+            名前 (input_values か input_features) の入力だけがつながっていない
+            場合, 選んだ番号の層が無い場合
         """
         # 音声のモデルを読んだ文か画像の部品は, 音声の部品への案内
         audio = {"input_values": input_values,
@@ -796,6 +924,8 @@ class HuggingFaceModel(nn.Module):
             if encoded is not None:
                 kwargs.pop(sources[0])
                 kwargs["encoder_outputs"] = encoded
+        if self.layer is not None:
+            kwargs["output_hidden_states"] = True
         outputs = self.model(**kwargs)
 
         # チャンネルを最後に置いた特徴は, 他の画像のモデルと同じ (バッチ,
@@ -806,6 +936,10 @@ class HuggingFaceModel(nn.Module):
                 outputs.last_hidden_state.permute(0, 3, 1, 2)
             )
 
+        # 選んだ層の出力だけを残す (残りの層の値は, ここで手放す)
+        if self.layer is not None:
+            outputs = self.pick_layer(outputs)
+
         return outputs
 
 
@@ -813,7 +947,8 @@ class HuggingFaceModel(nn.Module):
 class ImageFeatures(nn.Module):
     def __init__(
         self, model_name: str, pretrained: bool = True,
-        revision: str = "main", local_files_only: bool = False
+        revision: str = "main", local_files_only: bool = False,
+        layer: Optional[int] = None
     ):
         # 親クラスのコンストラクタを呼び出す
         super(ImageFeatures, self).__init__()
@@ -822,7 +957,7 @@ class ImageFeatures(nn.Module):
         # で, 公開の特徴として使えない. 画像の一部を隠す学習だけで使う値は除く
         self.body = HuggingFaceModel(
             "AutoVisionModel", model_name, pretrained, revision,
-            local_files_only, find_missing=True
+            local_files_only, find_missing=True, layer=layer
         )
         fresh = [name for name in self.body.missing if "mask" not in name]
         refuse_fresh(
@@ -1046,6 +1181,7 @@ class ImageFeatures(nn.Module):
             first = hidden[:, 0] if extra else None
 
         # 画像全体の特徴. モデルがまとめた値, 先頭の印, 位置の平均の順に選ぶ
+        # (途中の層を選ぶと, 最後の層からまとめた値は None になっている)
         summary = getattr(outputs, "pooler_output", None)
         if summary is None or not self.pooled:
             summary = features.mean(dim=1) if first is None else first
@@ -1098,7 +1234,8 @@ class ImageFeatures(nn.Module):
 class AudioFeatures(nn.Module):
     def __init__(
         self, model_name: str, sampling_rate: int, pretrained: bool = True,
-        revision: str = "main", local_files_only: bool = False
+        revision: str = "main", local_files_only: bool = False,
+        layer: Optional[int] = None
     ):
         # 親クラスのコンストラクタを呼び出す
         super(AudioFeatures, self).__init__()
@@ -1113,7 +1250,7 @@ class AudioFeatures(nn.Module):
         # 公開の特徴として使えない. 音の一部を隠す学習だけで使う値は除く
         self.body = HuggingFaceModel(
             "AutoAudioModel", model_name, pretrained, revision,
-            local_files_only, find_missing=True
+            local_files_only, find_missing=True, layer=layer
         )
         refuse_fresh(model_name, [
             name for name in self.body.missing if "mask" not in name
@@ -1495,6 +1632,8 @@ def load_huggingface_units() -> None:
         HUGGINGFACE_MODELS
     ):
         params = [ParamSpec(**vars(param)) for param in HUGGINGFACE_PARAMS]
+        if "last_hidden_state" in dict(outputs):
+            params.append(ParamSpec(**vars(LAYER_PARAM)))
         if labels:
             params += [
                 ParamSpec(
@@ -1532,7 +1671,8 @@ def load_huggingface_units() -> None:
     register(UnitSpec(
         name="hf.ImageFeatures", category="huggingface",
         source="transformers", params=[
-            ParamSpec(**vars(param)) for param in HUGGINGFACE_PARAMS
+            ParamSpec(**vars(param))
+            for param in [*HUGGINGFACE_PARAMS, LAYER_PARAM]
         ],
         description=(
             "Hugging Face の画像のモデル (DINOv2、ViT、ResNet など) から特徴を"
@@ -1566,7 +1706,7 @@ def load_huggingface_units() -> None:
                     "した周波数と違えば、作るときに止まる"
                 )
             ),
-            *(ParamSpec(**vars(param)) for param in others)
+            *(ParamSpec(**vars(param)) for param in [*others, LAYER_PARAM])
         ],
         description=(
             "Hugging Face の音のモデル (HuBERT、wav2vec 2.0、Whisper など) から"
@@ -1613,7 +1753,8 @@ def make_huggingface_builder(kind: str) -> Any:
         Parameters
         ----------
         **values: Any
-            model_name, pretrained, revision, local_files_only, num_labels
+            model_name, pretrained, revision, local_files_only, num_labels,
+            layer
 
         Returns
         ----------
