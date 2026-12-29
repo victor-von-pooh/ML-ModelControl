@@ -7,7 +7,9 @@ import pytest
 import torch
 from torch import nn
 
-from ml_modelcontrol import build_model, load_example, model_layers
+from ml_modelcontrol import (
+    build_model, load_example, model_layers, stages
+)
 from ml_modelcontrol.stages import NO_MASK
 from test_model_layers import built
 
@@ -224,7 +226,7 @@ def test_mask_moves_with_the_axis() -> None:
     }, "both")
     result = model_layers(model, IDS)
     values = outputs_of(model, IDS)
-    assert result.skipped == {"short": NO_MASK}
+    assert result.skipped == {("short", None): NO_MASK}
     near(result.found["attention", None],
          used_mean(values["attention"][0], IDS))
     near(result.found["same", None],
@@ -289,6 +291,160 @@ def test_mask_only_for_memory() -> None:
     near(found["decoder", None], values["decoder"].mean(dim=1))
 
 
+@pytest.mark.parametrize("how", ["concat", "flat", "add"])
+def test_mask_stays_in_its_branch(how: str) -> None:
+    """
+    余白の無い並びと, 余白のある文を後で合わせるモデルでは, 合わせる前の値にもう片
+    方のマスクを使わないことを確かめる関数
+
+    Parameters
+    ----------
+    how: str
+        合わせ方. 位置の順につなぐか, 1 列に並べてつなぐか, 足す
+
+    Returns
+    ----------
+    None
+    """
+    layer = ("nn.TransformerEncoderLayer", LAYER)
+    join = {
+        "concat": {"both": ("op.Concat", {"dim": 1},
+                            {"xs": ["image", "text"]})},
+        "flat": {
+            "left": ("nn.Flatten", {}, "image"),
+            "right": ("nn.Flatten", {}, "text"),
+            "both": ("op.Concat", {"dim": 1}, {"xs": ["left", "right"]})
+        },
+        "add": {"both": ("op.Add", {}, {"xs": ["text", "image"]})}
+    }[how]
+    model = built({"ids": ([4, 6], "int64"), "x": ([4, 6, 5], "float32")}, {
+        "pad": PAD, "embed": EMBED,
+        "text": (*layer, {"src": "embed", "src_key_padding_mask": "pad"}),
+        "patch": ("nn.Linear", {"in_features": 5, "out_features": 8}, "x"),
+        "image": (*layer, "patch"), **join
+    }, "both")
+    x = torch.randn(4, 6, 5)
+    result = model_layers(model, IDS, x)
+    values = outputs_of(model, IDS, x)
+    near(result.found["embed", None], used_mean(values["embed"], IDS))
+    near(result.found["patch", None], values["patch"].mean(dim=1))
+    assert result.skipped == {}
+    if how == "add":
+        # 後に計算した方は, 足した後の値. 片方の余白の位置は使わない
+        near(result.found[
+            max(("text", "image"), key=model.order.index), None
+        ], used_mean(values["both"], IDS))
+    else:
+        near(result.found["text", None], used_mean(values["text"], IDS))
+        near(result.found["image", None], values["image"].mean(dim=1))
+
+
+def test_two_masked_texts_are_added() -> None:
+    """
+    違う余白のある 2 つの文を最後に足しても, 足す前の値はそれぞれの余白を除いて取
+    り出し, 足した後の値だけを除くことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    layer = ("nn.TransformerEncoderLayer", LAYER)
+    model = built({"ids": ([4, 6], "int64"), "src": ([4, 6], "int64")}, {
+        "pad": PAD, "embed": EMBED, "spad": (*PAD[:2], "src"),
+        "source": (*EMBED[:2], "src"),
+        "one": (*layer, {"src": "embed", "src_key_padding_mask": "pad"}),
+        "two": (*layer, {"src": "source", "src_key_padding_mask": "spad"}),
+        "both": ("op.Add", {}, {"xs": ["one", "two"]})
+    }, "both")
+    result = model_layers(model, IDS, SOURCE)
+    values = outputs_of(model, IDS, SOURCE)
+    first, last = sorted(("one", "two"), key=model.order.index)
+    assert result.skipped == {(last, None): NO_MASK}
+    near(result.found["embed", None], used_mean(values["embed"], IDS))
+    near(result.found["source", None], used_mean(values["source"], SOURCE))
+    near(result.found[first, None], used_mean(
+        values[first], IDS if first == "one" else SOURCE
+    ))
+
+
+def test_attention_weights_as_output() -> None:
+    """
+    注意の重みも出力するモデルでも, 注意を向ける側の値からは, 向けられる側の余白を
+    除かないことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    model = built({"ids": ([4, 6], "int64"), "query": ([4, 8, 8],
+                                                       "float32")}, {
+        "pad": PAD, "embed": EMBED,
+        "proj": ("nn.Linear", {"in_features": 8, "out_features": 8},
+                 "query"),
+        "attention": (*ATTENTION, {
+            "query": "proj", "key": "embed", "value": "embed",
+            "key_padding_mask": "pad"
+        }),
+        "mix": ("nn.Linear", {"in_features": 6, "out_features": 8},
+                "attention:weights"),
+        "sum": ("op.Add", {}, {"xs": ["mix", "attention:output"]})
+    }, "sum")
+    query = torch.randn(4, 8, 8)
+    result = model_layers(model, IDS, query)
+    values = outputs_of(model, IDS, query)
+    assert result.skipped == {}
+    near(result.found["proj", None], values["proj"].mean(dim=1))
+    near(result.found["attention", None],
+         values["attention"][0].mean(dim=1))
+    near(result.found["mix", None], values["sum"].mean(dim=1))
+
+
+def test_values_are_averaged_after_last_mask(
+    monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    マスクを受け取る最後の部品を計算したら, 前の部品の値を持ち続けないことを確か
+    める関数
+
+    Parameters
+    ----------
+    monkeypatch: pytest.MonkeyPatch
+        途中で集めている値を見る道具
+
+    Returns
+    ----------
+    None
+    """
+    layer = ("nn.TransformerEncoderLayer", LAYER)
+    mask = {"src_key_padding_mask": "pad"}
+    model = built({"ids": ([4, 6], "int64")}, {
+        "pad": PAD, "embed": EMBED,
+        "one": (*layer, {"src": "embed", **mask}),
+        "two": (*layer, {"src": "one", **mask}),
+        "head": ("nn.Linear", {"in_features": 8, "out_features": 2}, "two")
+    }, "head")
+    waiting: list[tuple[str, int]] = []
+    put = stages.Collector.put
+
+    def noted(self: Any, key: tuple, *given: Any) -> None:
+        put(self, key, *given)
+        waiting.append((key[0], sum(
+            len(kept) == 3 for kept in self.kept.values()
+        )))
+
+    monkeypatch.setattr(stages.Collector, "put", noted)
+    model_layers(model, IDS)
+    assert waiting == [("embed", 1), ("one", 2), ("two", 3), ("head", 0)]
+
+
 @pytest.mark.parametrize("kind", ["bool", "float"])
 def test_given_masks(kind: str) -> None:
     """
@@ -351,6 +507,8 @@ def test_item_of_only_padding_stops() -> None:
     ids[2] = 0
     with pytest.raises(ValueError, match="3 件目は、全ての位置が余白"):
         model_layers(model, ids)
+    with pytest.raises(ValueError, match="^全ての位置が余白"):
+        model_layers(model, ids[2:3])
 
 
 def test_mask_of_sound_model(tmp_path: Path) -> None:

@@ -91,6 +91,9 @@ SEQUENCES = {
     nn.Transformer: "tgt"
 }
 
+# 件の軸を 2 番目に置く設定 (batch_first) を持つ部品
+ORDERED = (nn.RNNBase, nn.MultiheadAttention, nn.Transformer)
+
 # 余白のマスクを渡すポートと, そのマスクが表す値のポート (先に見つかったもの). 名前
 # に padding のあるポートは余白が 1, ほかは使う位置が 1
 MASK_PORTS = {
@@ -103,17 +106,17 @@ MASK_PORTS = {
 
 @dataclass(eq=False)
 class Line:
-    # 軸に沿った 1 つの並び. same は同じ並びと分かった相手, kin は位置の対応が分か
-    # らなくなる計算でつながった相手 (どちらも, 自分なら代表)
-    same: Optional["Line"] = None
-    kin: Optional["Line"] = None
-    # 代表だけが持つ, 使う位置が 1 のマスク (件数, 位置) と, 違うマスクが 2 つ付いた
-    # か (same の代表) と, つながった並びのどれかに余白があるか (kin の代表)
-    mask: Optional[torch.Tensor] = None
-    clash: bool = False
-    padded: bool = False
+    # 軸に沿った 1 つの並び. sources はこの並びを計算した元の並び, uses はこの並びか
+    # ら計算した並び. どちらも, 同じ位置どうしが対応するかとの組
+    sources: list[tuple["Line", bool]] = field(default_factory=list)
+    uses: list[tuple["Line", bool]] = field(default_factory=list)
+    # 直接付いた, 使う位置が 1 のマスク (件数, 位置). 余白はあるが, どの位置かが分か
+    # らなければ None
+    masks: list[Optional[torch.Tensor]] = field(default_factory=list)
     # 件の軸と混ざった並びか ((件数 × 位置) に並べ直した軸など)
     mixed: bool = False
+    # 1 つに合わせた軸なら, 合わせる前の並びと大きさ
+    parts: tuple[tuple["Line", int], ...] = ()
 
 
 class Spread(NamedTuple):
@@ -122,125 +125,16 @@ class Spread(NamedTuple):
     sizes: tuple[int, ...]
 
 
-def same_line(line: Line) -> Line:
+def line_from(lines: list[Line], same: bool) -> Line:
     """
-    同じ並びの代表を返す関数
+    ほかの並びから計算した, 新しい並びを作る関数
 
     Parameters
     ----------
-    line: Line
-        並び
-
-    Returns
-    ----------
-    line: Line
-        代表
-    """
-    while line.same is not None:
-        line = line.same
-
-    return line
-
-
-def kin_line(line: Line) -> Line:
-    """
-    つながった並びの代表を返す関数
-
-    Parameters
-    ----------
-    line: Line
-        並び
-
-    Returns
-    ----------
-    line: Line
-        代表
-    """
-    while line.kin is not None:
-        line = line.kin
-
-    return line
-
-
-def relate(line: Line, other: Line) -> None:
-    """
-    2 つの並びを, 位置の対応は分からないがつながっているとみなす関数
-
-    Parameters
-    ----------
-    line: Line
-        並び
-    other: Line
-        もう片方の並び
-
-    Returns
-    ----------
-    None
-    """
-    first, second = kin_line(line), kin_line(other)
-    if first is not second:
-        second.kin = first
-        first.padded |= second.padded
-
-
-def join(line: Line, other: Line) -> None:
-    """
-    2 つの並びを, 同じ並びとみなす関数
-
-    Parameters
-    ----------
-    line: Line
-        並び
-    other: Line
-        もう片方の並び
-
-    Returns
-    ----------
-    None
-    """
-    first, second = same_line(line), same_line(other)
-    if first is second:
-        return
-    second.same = first
-    first.clash |= second.clash
-    relate(first, second)
-    if second.mask is not None:
-        attach(first, second.mask)
-
-
-def attach(line: Line, mask: torch.Tensor) -> None:
-    """
-    並びに, 余白のマスクを付ける関数
-
-    Parameters
-    ----------
-    line: Line
-        並び
-    mask: torch.Tensor
-        使う位置が 1 のマスク (件数, 位置)
-
-    Returns
-    ----------
-    None
-    """
-    if bool(mask.all()):
-        return
-    line = same_line(line)
-    if line.mask is None:
-        line.mask = mask
-    elif not torch.equal(line.mask, mask):
-        line.clash = True
-    kin_line(line).padded = True
-
-
-def derived(*lines: Line) -> Line:
-    """
-    ほかの並びから計算した, 位置の対応が分からない並びを作る関数
-
-    Parameters
-    ----------
-    *lines: Line
+    lines: list[Line]
         元の並び
+    same: bool
+        同じ位置どうしが対応するか
 
     Returns
     ----------
@@ -249,9 +143,103 @@ def derived(*lines: Line) -> Line:
     """
     line = Line(mixed=any(one.mixed for one in lines))
     for one in lines:
-        relate(line, one)
+        line.sources.append((one, same))
+        one.uses.append((line, same))
 
     return line
+
+
+def attach(line: Line, mask: Optional[torch.Tensor]) -> None:
+    """
+    並びに, 余白のマスクを付ける関数
+
+    Parameters
+    ----------
+    line: Line
+        並び
+    mask: Optional[torch.Tensor]
+        使う位置が 1 のマスク (件数, 位置). どの位置が余白かが分からなければ None
+
+    Returns
+    ----------
+    None
+    """
+    if mask is None or not bool(mask.all()):
+        line.masks.append(mask)
+
+
+def padding_of(line: Line) -> tuple[Optional[torch.Tensor], bool]:
+    """
+    並びの, 余白のマスクを返す関数
+
+    元の並びのどれかに余白があれば, この並びにもある. 後の部品で初めてマスクが渡さ
+    れることもあるので, 元の並びのそれぞれから計算した先のマスクも見る. 先で合流し
+    た別の並びにだけ付いたマスクは, この並びには関係しない
+
+    Parameters
+    ----------
+    line: Line
+        並び
+
+    Returns
+    ----------
+    padding: tuple[Optional[torch.Tensor], bool]
+        使う位置が 1 のマスク (件数, 位置. 余白が無ければ None) と, 余白の位置が分
+        かるか
+    """
+    masks: list[torch.Tensor] = []
+    unknown = False
+    risen, fallen = set(), set()
+    above = [(line, True)]
+    while above:
+        place = above.pop()
+        if place in risen:
+            continue
+        risen.add(place)
+        below = [place]
+        while below:
+            place_below = below.pop()
+            if place_below in fallen:
+                continue
+            fallen.add(place_below)
+            one, same = place_below
+            for mask in one.masks:
+                if mask is None or not same:
+                    unknown = True
+                elif not any(torch.equal(mask, other) for other in masks):
+                    masks.append(mask)
+            below += [(use, same and fits) for use, fits in one.uses]
+        one, same = place
+        above += [(source, same and fits) for source, fits in one.sources]
+    if len(masks) == 1:
+        # 位置の分からない余白と合流していても, 分かる方の位置だけを使う
+        padding = (masks[0], True)
+    else:
+        padding = (None, not masks and not unknown)
+
+    return padding
+
+
+def items_second(module: nn.Module) -> bool:
+    """
+    3 次元の値で, 件の軸が 2 番目に来る部品かを返す関数
+
+    Parameters
+    ----------
+    module: nn.Module
+        系列の部品
+
+    Returns
+    ----------
+    second: bool
+        batch_first を False にした部品なら True
+    """
+    second = any(
+        not inner.batch_first for inner in module.modules()
+        if isinstance(inner, ORDERED)
+    )
+
+    return second
 
 
 def is_other(module: nn.Module) -> bool:
@@ -389,7 +377,7 @@ class AxisMap:
     count: int
     items: Line = field(default_factory=Line)
 
-    def given(self, value: Any) -> Optional[Spread]:
+    def given(self, value: Any, listed: bool = True) -> Optional[Spread]:
         """
         モデルの入力の, 軸ごとの並びを返す関数
 
@@ -397,6 +385,8 @@ class AxisMap:
         ----------
         value: Any
             入力の値
+        listed: bool = True
+            先頭に件が並ぶはずの入力か (位置の番号などは違う)
 
         Returns
         ----------
@@ -406,7 +396,7 @@ class AxisMap:
         if not isinstance(value, torch.Tensor) or value.is_nested:
             return None
         lines = [Line() for _ in value.shape]
-        if lines and value.shape[0] == self.count:
+        if listed and lines and value.shape[0] == self.count:
             lines[0] = self.items
         spread = Spread(tuple(lines), tuple(value.shape))
 
@@ -431,7 +421,7 @@ class AxisMap:
         Returns
         ----------
         spread: Spread
-            出力の並び. 同じ軸の並びは, 入力どうしでも同じ並びとみなす
+            出力の並び. 違う並びが合流した軸は, どちらとも位置の対応する新しい並び
         """
         lines = []
         for place, size in enumerate(sizes):
@@ -447,16 +437,15 @@ class AxisMap:
             if any(line is self.items for line in same):
                 lines.append(self.items)
                 continue
-            for line in same[1:]:
-                join(same[0], line)
-            lines.append(same[0] if same else Line())
+            same = list(dict.fromkeys(same))
+            lines.append(same[0] if len(same) == 1 else line_from(same, True))
         spread = Spread(tuple(lines), sizes)
 
         return spread
 
     def derived(self, *lines: Line) -> Line:
         """
-        件の並びを除いた並びから計算した, 新しい並びを作る関数
+        件の並びを除いた並びから計算した, 位置の対応が分からない並びを作る関数
 
         Parameters
         ----------
@@ -468,7 +457,9 @@ class AxisMap:
         line: Line
             新しい並び. 件の並びから計算したなら, 件と混ざった印を付ける
         """
-        line = derived(*(one for one in lines if one is not self.items))
+        line = line_from(
+            [one for one in lines if one is not self.items], False
+        )
         line.mixed |= any(one is self.items for one in lines)
 
         return line
@@ -487,22 +478,26 @@ class AxisMap:
         Returns
         ----------
         spread: Spread
-            出力の並び. 分けも合わせもしなかった軸は, 元の並びのまま
+            出力の並び. 分けも合わせもしなかった軸は, 元の並びのまま. 合わせた軸を同
+            じ大きさに分け直したら, 合わせる前の並びに戻る
         """
         lines: list[Line] = []
         old = list(zip(spread.lines, spread.sizes))
-        if old and sizes and old[0][1] == sizes[0]:
-            lines.append(old.pop(0)[0])
-
-        # 前から, 大きさの積が同じになる所までを 1 組にする
-        old = [one for one in old if one[1] != 1]
         while len(lines) < len(sizes):
             start = end = len(lines)
+            if old and old[0][1] == sizes[start]:
+                lines.append(old.pop(0)[0])
+                continue
+            if old and old[0][0].parts:
+                old[:1] = old[0][0].parts
+                continue
             if sizes[start] == 1:
                 lines.append(Line())
                 continue
-            group = [old.pop(0)] if old else []
-            total, wanted = group[0][1] if group else 1, sizes[start]
+
+            # 前から, 大きさの積が同じになる所までを 1 組にする
+            group: list[tuple[Line, int]] = []
+            total, wanted = 1, sizes[start]
             while total != wanted:
                 if total < wanted and old:
                     group.append(old.pop(0))
@@ -512,9 +507,16 @@ class AxisMap:
                     wanted *= sizes[end]
                 else:
                     break
+
+            # (大きさ 1 の軸は, 件の軸でなければ並びに関係しない)
+            group = [one for one in group
+                     if one[1] != 1 or one[0] is self.items]
             sources = [line for line, _ in group]
-            if len(sources) == 1 and end == start:
+            if end == start and len(group) == 1:
                 lines += sources
+            elif end == start:
+                lines.append(self.derived(*sources))
+                lines[-1].parts = tuple(group)
             else:
                 lines += [self.derived(*sources)
                           for _ in range(start, end + 1)]
@@ -541,6 +543,18 @@ class AxisMap:
         """
         sources = [line for one in spreads for line in one.lines]
         lines = [self.derived(*sources) for _ in sizes]
+
+        # 先頭が (件数 × 位置) のままなら, 件の軸は無い
+        merged = next((
+            one.lines[0] for one in spreads
+            if sizes and one.sizes[:1] == sizes[:1] and one.lines[0].mixed
+        ), None)
+        if merged is not None:
+            for line in lines:
+                line.mixed = False
+            lines[0] = merged
+            spread = Spread(tuple(lines), sizes)
+            return spread
 
         # 件の軸の候補. 先頭以外にあった値や, (件数 × 位置) などに並べ直した後で元に
         # 戻した値は, 件数と同じ大きさの軸が前の 2 つのうち 1 つだけのときに限る
@@ -616,10 +630,29 @@ class AxisMap:
             return Spread((*shared, left.lines[-2], right.lines[-1]), sizes)
         if isinstance(module, RESHAPING):
             return self.reshaped(lead, sizes)
-        if isinstance(module, nn.RNNBase) and not main and len(sizes) == 3:
-            # 層ごとの最後の状態 (h_n, c_n) は, 件の軸が 2 番目
-            batch = lead.lines[0 if module.batch_first else 1]
-            return Spread((Line(), batch, Line()), sizes)
+        if isinstance(module, ops.Select) and lead.sizes[1:] == sizes:
+            return Spread(lead.lines[1:], sizes)
+        if isinstance(module, tuple(SEQUENCES)):
+            batch = int(items_second(module)) if len(lead.lines) == 3 else -1
+            if self.items in lead.lines and (
+                lead.lines[batch] is not self.items
+            ):
+                # 件の軸を位置とみなして計算したので, 件どうしが混ざっている
+                mixed = self.derived(*lead.lines)
+                return Spread((mixed,) * len(sizes), sizes)
+            fits = not main and len(lead.lines) == 3
+            if fits and isinstance(module, nn.RNNBase):
+                # 層ごとの最後の状態 (h_n, c_n) は, 件の軸が 2 番目
+                lines = [Line() for _ in sizes]
+                lines[-2] = lead.lines[batch]
+                return Spread(tuple(lines), sizes)
+            if fits and isinstance(module, nn.MultiheadAttention):
+                # 注意の重みは, 件 (と頭) ごとの, 注意を向ける位置と向けられる位置
+                lines = [Line() for _ in sizes]
+                lines[0], lines[-2] = lead.lines[batch], lead.lines[1 - batch]
+                for one in given.get("key", [])[:1]:
+                    lines[-1] = one.lines[1 - batch]
+                return Spread(tuple(lines), sizes)
         origins = axis_origins(module, len(lead.lines))
         if origins is None or len(origins) != len(sizes) or not (
             main or isinstance(module, SAME_ORDER)
@@ -695,4 +728,4 @@ class AxisMap:
         if used.shape == (self.count, spread.sizes[place]):
             attach(spread.lines[place], used)
         elif not bool(used.all()):
-            kin_line(spread.lines[place]).padded = True
+            attach(spread.lines[place], None)

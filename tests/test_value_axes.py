@@ -9,8 +9,8 @@ from ml_modelcontrol.complex_units import ToChannels, ToRealImag
 from ml_modelcontrol.hub import build_unit
 from ml_modelcontrol.registry import get_unit
 from ml_modelcontrol.value_axes import (
-    AxisMap, Line, Spread, attach, is_finishing, join, kin_line, lead_port,
-    same_line
+    AxisMap, Line, Spread, attach, is_finishing, lead_port, line_from,
+    padding_of
 )
 
 COUNT = 3
@@ -61,10 +61,16 @@ def drawn(spread: Spread, sources: Spread) -> str:
     """
     text = ""
     for line in spread.lines:
-        same = [place for place, one in enumerate(sources.lines)
-                if same_line(one) is same_line(line)]
-        kin = any(kin_line(one) is kin_line(line) for one in sources.lines)
-        text += str(same[0]) if same else "~" if kin else "-"
+        found, waiting = {}, [(line, True)]
+        while waiting:
+            one, same = waiting.pop()
+            found[one] = found.get(one, False) or same
+            waiting += [(source, same and fits)
+                        for source, fits in one.sources]
+        places = [place for place, one in enumerate(sources.lines)
+                  if one in found]
+        same = [place for place in places if found[sources.lines[place]]]
+        text += str(same[0]) if same else "~" if places else "-"
 
     return text
 
@@ -95,6 +101,8 @@ def drawn(spread: Spread, sources: Spread) -> str:
     (ops.Reshape([4, 2, 3]), (3, 4, 6), "01~~"),
     (ops.Reshape([4, 6, 1]), (3, 4, 6), "012-"),
     (ops.Reshape([6, 4]), (3, 4, 6), "0~~"),
+    (ops.Reshape([4, 6]), (3, 4, 1, 6), "013"),
+    (ops.Reshape([24]), (3, 4, 1, 6), "0~"),
     (ops.Reshape([1, 4]), (3, 4), "0-1"),
     (nn.Flatten(), (3, 4, 6), "0~"),
     (nn.Flatten(2), (3, 4, 6, 2), "01~"),
@@ -169,8 +177,8 @@ def test_port_of_places() -> None:
 
 def test_axes_of_two_inputs() -> None:
     """
-    2 つの入力を合わせる部品では, 同じ位置に並ぶ軸を同じ並びとみなすことを確かめ
-    る関数
+    2 つの入力を合わせる部品では, 同じ位置に並ぶ軸が, どちらの入力とも対応するこ
+    とを確かめる関数
 
     Parameters
     ----------
@@ -188,15 +196,24 @@ def test_axes_of_two_inputs() -> None:
     found = axes.output(ops.Add(), {"xs": [left, right]},
                         torch.zeros(3, 4, 5))
     assert drawn(found, left) == "012"
-    assert same_line(right.lines[0]) is same_line(left.lines[1])
-    assert same_line(right.lines[1]) is not same_line(left.lines[2])
+    assert drawn(found, right) == "-0-"
+    assert found.lines[2] is left.lines[2]
+
+    # 合流した後のマスクは, どちらの入力にも使う. 入力の片方だけのマスクは, もう片
+    # 方には使わない
+    mask = torch.arange(4) < torch.tensor([[4], [2], [1]])
+    attach(right.lines[0], mask)
+    assert padding_of(left.lines[1]) == (None, True)
+    assert padding_of(found.lines[1])[0] is mask
+    attach(found.lines[1], mask.clone())
+    assert torch.equal(padding_of(left.lines[1])[0], mask)
 
     # つなぐ軸だけが新しくなる
     other = axes.given(torch.zeros(3, 4, 2))
     found = axes.output(ops.Concat(dim=-1), {"xs": [left, other]},
                         torch.zeros(3, 4, 7))
     assert drawn(found, left) == "01~"
-    assert same_line(other.lines[1]) is same_line(left.lines[1])
+    assert drawn(found, other) == "01~"
     found = axes.output(ops.Stack(dim=1), {"xs": [left, left]},
                         torch.zeros(3, 2, 4, 5))
     assert drawn(found, left) == "0-12"
@@ -240,13 +257,101 @@ def test_axes_of_other_ports() -> None:
                         torch.zeros(3, 8, 5))
     assert drawn(found, first) == "0-2"
 
-    # 注意の重み. 件の軸は先頭で, 残りの軸の対応は決めない
-    found = axes.output(
-        nn.MultiheadAttention(4, 1), {"query": [second], "key": [second]},
-        torch.zeros(3, 4, 4), main=False
-    )
-    assert found.lines[0] is axes.items
-    assert drawn(found, second)[1:] == "~~"
+    # 注意の重み. 件, 注意を向ける位置, 向けられる位置の順
+    key = Spread((Line(), axes.items, Line()), (6, 3, 5))
+    for shape in ((3, 4, 6), (3, 2, 4, 6)):
+        found = axes.output(
+            nn.MultiheadAttention(4, 1), {"query": [second], "key": [key]},
+            torch.zeros(shape), main=False
+        )
+        assert found.lines[0] is axes.items
+        assert found.lines[-2] is second.lines[0]
+        assert found.lines[-1] is key.lines[0]
+
+    # 値の組からの取り出し
+    states = Spread((Line(), axes.items, Line()), (2, 3, 5))
+    found = axes.output(ops.Select(-1), {"input": [states]},
+                        torch.zeros(3, 5))
+    assert drawn(found, states) == "12"
+
+
+@pytest.mark.parametrize("module", [
+    nn.LSTM(5, 5), nn.TransformerEncoderLayer(5, 1, 8, batch_first=True),
+    nn.MultiheadAttention(5, 1, batch_first=True)
+])
+@pytest.mark.parametrize("main", [True, False])
+def test_items_taken_as_places(module: nn.Module, main: bool) -> None:
+    """
+    件の軸を位置とみなして計算する部品の値を, 件ごとの値とみなさないことを確かめ
+    る関数
+
+    Parameters
+    ----------
+    module: nn.Module
+        系列の部品
+    main: bool
+        最初の出力か
+
+    Returns
+    ----------
+    None
+    """
+    axes = AxisMap(COUNT)
+    flat = axes.given(torch.zeros(3, 5))
+    wrong = axes.given(torch.zeros(3, 4, 5))
+    if not isinstance(module, nn.LSTM):
+        wrong = Spread((Line(), axes.items, Line()), (4, 3, 5))
+    port = lead_port(module, ["input"])
+    for spread in (flat, wrong):
+        found = axes.output(module, {port: [spread]},
+                            torch.zeros(spread.sizes), main)
+        assert axes.items not in found.lines
+        # 後ろの部品でも, 件の軸に戻らない
+        after = axes.output(nn.Linear(5, 5), {"input": [found]},
+                            torch.zeros(spread.sizes))
+        assert axes.items not in after.lines
+
+
+@pytest.mark.parametrize("count", [1, COUNT])
+def test_merged_axes_come_back(count: int) -> None:
+    """
+    合わせた軸を同じ大きさに分け直したら元の並びに戻り, 戻らない間は, 特徴の数が
+    件数と同じでも件とみなさないことを確かめる関数
+
+    Parameters
+    ----------
+    count: int
+        件数
+
+    Returns
+    ----------
+    None
+    """
+    axes = AxisMap(count)
+    given = axes.given(torch.zeros(count, 4, 6, 2))
+    total = 4 * count
+    merged = axes.output(nn.Flatten(0, 1), {"input": [given]},
+                         torch.zeros(total, 6, 2))
+    assert drawn(merged, given)[1:] == "23"
+    assert axes.items not in merged.lines
+    after = axes.output(nn.Conv1d(6, 5, 2), {"input": [merged]},
+                        torch.zeros(total, 5, 1))
+    after = axes.output(Unknown(), {"input": [after]},
+                        torch.zeros(total, count))
+    assert axes.items not in after.lines
+    back = axes.output(nn.Unflatten(0, (-1, 4)), {"input": [after]},
+                       torch.zeros(count, 4, count))
+    assert back.lines[:2] == given.lines[:2]
+
+    # 残りの軸と一緒に分け直しても, 件の軸は戻る
+    back = axes.output(ops.Reshape([4 * count]), {"input": [after]},
+                       torch.zeros(count, 4 * count))
+    assert back.lines[0] is axes.items and not back.lines[1].mixed
+
+    # 大きさの違う分け方
+    wrong = axes.output(nn.Unflatten(0, (2, -1)), {"input": [after]},
+                        torch.zeros(2, total // 2, count))
+    assert axes.items not in wrong.lines
 
 
 def test_items_are_not_guessed() -> None:
@@ -289,8 +394,8 @@ def test_items_are_not_guessed() -> None:
 
 def test_masks_follow_lines() -> None:
     """
-    同じ並びにはマスクが伝わり, 対応の分からなくなった並びには余白の印だけが付
-    き, 食い違うマスクは印が付くことを確かめる関数
+    同じ位置に並ぶ値にはマスクが伝わり, 位置の対応が分からなくなった値では余白の
+    位置が分からないことと, 食い違うマスクはどちらも使わないことを確かめる関数
 
     Parameters
     ----------
@@ -301,30 +406,47 @@ def test_masks_follow_lines() -> None:
     None
     """
     axes = AxisMap(COUNT)
-    given = axes.given(torch.zeros(3, 5, 4))
-    longer = axes.output(nn.Conv1d(5, 6, 3), {"input": [given]},
-                         torch.zeros(3, 6, 2))
-    other, free = Line(), Line()
-    join(other, given.lines[2])
+    first = Line()
+    after, longer = line_from([first], True), line_from([first], False)
+    last = line_from([longer], True)
 
     # 全ての位置を使うマスクは, 無いのと同じ
-    attach(other, torch.ones(3, 4, dtype=torch.bool))
-    assert not kin_line(other).padded
+    attach(after, torch.ones(3, 4, dtype=torch.bool))
+    assert padding_of(first) == (None, True)
     mask = torch.arange(4) < torch.tensor([[4], [2], [1]])
-    attach(other, mask)
-    assert torch.equal(same_line(given.lines[2]).mask, mask)
-    assert same_line(longer.lines[2]).mask is None
-    assert kin_line(longer.lines[2]).padded
-    assert not kin_line(free).padded and not kin_line(axes.items).padded
+    attach(after, mask)
+    for line in (first, after):
+        assert padding_of(line)[0] is mask and padding_of(line)[1]
+    for line in (longer, last):
+        assert padding_of(line) == (None, False)
+    assert padding_of(axes.items) == (None, True)
 
-    # 後から同じ並びになった 2 つのマスク
-    attach(free, mask)
-    join(free, other)
-    assert not same_line(other).clash
-    apart = Line()
-    attach(apart, ~mask)
-    join(apart, other)
-    assert same_line(other).clash and same_line(free).clash
+    # 長さの変わった後の値に付いたマスクは, その値だけに使う
+    short = mask[:, :2]
+    attach(last, short)
+    assert padding_of(longer)[0] is short and padding_of(first)[0] is mask
+
+    # 合流した後の値だけに, 両方の余白が関係する
+    other = Line()
+    attach(other, ~mask)
+    both = line_from([after, other], True)
+    assert padding_of(both) == (None, False)
+    assert padding_of(other)[1] and padding_of(after)[0] is mask
+    joined = line_from([Line(), after], False)
+    assert padding_of(joined) == (None, False)
+    assert padding_of(joined.sources[0][0]) == (None, True)
+
+    # 値と大きさの合わないマスク
+    for used in (short, mask):
+        given = axes.given(torch.zeros(3, 5, 4))
+        axes.mark(given, used)
+        assert padding_of(given.lines[1]) == (None, False)
+    axes.mark(given, torch.ones(3, 9, dtype=torch.bool))
+    assert padding_of(axes.given(torch.zeros(3, 5)).lines[1]) == (None, True)
+
+    # 位置の分からない余白だけがある並び
+    attach(joined.sources[0][0], None)
+    assert padding_of(joined.sources[0][0]) == (None, False)
 
 
 @pytest.mark.parametrize(("unit", "params", "wanted"), [

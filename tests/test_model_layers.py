@@ -12,7 +12,7 @@ from ml_modelcontrol import (
 )
 from ml_modelcontrol.model import GraphModel
 from ml_modelcontrol.stages import NO_AXIS, NOT_ITEMS, summed
-from ml_modelcontrol.value_axes import AxisMap, Line, Spread
+from ml_modelcontrol.value_axes import AxisMap, Line, Spread, attach
 from test_formula_model import layers as one_layer
 
 
@@ -251,7 +251,7 @@ def test_items_in_second_axis() -> None:
 
     # 件の軸を系列として計算する部品の値は, 件が混ざっている
     result = model_layers(model, x)
-    assert result.skipped["lstm"] == NOT_ITEMS
+    assert result.skipped["lstm", None] == NOT_ITEMS
 
 
 def test_output_and_model_stay_the_same() -> None:
@@ -434,7 +434,7 @@ def test_formula_models_are_opened() -> None:
     x = torch.randn(4, 3)
     result = model_layers(model, x)
     assert list(result.found) == [("f.fc", None)]
-    assert "2 回" in result.skipped["g"]
+    assert "2 回" in result.skipped["g", None]
     with torch.no_grad():
         torch.testing.assert_close(result.found["f.fc", None],
                                    model.models["f"](x))
@@ -492,6 +492,253 @@ def test_axis_of_unknown_part() -> None:
     assert tried(torch.ones(3, dtype=torch.bool))[0] is None
 
 
+@pytest.mark.parametrize(("unit", "params", "shape", "axis"), [
+    # 最後の軸の特徴を計算する部品と, 1 番目にも最後にも置ける部品
+    ("tv.MLP", {"in_channels": 4, "hidden_channels": [8, 4]}, (6, 7, 4), 3),
+    ("timm.SwiGLU", {"in_features": 4}, (6, 7, 4), 3),
+    ("timm.Mlp", {"in_features": 4}, (6, 7, 4), 3),
+    ("timm.Mlp", {"in_features": 4}, (4, 7, 4), None),
+    ("timm.Mlp", {"in_features": 4, "use_conv": True}, (4, 6, 7), 1),
+    ("timm.GlobalResponseNormMlp", {"in_features": 4}, (6, 7, 4), 3),
+    ("timm.PatchEmbed", {"img_size": 8, "patch_size": 4, "in_chans": 3,
+                         "embed_dim": 5, "output_fmt": "NHWC",
+                         "flatten": False}, (3, 8, 8), 3),
+    ("timm.PatchEmbed", {"img_size": 8, "patch_size": 4, "in_chans": 3,
+                         "embed_dim": 5}, (3, 8, 8), 2),
+    # 最後の重みの層が出す特徴の数が, 出力と違う画像の部品
+    ("timm.SplitAttn", {"in_channels": 4, "kernel_size": 3}, (4, 6, 7), 1),
+    ("timm.LayerNorm2d", {"num_channels": 4}, (4, 6, 7), 1),
+    # 重みの形から特徴の軸が分からない部品
+    ("nn.LayerNorm", {"normalized_shape": [4, 6, 7]}, (4, 6, 7), None),
+    ("nn.LayerNorm", {"normalized_shape": 7}, (4, 6, 7), 3),
+    ("nn.PReLU", {}, (4, 6), None),
+    ("nn.PReLU", {"num_parameters": 4}, (4, 6), 1)
+])
+def test_axis_of_image_parts(
+    unit: str, params: dict, shape: tuple[int, ...], axis: Optional[int]
+) -> None:
+    """
+    特徴を 1 番目にも最後にも置く画像の部品で, 高さや幅を特徴と取り違えず, 決めら
+    れないときは理由を返すことを確かめる関数
+
+    Parameters
+    ----------
+    unit: str
+        部品の名前
+    params: dict
+        引数
+    shape: tuple[int, ...]
+        1 件の入力の形
+    axis: Optional[int]
+        出力の, 特徴の軸 (決められなければ None)
+
+    Returns
+    ----------
+    None
+    """
+    package = {"timm": "timm", "tv": "torchvision"}.get(unit.split(".")[0])
+    if package is not None:
+        pytest.importorskip(package)
+    model = built({"x": ([3, *shape], "float32")},
+                  {"part": (unit, params, "x")}, "part")
+    x = torch.randn(3, *shape)
+    result = model_layers(model, x)
+    if axis is None:
+        assert result.skipped == {("part", None): NO_AXIS}
+        return
+    with torch.no_grad():
+        value = model(x)
+    others = [one for one in range(1, value.ndim) if one != axis]
+    torch.testing.assert_close(result.found["part", None],
+                               value.mean(dim=others))
+
+
+def test_long_half_values_are_averaged() -> None:
+    """
+    半分の精度の値は, 足した途中で上限を超えないように, 精度を上げてから平均する
+    ことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    axes = AxisMap(2)
+    value = torch.full((2, 3000, 4), 100.0, dtype=torch.float16)
+    spread = axes.given(value)
+    attach(spread.lines[1], torch.arange(3000) < torch.tensor([[3000],
+                                                               [2000]]))
+    found, _ = summed(nn.Linear(4, 4), value, spread, axes.items)
+    assert found.dtype == torch.float32
+    torch.testing.assert_close(found, torch.full((2, 4), 100.0))
+
+
+def test_places_are_not_items() -> None:
+    """
+    定義の形で先頭の大きさが最初の入力と違う入力 (位置の番号など) は, 件数とたま
+    たま同じ大きさでも, 件とみなさないことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    embed = {"num_embeddings": 9, "embedding_dim": 8}
+    model = built({"ids": ([4, 6], "int64"), "places": ([6], "int64")}, {
+        "word": ("nn.Embedding", embed, "ids"),
+        "place": ("nn.Embedding", embed, "places"),
+        "sum": ("op.Add", {}, {"xs": ["place", "word"]}),
+        "head": ("nn.Linear", {"in_features": 8, "out_features": 2}, "sum")
+    }, "head")
+    for count in (4, 6):
+        result = model_layers(model, torch.randint(0, 9, (count, 6)),
+                              torch.arange(6))
+        assert set(result.found) == {("word", None), ("head", None)}
+        assert result.skipped == {("place", None): NOT_ITEMS}
+
+
+def test_frames_go_back_to_items() -> None:
+    """
+    コマごとに計算するために件とコマの軸を合わせた値は, 理由を付けて除き, 元の並
+    びに戻した後の部品は取り出すことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    model = built({"x": ([4, 3, 6, 9], "float32")}, {
+        "flat": ("nn.Flatten", {"start_dim": 0, "end_dim": 1}, "x"),
+        "conv": ("nn.Conv1d", {"in_channels": 6, "out_channels": 5,
+                               "kernel_size": 3}, "flat"),
+        "mean": ("op.Mean", {"dim": 2}, "conv"),
+        "back": ("nn.Unflatten", {"dim": 0, "unflattened_size": [-1, 3]},
+                 "mean"),
+        "gru": ("nn.GRU", {"input_size": 5, "hidden_size": 7,
+                           "batch_first": True}, "back"),
+        "head": ("nn.Linear", {"in_features": 7, "out_features": 2},
+                 "gru:output")
+    }, "head")
+    x = torch.randn(4, 3, 6, 9)
+    result = model_layers(model, x)
+    assert list(result.found) == [("gru", None), ("head", None)]
+    assert result.skipped == {("conv", None): NOT_ITEMS}
+    with torch.no_grad():
+        torch.testing.assert_close(result.found["head", None],
+                                   model(x).mean(dim=1))
+    one = model_layers(model, x[1:2]).found
+    for key, value in result.found.items():
+        torch.testing.assert_close(one[key][0], value[1], atol=1e-5,
+                                   rtol=1e-4)
+
+
+def test_state_of_as_many_items() -> None:
+    """
+    隠れ層の大きさが件数と同じでも, 取り出した最後の状態の件の軸を見分けることを
+    確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    model = build_model(load_example("lstm_classifier"), seed=0).eval()
+    width = model.nodes["lstm"].hidden_size
+    ids = torch.randint(0, 90, (width + 1, 5))
+    wanted = model_layers(model, ids).found
+    found = model_layers(model, ids[:width]).found
+    assert list(found) == list(wanted) and ("head", None) in found
+    for key, value in found.items():
+        torch.testing.assert_close(value, wanted[key][:width], atol=1e-5,
+                                   rtol=1e-4)
+
+
+def test_features_without_layers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    中の層を選べないモデルの特徴の部品では, 部品が 1 件に 1 つにまとめた値を返す
+    ことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        層を選べないモデルに見せる道具
+
+    Returns
+    ----------
+    None
+    """
+    pytest.importorskip("transformers")
+    from test_image_features import eyes_spec, save_eyes
+    save_eyes(tmp_path)
+    model = build_model(eyes_spec(tmp_path), seed=0).eval()
+
+    def refuse(*args: Any, **kwargs: Any) -> None:
+        raise LayerError("層を選べません。")
+
+    monkeypatch.setattr(stages, "layer_features", refuse)
+    x = torch.rand(2, *next(iter(model.input_shapes.values())))
+    found = model_layers(model, x).found
+    (name, number), value = next(iter(found.items()))
+    with torch.no_grad():
+        outputs = model.nodes[name](x)
+    assert number is None
+    torch.testing.assert_close(value, outputs["summary"])
+    assert not torch.allclose(value, outputs["features"].mean(dim=1))
+
+
+def test_stack_that_cannot_be_copied(
+    monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    重ねた層の写しを作れないときは, 中の層だけを理由を付けて除くことを確かめる関
+    数
+
+    Parameters
+    ----------
+    monkeypatch: pytest.MonkeyPatch
+        写しを作れなくする道具
+
+    Returns
+    ----------
+    None
+    """
+    model = built({"x": ([4, 6, 8], "float32")}, {
+        "stack": ("nn.TransformerEncoder", {
+            "encoder_layer": {
+                "unit": "nn.TransformerEncoderLayer", "params": {
+                    "d_model": 8, "nhead": 2, "dim_feedforward": 16,
+                    "dropout": 0.0, "batch_first": True
+                }
+            }, "num_layers": 3
+        }, "x")
+    }, "stack")
+    x = torch.randn(4, 6, 8)
+    wanted = model_layers(model, x).found["stack", 3]
+    monkeypatch.setattr(stages, "unmarked", None)
+    result = model_layers(model, x)
+    assert list(result.found) == [("stack", 3)]
+    torch.testing.assert_close(result.found["stack", 3], wanted)
+    assert result.skipped == {
+        ("stack", 1): stages.NO_COPY, ("stack", 2): stages.NO_COPY
+    }
+
+
 def test_complex_values_are_split() -> None:
     """
     複素数の値は, 実部と虚部を並べた特徴になることを確かめる関数
@@ -529,7 +776,9 @@ def test_other_models_stop() -> None:
         model_layers(nn.Linear(2, 2), torch.ones(1, 2))
     model = build_model(load_example("mlp"), seed=0)
     with pytest.raises(ValueError, match="件の並びが無い"):
-        model_layers(model)
+        model_layers(model, torch.tensor(1.0))
+    with pytest.raises(TypeError, match="入力 nope はありません"):
+        model_layers(model, nope=torch.ones(2, 2))
 
 
 @pytest.mark.parametrize("source", ["encoder", "norm"])
@@ -858,7 +1107,7 @@ def test_count_is_from_first_input() -> None:
                           x=torch.randn(4, 3))
     assert [(name, len(value)) for (name, _), value in
             result.found.items()] == [("fc", 4)]
-    assert result.skipped == {"rows": NOT_ITEMS}
+    assert result.skipped == {("rows", None): NOT_ITEMS}
 
 
 def test_formula_keeps_marks_and_tells_unused() -> None:
@@ -886,5 +1135,5 @@ def test_formula_keeps_marks_and_tells_unused() -> None:
     marks = dict(graph._forward_pre_hooks)
     result = model_layers(model, torch.randn(4, 3))
     assert list(result.found) == [("f.fc", None)]
-    assert result.skipped == {"g": "式の中で使われていません。"}
+    assert result.skipped == {("g", None): "式の中で使われていません。"}
     assert graph._forward_pre_hooks == marks and model.models["f"] is graph

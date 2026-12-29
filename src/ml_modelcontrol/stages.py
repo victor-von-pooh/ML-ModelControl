@@ -25,8 +25,8 @@ from ml_modelcontrol.layers import (
 from ml_modelcontrol.model import GraphModel
 from ml_modelcontrol.spec import parse_ref
 from ml_modelcontrol.value_axes import (
-    CONVOLUTIONS, MASK_PORTS, SEQUENCES, AxisMap, Line, Spread, attach,
-    is_finishing, is_other, kin_line, same_line
+    CONVOLUTIONS, MASK_PORTS, OTHER_SEQUENCES, SEQUENCES, AxisMap, Line,
+    Spread, attach, is_finishing, is_other, padding_of
 )
 
 # 特徴が 1 番目の軸に並ぶ部品と, 最後の軸に並ぶ部品
@@ -40,11 +40,12 @@ CHANNEL_LAST = (
     nn.RNNCellBase, *SEQUENCES, nn.LayerNorm, nn.RMSNorm
 )
 
+# 画像の特徴を, 1 番目の軸にも最後の軸にも置く, timm と torchvision の部品の名前に
+# 入る語
+EITHER_NAMES = ("Norm", "Mlp", "PatchEmbed")
+
 # 同じ形の層を重ねた部品
 STACKS = (nn.TransformerEncoder, nn.TransformerDecoder)
-
-# 件の軸を 2 番目に置く設定 (batch_first) を持つ部品
-ORDERED = (nn.RNNBase, nn.MultiheadAttention, nn.Transformer)
 
 # 取り出せない理由
 NOT_ITEMS = "値が 1 件ごとに並んでいないので、件ごとの特徴を取り出せません。"
@@ -54,6 +55,7 @@ NO_MASK = (
     "値の位置が、余白のマスクの位置と対応しないので、余白を除けません。余白の無い"
     "件だけを、長さをそろえて渡してください。"
 )
+NO_COPY = "中の層の写しを作れないので、層ごとの値を取り出せません。"
 
 
 @dataclass
@@ -63,37 +65,19 @@ class ModelLayers:
     found: dict[tuple[str, Optional[int]], torch.Tensor] = field(
         default_factory=dict
     )
-    # 重みを持つのに取り出せなかった部品の名前から, 理由
-    skipped: dict[str, str] = field(default_factory=dict)
+    # 重みを持つのに取り出せなかった, 部品の名前と中の層の番号から, 理由
+    skipped: dict[tuple[str, Optional[int]], str] = field(
+        default_factory=dict
+    )
 
 
 class Tail(NamedTuple):
-    # ある値が続きになる, 重みを持つ部品の名前と番号, 部品, 取り出したときの形
+    # ある値が続きになる, 重みを持つ部品の名前と番号, 部品, 取り出したときの形と, 何
+    # 番目に計算した部品か
     key: tuple[str, Optional[int]]
     module: nn.Module
     shape: torch.Size
-
-
-def items_second(module: nn.Module) -> bool:
-    """
-    3 次元の値で, 件の軸が 2 番目に来る部品かを返す関数
-
-    Parameters
-    ----------
-    module: nn.Module
-        系列の部品
-
-    Returns
-    ----------
-    second: bool
-        batch_first を False にした部品なら True
-    """
-    second = any(
-        not inner.batch_first for inner in module.modules()
-        if isinstance(inner, ORDERED)
-    )
-
-    return second
+    step: int
 
 
 def last_width(module: nn.Module) -> Optional[int]:
@@ -142,21 +126,32 @@ def feature_axis(module: nn.Module, value: torch.Tensor) -> Optional[int]:
     """
     last = value.ndim - 1
     name = type(module).__name__
+    if (isinstance(module, nn.PReLU) and module.num_parameters == 1) or (
+        isinstance(module, (nn.LayerNorm, nn.RMSNorm))
+        and len(module.normalized_shape) > 1
+    ):
+        # 重みの形から, 特徴の軸が分からない
+        return None
     if isinstance(module, CHANNEL_FIRST) or "2d" in name or "3d" in name:
         return 1
     if isinstance(module, CHANNEL_LAST):
         return last
     if isinstance(module, HuggingFaceModel):
         return 1 if value.ndim == 4 else last
-    if is_other(module) and value.ndim > 3 and "Mlp" not in name:
+    either = is_other(module) and (name in OTHER_SEQUENCES or any(
+        part in name for part in EITHER_NAMES
+    ))
+    if is_other(module) and value.ndim > 3 and not either:
         # timm と torchvision の画像の部品
         return 1
 
     # ほかの部品は, 最後の重みの層が出す特徴の数と同じ大きさの軸. 画像の値は, 高さ
-    # や幅が特徴の数とたまたま同じことがあるので, 1 番目の軸だけを見る
+    # や幅が特徴の数とたまたま同じことがあるので, 最後にも置ける部品のほかは, 1 番
+    # 目の軸だけを見る
     width = last_width(module)
-    fits = [place for place in ((1,) if value.ndim > 3 else (1, last))
-            if value.shape[place] == width]
+    fits = [place for place in (
+        (1, last) if either or value.ndim == 3 else (1,)
+    ) if value.shape[place] == width]
     axis = fits[0] if len(fits) == 1 else None
 
     return axis
@@ -207,21 +202,25 @@ def weights_of(spread: Spread, places: list[int]) -> Any:
     """
     weights = None
     for number, place in enumerate(places):
-        line = same_line(spread.lines[place])
-        if spread.sizes[place] == 1 or not kin_line(line).padded:
+        if spread.sizes[place] == 1:
             continue
-        if line.mask is None or line.clash:
+        used, known = padding_of(spread.lines[place])
+        if not known:
             return NO_MASK
-        shape = [len(line.mask), *([1] * len(places))]
+        if used is None:
+            continue
+        shape = [len(used), *([1] * len(places))]
         shape[number + 1] = spread.sizes[place]
-        mask = line.mask.reshape(shape)
+        mask = used.reshape(shape)
         weights = mask if weights is None else weights & mask
     if weights is not None:
         empty = ~weights.flatten(1).any(dim=1)
         if bool(empty.any()):
+            # 1 件だけなら, 何件目かは書かない
+            item = f"{int(empty.long().argmax()) + 1} 件目は、"
             raise ValueError(
-                f"{int(empty.long().argmax()) + 1} 件目は、全ての位置が余白なの"
-                "で、特徴を取り出せません。"
+                f"{item if len(empty) > 1 else ''}全ての位置が余白なので、特徴を"
+                "取り出せません。"
             )
 
     return weights
@@ -258,10 +257,6 @@ def summed(
     if items not in spread.lines:
         return None, NOT_ITEMS
     place = spread.lines.index(items)
-    if value.ndim == 3 and isinstance(module, tuple(SEQUENCES)) and (
-        place != int(items_second(module))
-    ):
-        return None, NOT_ITEMS
     if value.ndim == 1:
         value = value[:, None]
     elif value.ndim == 2:
@@ -319,7 +314,9 @@ def unmarked(module: nn.Module) -> nn.Module:
     return copied
 
 
-def stacked_values(module: nn.Module, args: list, kwargs: dict) -> list[Any]:
+def stacked_values(
+    module: nn.Module, args: list, kwargs: dict
+) -> Optional[list[Any]]:
     """
     同じ形の層を重ねた部品の, 層ごとの値を返す関数
 
@@ -334,15 +331,19 @@ def stacked_values(module: nn.Module, args: list, kwargs: dict) -> list[Any]:
 
     Returns
     ----------
-    seen: list[Any]
-        層の順の値
+    seen: Optional[list[Any]]
+        層の順の値 (写しを作れない部品なら None)
     """
     seen: list[Any] = []
+    try:
+        copied = unmarked(module)
+        copied.layers = nn.ModuleList(unmarked(one) for one in module.layers)
+    # 写し方を自分で決めている部品では, どの例外も起こりうる
+    except Exception:
+        return None
 
     # 速い計算は, 余白を除いた形で層に渡すので, 値を並べられない. 目印のある層と,
     # この設定の部品では使われない
-    copied = unmarked(module)
-    copied.layers = nn.ModuleList(unmarked(one) for one in module.layers)
     copied.use_nested_tensor = False
     for layer in copied.layers:
         layer.register_forward_hook(
@@ -354,11 +355,13 @@ def stacked_values(module: nn.Module, args: list, kwargs: dict) -> list[Any]:
 
 
 class Collector:
-    def __init__(self, count: int, waits: bool):
-        # 値の軸を追うものと, 余白のマスクが後の部品で見つかることがあるので, 平均
-        # を最後まで待つかを保存
+    def __init__(self, count: int, waits: int):
+        # 値の軸を追うものと, 余白のマスクを受け取る, まだ計算していない部品の数を
+        # 保存. 残っている間は, 前の値の余白も見つかることがあるので, 平均を待つ
         self.axes = AxisMap(count)
         self.waits = waits
+        # 続きをたどる部品の数
+        self.steps = 0
 
         # 部品の名前と番号から, 平均する値か, 平均した値と理由の組. 計算の順
         self.kept: dict[tuple[str, Optional[int]], tuple] = {}
@@ -390,6 +393,25 @@ class Collector:
             summed(*given, self.axes.items)
         )
 
+    def mask_used(self) -> None:
+        """
+        余白のマスクを受け取る部品を 1 つ計算したことを書き, 最後の 1 つなら, 待っ
+        ている値を平均する関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        None
+        """
+        self.waits -= 1
+        if not self.waits:
+            for key, kept in self.kept.items():
+                if len(kept) == 3:
+                    self.kept[key] = summed(*kept, self.axes.items)
+
     def result(self) -> ModelLayers:
         """
         集めた値を, 1 件に 1 つの特徴にして返す関数
@@ -404,12 +426,9 @@ class Collector:
             部品ごとの特徴と, 取り出せなかった理由
         """
         layers = ModelLayers()
-        for key, kept in self.kept.items():
-            value, reason = kept if len(kept) == 2 else (
-                summed(*kept, self.axes.items)
-            )
+        for key, (value, reason) in self.kept.items():
             if value is None:
-                layers.skipped[key[0]] = reason
+                layers.skipped[key] = reason
             else:
                 layers.found[key] = value
 
@@ -540,11 +559,13 @@ class Walker:
         if is_finishing(module) or isinstance(module, ops.Add):
             self.follow(name, module, value)
         elif has_layers(module):
-            self.open_public(name, module, args, kwargs, value)
+            self.open_public(name, module, args, kwargs, output)
         elif isinstance(module, STACKS):
             self.open_stack(name, module, args, kwargs, value)
         elif any(True for _ in module.parameters()):
             self.keep(name, None, module, value)
+        if takes_mask(graph.connections[name]):
+            self.collector.mask_used()
 
         return output
 
@@ -644,8 +665,7 @@ class Walker:
         """
         mask = kwargs.get("attention_mask")
         if not isinstance(value, torch.Tensor) or value.ndim != 3 or (
-            mask is None or not kin_line(spread.lines[1]).padded
-            or same_line(spread.lines[1]).mask is not None
+            mask is None or padding_of(spread.lines[1])[1]
         ):
             return
         try:
@@ -657,7 +677,7 @@ class Walker:
 
     def open_public(
         self, name: str, module: nn.Module, args: list, kwargs: dict,
-        value: Any
+        output: Any
     ) -> None:
         """
         公開のモデルの部品の, 使っている層までの値を番号ごとに集める関数
@@ -672,8 +692,8 @@ class Walker:
             位置で渡す値
         kwargs: dict
             名前を付けて渡す値
-        value: Any
-            部品の最初の出力
+        output: Any
+            部品の戻り値
 
         Returns
         ----------
@@ -690,8 +710,17 @@ class Walker:
                 self.collector.kept[(self.prefix + name, number)] = (
                     summary, ""
                 )
-        if not layers or (body is module and body.headed):
-            self.keep(name, None, module, value)
+        first = self.place_of((name, None))
+        if body is module and (not layers or body.headed):
+            self.keep(name, None, module,
+                      self.port_value(name, first[1], output))
+        elif not layers:
+            # 特徴の部品が, 1 件に 1 つにまとめた値
+            value = output["summary"]
+            self.collector.put(
+                (self.prefix + name, None), module, value,
+                self.axes.lost([self.spreads[first]], tuple(value.shape))
+            )
 
     def open_stack(
         self, name: str, module: nn.Module, args: list, kwargs: dict,
@@ -718,9 +747,14 @@ class Walker:
         None
         """
         inner = stacked_values(module, args, kwargs)
-        for number, one in enumerate(inner[:-1], 1):
-            self.keep(name, number, module, one)
-        self.keep(name, len(inner), module, value)
+        for number in range(1, len(module.layers)):
+            if inner is None:
+                self.collector.kept[(self.prefix + name, number)] = (
+                    None, NO_COPY
+                )
+            else:
+                self.keep(name, number, module, inner[number - 1])
+        self.keep(name, len(module.layers), module, value)
 
     def keep(
         self, name: str, number: Optional[int], module: nn.Module, value: Any
@@ -752,7 +786,9 @@ class Walker:
             spread = self.axes.lost([spread], tuple(tensor.shape))
         self.collector.put(key, module, tensor, spread)
         if tensor is not None and tensor is value:
-            self.tails[place] = Tail(key, module, tensor.shape)
+            self.collector.steps += 1
+            self.tails[place] = Tail(key, module, tensor.shape,
+                                     self.collector.steps)
 
     def follow(self, name: str, module: nn.Module, value: Any) -> None:
         """
@@ -782,16 +818,15 @@ class Walker:
                  and self.tails[one].shape == getattr(value, "shape", None)]
         place = self.place_of((name, None))
         if alone:
-            # いちばん近い部品の続き (部分モデルの入力は, どのノードよりも前)
-            order = {node: at for at, node in enumerate(self.graph.order)}
-            tail = self.tails[
-                max(alone, key=lambda one: order.get(one[0], -1))
-            ]
+            # 最後に計算した部品の続き
+            tail = max((self.tails[one] for one in alone),
+                       key=lambda one: one.step)
             self.collector.put(tail.key, tail.module, value,
                                self.spreads[place])
             self.tails[place] = tail
         elif not sources and any(True for _ in module.parameters()):
-            # 手前に重みを持つ部品の無い正規化など
+            # 手前に重みを持つ部品の無い正規化など. 手前の値がほかでも使われるときは,
+            # 手前の部品と同じ情報を持つだけなので, 別の部品としては並べない
             self.keep(name, None, module, value)
 
 
@@ -803,7 +838,9 @@ def model_layers(model: nn.Module, *args: Any, **kwargs: Any) -> ModelLayers:
     値は, 続く正規化, 活性化関数, 近道の足し算の後で取り出し, 位置 (時刻や画素) で
     平均する. 余白のマスクを受け取る部品のあるモデルでは, マスクと同じ並びの位置の
     余白を除く. 途中で長さが変わって, どの位置が余白かが分からなくなった値は取り出
-    さない. 評価の状態で計算し, 重みも学習の状態も変えない
+    さない. 手前の部品の値を整えるだけの正規化は, 別の部品としては並べない. 評価の
+    状態で計算し, 重みも学習の状態も変えない. 使う人が付けた目印
+    (hook) は, もう 1 回計算する部品では 2 回動く
 
     Parameters
     ----------
@@ -820,13 +857,15 @@ def model_layers(model: nn.Module, *args: Any, **kwargs: Any) -> ModelLayers:
         found は, 部品の名前 (部分モデルと式の中のモデルは名前を . でつなぐ) と中の
         層の番号から, (件数, 特徴) の値. 公開のモデルの番号は部品の引数 layer と同
         じで, 選んだ層まで. nn.TransformerEncoder と nn.TransformerDecoder の番号は
-        1 から. skipped は, 取り出せなかった部品の名前から理由
+        1 から. skipped は, 取り出せなかった部品の, 同じ形の名前と番号から理由
 
     Raises
     ----------
     ValueError
         build_model で組み立てたモデルでない場合, 件数の分からない場合と, 全ての位
         置が余白の件がある場合
+    TypeError
+        入力の名前か数が, 定義と違う場合
     """
     if not isinstance(model, (GraphModel, FormulaModel)):
         raise ValueError(
@@ -838,6 +877,8 @@ def model_layers(model: nn.Module, *args: Any, **kwargs: Any) -> ModelLayers:
         if isinstance(given.get(name), torch.Tensor) and given[name].ndim
     ]
     if not counts:
+        # 入力の名前か数が違うときは, 普段の計算と同じ文で断る
+        model.bind_inputs(args, kwargs)
         raise ValueError(
             "入力に件の並びが無いので、部品ごとの特徴を取り出せません。"
         )
@@ -849,9 +890,9 @@ def model_layers(model: nn.Module, *args: Any, **kwargs: Any) -> ModelLayers:
         for name, calls in formula_calls(model, args, kwargs).items():
             graph = model.models[name]
             if not calls:
-                layers.skipped[name] = "式の中で使われていません。"
+                layers.skipped[name, None] = "式の中で使われていません。"
             elif len(calls) > 1:
-                layers.skipped[name] = (
+                layers.skipped[name, None] = (
                     f"式の中で {len(calls)} 回計算するので、どの回の値かを決めら"
                     "れません。"
                 )
@@ -861,6 +902,48 @@ def model_layers(model: nn.Module, *args: Any, **kwargs: Any) -> ModelLayers:
                 layers.skipped.update(inner.skipped)
 
     return layers
+
+
+def takes_mask(ports: dict[str, list]) -> bool:
+    """
+    余白のマスクを受け取るノードかを返す関数
+
+    Parameters
+    ----------
+    ports: dict[str, list]
+        ノードの, 入力のポートの名前から入力元
+
+    Returns
+    ----------
+    takes: bool
+        当てはまれば True
+    """
+    takes = any(ports.get(port) for port in MASK_PORTS)
+
+    return takes
+
+
+def masked_nodes(graph: GraphModel) -> int:
+    """
+    余白のマスクを受け取るノードの数を, 部分モデルの中も合わせて返す関数
+
+    Parameters
+    ----------
+    graph: GraphModel
+        モデル
+
+    Returns
+    ----------
+    count: int
+        ノードの数
+    """
+    count = sum(
+        masked_nodes(module) if isinstance(module, GraphModel)
+        else takes_mask(graph.connections[name])
+        for name, module in graph.nodes.items()
+    )
+
+    return count
 
 
 def graph_layers(
@@ -887,15 +970,16 @@ def graph_layers(
     layers: ModelLayers
         部品ごとの特徴
     """
-    waits = any(
-        ports.get(port) for part in graph.modules()
-        if isinstance(part, GraphModel) for ports in part.connections.values()
-        for port in MASK_PORTS
-    )
-    walker = Walker(graph, Collector(count, waits), prefix)
+    walker = Walker(graph, Collector(count, masked_nodes(graph)), prefix)
     values = graph.bind_inputs(args, kwargs)
     for name, value in values.items():
-        walker.spreads[name, None] = walker.axes.given(value)
+        # 定義の形で先頭の大きさが最初の入力と違うもの (位置の番号など) には, 件は
+        # 並ばない
+        walker.spreads[name, None] = walker.axes.given(
+            value, graph.input_counts[name] == graph.input_counts[
+                graph.input_names[0]
+            ]
+        )
     walker.run(values)
     layers = walker.collector.result()
 

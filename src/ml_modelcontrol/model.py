@@ -235,6 +235,11 @@ class GraphModel(nn.Module):
             str(name): tuple((item or {}).get("shape") or ())[1:]
             for name, item in spec["inputs"].items()
         }
+        # 定義の形の, 件数の軸の大きさ (形の無い入力は None)
+        self.input_counts = {
+            str(name): next(iter((item or {}).get("shape") or ()), None)
+            for name, item in spec["inputs"].items()
+        }
         self.outputs = {
             str(name): ref for name, ref in spec["outputs"].items()
         }
