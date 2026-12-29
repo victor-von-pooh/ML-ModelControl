@@ -3,7 +3,7 @@ from typing import Callable
 import pytest
 import torch
 
-from ml_modelcontrol import build_model, compare_seen, measure_seen
+from ml_modelcontrol import build_model, compare_seen, measure_seen, validate
 
 
 def rays(count: int, generator: torch.Generator) -> torch.Tensor:
@@ -155,13 +155,17 @@ def test_unmeasurable_values_are_told(
         measure_seen(batches)
 
 
-def test_measured_values_are_given_to_a_name_in_the_middle() -> None:
+@pytest.mark.parametrize("source", [{}, {"source": "電波"}])
+def test_measured_values_are_given_to_a_name_in_the_middle(
+    source: dict
+) -> None:
     """
     式の途中の名前の代わりに, 測った値を渡して計算できることを確かめる関数
 
     Parameters
     ----------
-    None
+    source: dict
+        ファイルで渡すときの, 読み方を借りるデータの名前
 
     Returns
     ----------
@@ -172,8 +176,9 @@ def test_measured_values_are_given_to_a_name_in_the_middle() -> None:
         "format_version": 4, "name": "受けた強さ",
         "formula": "sum(abs(波)^2, dim=1)",
         "inputs": {"波": {"shape": [2, 8], "dtype": "complex64",
-                         "seen": measure_seen([waves])}},
+                         "seen": measure_seen([waves]), **source}},
         "needs": [], "outputs": {"value": {"shape": [2], "dtype": "float32"}}
     }
+    assert not validate(spec)
     torch.testing.assert_close(build_model(spec)(waves),
                                waves.abs().square().sum(dim=1))

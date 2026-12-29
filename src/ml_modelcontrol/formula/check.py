@@ -3,8 +3,9 @@
 # に入れる
 #   formula: 計算する式 (例: G(E(image)))
 #   inputs: 式に渡す値. shape と dtype のほかに, データセットの中の名前
-#     (source) か, 学習した座標の範囲 (low, high) か, 途中の名前に測った値を
-#     渡すときの, 学習で見た値の範囲 (seen) を書ける
+#     (source) か, 学習した座標の範囲 (low, high) を書ける. 途中の名前に測った
+#     値を渡すときは, 学習で見た値の範囲 (seen) を書く. source もあれば, その
+#     データと同じ読み方のファイルで渡す (件の形は shape のほう)
 #   models: モデルの名前ごとの定義 (spec) と, 括弧なしで書いたときに渡す名前
 #     (inputs), 出力に付けた名前 (outputs)
 #   fixed: 決まっている値と, 学習で求めた値の形 (shape) と型 (dtype). 1 つの数
@@ -252,11 +253,9 @@ def seen_errors(item: dict) -> list[str]:
     if type(seen["count"]) is not int or seen["count"] < 1:
         errors.append("count を 1 以上の整数にしてください: "
                       f"{seen['count']!r}。")
-    both = [key for key in ("source", "low", "high")
-            if item.get(key) is not None]
-    if both:
-        errors.append(f"{'、'.join(both)} と一緒に書けません。測った値を渡す"
-                      "入力には seen だけを書いてください。")
+    if item.get("low") is not None or item.get("high") is not None:
+        errors.append("座標の範囲 (low と high) と一緒に書けません。測った値を"
+                      "渡す入力には、seen だけを書いてください。")
 
     return errors
 
