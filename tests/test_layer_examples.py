@@ -296,6 +296,7 @@ def test_layer_example_matches_dataset(kind: str, role: str) -> None:
     unit, params, last, _ = KINDS[kind]
     output, widths = ROLES[role]
     spec = load_example(name)
+    assert spec["name"] == name
 
     # 入力. 表と文でないデータの名前は x, 番号にした文は 2 つに分かれて届く
     given = {
@@ -309,6 +310,10 @@ def test_layer_example_matches_dataset(kind: str, role: str) -> None:
         for key, port in spec["inputs"].items()
     } == given
     assert list(spec["inputs"]) == list(given)
+    # (0 だけのマスクだと, 形を調べるときに読む語が無い)
+    assert [port.get("fill") for port in spec["inputs"].values()] == (
+        [None, "ones"] if kind == "text" else [None]
+    )
 
     # 重みを読むのは backbone だけ (ネットワークを使わずに判定). 層は書かない
     nodes = spec["nodes"]
@@ -335,6 +340,7 @@ def test_layer_example_matches_dataset(kind: str, role: str) -> None:
     listed = {item["name"]: item["description"] for item in list_examples()}
     assert params["model_name"] in listed[name]
     assert f"既定のモデルでは 0 から {last})" in listed[name]
+    assert ("どの画像でも同じ値" in listed[name]) == (kind == "image")
 
 
 @pytest.mark.parametrize("kind, role, shape", CASES)
