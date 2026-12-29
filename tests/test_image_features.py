@@ -60,7 +60,7 @@ def save_eyes(
     return model.eval()
 
 
-def eyes_spec(folder: Path, side: int = 28) -> dict:
+def eyes_spec(folder: Path, side: int = 28, **options: Any) -> dict:
     """
     保存したモデルの特徴と, 画像全体の特徴を返す定義を作る関数
 
@@ -70,6 +70,8 @@ def eyes_spec(folder: Path, side: int = 28) -> dict:
         モデルを保存したディレクトリ
     side: int = 28
         画像の 1 辺
+    options: Any
+        部品に足す設定
 
     Returns
     ----------
@@ -81,7 +83,8 @@ def eyes_spec(folder: Path, side: int = 28) -> dict:
         "inputs": {"image": {"shape": [2, 3, side, side]}},
         "nodes": {"eyes": {
             "unit": "hf.ImageFeatures",
-            "params": {"model_name": str(folder), "local_files_only": True},
+            "params": {"model_name": str(folder), "local_files_only": True,
+                       **options},
             "inputs": {"image": "image"}
         }},
         "outputs": {"features": "eyes:features", "summary": "eyes:summary"}
@@ -436,6 +439,117 @@ def test_gradient_reaches_image(tmp_path: Path) -> None:
     assert image.grad is not None and float(image.grad.abs().sum()) > 0
 
 
+@pytest.mark.parametrize("side", [12, 28, 70])
+def test_own_size_is_same_as_official(tmp_path: Path, side: int) -> None:
+    """
+    resize を選ぶと, 小さい画像も大きい画像も, 配布元の前処理で大きさを変えた
+    ときと同じ特徴になることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+    side: int
+        画像の 1 辺
+
+    Returns
+    ----------
+    None
+    """
+    source = save_eyes(tmp_path)
+
+    # 配布元の前処理は, 縦と横の補間の間でも 0 から 255 に切るので, 切られない
+    # 値で比べる
+    pictures = np.random.default_rng(0).integers(
+        80, 176, (2, side, side, 3), dtype=np.uint8
+    )
+    values = transformers.AutoImageProcessor.from_pretrained(tmp_path)(
+        images=list(pictures), return_tensors="pt"
+    )["pixel_values"]
+    spec = eyes_spec(tmp_path, side, resize=True)
+    model = build_model(spec).eval()
+    image = torch.from_numpy(pictures).permute(0, 3, 1, 2) / 255.0
+    with torch.no_grad():
+        fitted = model.nodes["eyes"].fitted(image)
+        wanted = source(pixel_values=values).last_hidden_state[:, 1:]
+        found = model(image=image)["features"]
+
+    # 配布元の前処理は, 大きさを変えた後の値を 256 段階に丸める
+    scale, shift = (torch.tensor(item)[:, None, None] for item in (STD, MEAN))
+    assert torch.allclose(fitted, values * scale + shift, atol=1.5 / 255)
+    assert torch.allclose(found, wanted, atol=0.1)
+
+    # 形の推定と, 書き出したコードでも同じ
+    result = infer(spec)
+    assert result["ok"], result
+    assert result["outputs"]["features"]["shape"] == [2, 4, 8]
+    scope: dict = {}
+    exec(export_python(spec), scope)
+    with torch.no_grad():
+        again = scope["Model"]().eval()(image)["features"]
+    assert torch.equal(again, found)
+
+
+def test_own_size_takes_any_picture(tmp_path: Path) -> None:
+    """
+    resize を選ぶと, 縦と横の比の違う画像も読め, 値の範囲は今までどおり確かめ,
+    選ばなければ大きさの違う画像で止まることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    save_eyes(tmp_path)
+    usual, fitting = (build_model(eyes_spec(tmp_path, **more)).eval()
+                      for more in ({}, {"resize": True}))
+    assert list(usual.state_dict()) == list(fitting.state_dict())
+    square = torch.rand(2, 3, 28, 28)
+    with torch.no_grad():
+        for name, value in usual(image=square).items():
+            assert torch.equal(fitting(image=square)[name], value)
+        for sides in ((20, 33), (5, 5), (90, 41)):
+            found = fitting(image=torch.rand(2, 3, *sides))
+            assert found["features"].shape == (2, 4, 8)
+        with pytest.raises(ValueError, match="渡した画像は 20 x 33"):
+            usual(image=torch.rand(2, 3, 20, 33))
+        with pytest.raises(ValueError, match="渡した値は 0 から 9"):
+            fitting(image=torch.ones(2, 3, 20, 33) * torch.tensor([0, 9.0, 1])[
+                :, None, None
+            ])
+
+
+def test_own_size_keeps_patterns(tmp_path: Path) -> None:
+    """
+    縮めるときに, 細かいしま模様が別の太いしま模様に化けず, 元の大きさの画像ま
+    で微分が届くことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    save_eyes(tmp_path)
+    model = build_model(eyes_spec(tmp_path, resize=True)).eval()
+    lines = (torch.arange(90) % 2).float().expand(1, 3, 90, 90).clone()
+    small = model.nodes["eyes"].fitted(lines)
+    assert small.shape == (1, 3, 28, 28)
+    assert float((small[..., 2:-2] - 0.5).abs().max()) < 0.1
+
+    model.requires_grad_(False)
+    image = torch.rand(2, 3, 12, 12, requires_grad=True)
+    model(image=image)["summary"].square().mean().backward()
+    assert image.grad is not None and bool((image.grad != 0).all())
+
+
 def test_registry() -> None:
     """
     部品の一覧に, 0 から 1 の画像の入力と, 2 つの出力が出ることを確かめる関数
@@ -453,3 +567,4 @@ def test_registry() -> None:
     assert [port.name for port in unit.inputs] == ["image"]
     assert [port.name for port in unit.outputs] == ["features", "summary"]
     assert unit.offline == {"pretrained": False}
+    assert unit.params[-1].name == "resize" and not unit.params[-1].default
