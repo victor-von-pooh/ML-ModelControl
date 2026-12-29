@@ -578,6 +578,108 @@ def test_learn_field_from_image_and_numbers() -> None:
     assert loss < target.square().mean() * 0.3
 
 
+def field_channels(spec: dict) -> list[int]:
+    """
+    定義の中の畳み込みが出すチャンネルの数を, 書いた順に返す関数
+
+    Parameters
+    ----------
+    spec: dict
+        モデルの定義
+
+    Returns
+    ----------
+    channels: list[int]
+        出すものの値を決める最後の層を除いた, チャンネルの数
+    """
+    channels = [
+        node["params"]["out_channels"] for name, node in spec["nodes"].items()
+        if node["unit"].startswith("nn.Conv")
+        and not name.endswith(("_head", "_out"))
+    ]
+
+    return channels
+
+
+@pytest.mark.parametrize("inputs, outputs, fine", [
+    # 公開のモデルの特徴 (刻み x 特徴) は, 広げる上限まで
+    ({"h": {"shape": [49, 768], "kind": "series"}},
+     {"out": {"shape": [257, 126], "kind": "wave"}}, 128),
+    ({"h": {"shape": [384, 12, 12], "kind": "image"}},
+     {"out": {"shape": [3, 12, 12], "kind": "image"}}, 96),
+    # 多くの場所で測った波形と, 出すものだけが多い形
+    ({"x": {"shape": [200, 40], "kind": "wave"}},
+     {"out": {"shape": [40, 40], "kind": "wave"}}, 50),
+    ({"x": {"shape": [1, 40], "kind": "wave"}},
+     {"out": {"shape": [257, 40], "kind": "wave"}}, 64),
+    # 位置が多ければ, width まで
+    ({"x": {"shape": [300, 4100], "kind": "wave"}},
+     {"out": {"shape": [1, 4100], "kind": "wave"}}, 64),
+])
+def test_many_channels_widen(inputs: dict, outputs: dict, fine: int) -> None:
+    """
+    チャンネルの数が多い入力か出力では, 一番細かい段を広げ, それより細い段を
+    作らないことを確かめる関数
+
+    Parameters
+    ----------
+    inputs: dict
+        受け取るもの
+    outputs: dict
+        出すもの
+    fine: int
+        一番細かい段のチャンネルの数
+
+    Returns
+    ----------
+    None
+    """
+    spec = default_spec(inputs, outputs)
+    channels = field_channels(spec)
+    assert channels[0] == fine and min(channels) == fine
+    assert max(channels) == max(64, fine)
+    _, _, result = run_spec(spec)
+    assert list(result["out"].shape) == [3, *outputs["out"]["shape"]]
+
+
+@pytest.mark.parametrize("inputs, outputs, channels", [
+    # 境目 (width の 64 を超えても, 1/4 が 16 のうちは同じ)
+    *(({"x": {"shape": [count, 40], "kind": "wave"}},
+       {"out": {"shape": [count, 40], "kind": "wave"}},
+       [16, 32, 64, 64, 64, 32, 16]) for count in (1, 64, 67)),
+    # 畳み込みで読まない値の数は, 段の幅を変えない
+    ({"x": {"shape": [1, 40], "kind": "wave"}, "z": {"shape": [768]}},
+     {"out": {"shape": [1, 40], "kind": "wave"}},
+     [16, 32, 64, 64, 64, 32, 16]),
+    # 近くの点だけを見る形と, 端がつながる形は, 初めから全ての段が width
+    ({"x": {"shape": [768, 40], "kind": "wave", "near": 1}},
+     {"out": {"shape": [768, 40], "kind": "wave"}}, [64] * 3),
+    ({"x": {"shape": [768, 40], "kind": "wave", "periodic": True}},
+     {"out": {"shape": [768, 40], "kind": "wave"}}, [64] * 4),
+])
+def test_few_channels_stay(
+    inputs: dict, outputs: dict, channels: list[int]
+) -> None:
+    """
+    チャンネルの数が少ないときと, 畳み込みで縮めながら読まない形では, 段の幅
+    を変えないことを確かめる関数
+
+    Parameters
+    ----------
+    inputs: dict
+        受け取るもの
+    outputs: dict
+        出すもの
+    channels: list[int]
+        畳み込みが出すチャンネルの数
+
+    Returns
+    ----------
+    None
+    """
+    assert field_channels(default_spec(inputs, outputs)) == channels
+
+
 def test_point_order() -> None:
     """
     点の集まりの並び順を変えても 1 件の値は変わらず, 点ごとの値は点と一緒に

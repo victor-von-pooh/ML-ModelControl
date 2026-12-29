@@ -44,6 +44,10 @@ CHANNEL_LAST = ("series",)
 NEAR = 4
 FAR = 32
 
+# チャンネルの多い入力でも, 一番細かい段を width より広げない位置の数の境目
+# (縦と横が 64 ずつより多いとき)
+WIDE_CELLS = 64 * 64
+
 # 定義の入力と出力に使える名前 (validate と同じ決まり. validate は PyTorch を
 # 読むので, ここでは読み込まない)
 NAME_PATTERN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -111,11 +115,13 @@ class Field:
 @dataclass
 class Draft:
     # 書きかけの定義のノードと, 使った名前 (入力の名前を含む). complex なら,
-    # 途中の値も重みも複素数にする
+    # 途中の値も重みも複素数にする. fine は, 画像や波形を縮めながら読むときの,
+    # 一番細かい段のチャンネルの数
     width: int
     depth: int
     activation: str
     complex: bool = False
+    fine: int = 0
     nodes: dict[str, dict] = field(default_factory=dict)
     taken: set[str] = field(default_factory=set)
 
@@ -313,7 +319,9 @@ def default_spec(
         要素は None) で書ける (例: {"shape": [2], "low": [0, -50],
         "high": [0.08, 50]})
     width: int = 64
-        特徴の幅 (全結合の層の幅と, 畳み込みのチャンネルの数の上限)
+        特徴の幅 (全結合の層の幅と, 畳み込みのチャンネルの数の上限). 画像, 波
+        形, 時系列, 格子のチャンネル (時系列なら列) の数が width より多いときだ
+        け, 畳み込みの上限を width の 2 倍まで広げる
     depth: int = 3
         特徴をつないだ後の全結合の層の数
 
@@ -344,6 +352,7 @@ def default_spec(
     draft = Draft(
         int(width), int(depth), activation,
         any(part.complex for part in received),
+        fine=fine_channels(int(width), [*received, *produced]),
         taken={part.name for part in received}
     )
     if any(part.near for part in received):
@@ -1273,21 +1282,36 @@ def axis_value(values: list[int]) -> Union[int, list[int]]:
     return value
 
 
-def fine_channels(draft: Draft) -> int:
+def fine_channels(width: int, parts: list[Part]) -> int:
     """
-    一番細かい段のチャンネルの数を返す関数
+    一番細かい段のチャンネルの数を決める関数
+
+    公開のモデルの特徴 (768 列など) や, 多くの場所で同時に測った波形は, 細い段を
+    通すと中身が失われ, 学習しても平均のような値しか出せない. チャンネルの数が
+    width より多いときは, その 1/4 まで広げる
 
     Parameters
     ----------
-    draft: Draft
-        書きかけの定義
+    width: int
+        特徴の幅
+    parts: list[Part]
+        受け取るものと出すもの
 
     Returns
     ----------
     channels: int
-        width の 1/4 (8 より小さくなるなら 8 か width の小さい方)
+        width の 1/4 (8 より小さくなるなら 8 か width の小さい方) と, 読むか出
+        すもののチャンネル (時系列なら列) の数の 1/4 の, 大きい方. 上限は width
+        の 2 倍で, 位置の数が WIDE_CELLS より多ければ width
     """
-    channels = min(draft.width, max(8, draft.width // 4))
+    shapes = [field_shape(part) for part in parts
+              if part.kind in (*CHANNEL_FIRST, *CHANNEL_LAST)]
+    many = max((shape[0] for shape in shapes), default=0)
+    cells = max((math.prod(shape[1:]) for shape in shapes), default=0)
+
+    # 位置が多いと, 一番細かい段の計算が学習の時間のほとんどを占める
+    limit = width if cells > WIDE_CELLS else 2 * width
+    channels = max(min(width, max(8, width // 4)), min(limit, many // 4))
 
     return channels
 
@@ -1325,11 +1349,11 @@ def shrink_field(draft: Draft, source: Feature, keep: bool) -> list[Feature]:
         )
         plan.append(strides)
 
-    # 粗い段ほどチャンネルを増やす (上限は width)
+    # 粗い段ほどチャンネルを増やす (上限は width か, 一番細かい段の数の大きい方)
     levels = []
     current = source
     for index, strides in enumerate(plan):
-        channels = min(draft.width, fine_channels(draft) * 2 ** index)
+        channels = min(max(draft.width, draft.fine), draft.fine * 2 ** index)
         current = add_conv(
             draft, f"{source.node}_conv{index + 1}", current, channels,
             strides
@@ -1767,7 +1791,7 @@ def grow_field(
         raised = resize(draft, f"{name}_grow{step}", feature, sizes)
         channels = feature.channels
         if step > 1:
-            channels = max(channels // 2, min(channels, fine_channels(draft)))
+            channels = max(channels // 2, min(channels, draft.fine))
         feature = add_conv(draft, f"{name}_conv{step}", raised, channels)
         step += 1
 
