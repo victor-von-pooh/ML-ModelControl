@@ -1,7 +1,6 @@
 # 公開の VAE で画像と潜在表現の間を行き来する部品 (hf.LatentEncoder と
 # hf.LatentDecoder). ネットワークは使わず, 重みが乱数の小さな VAE を保存して読む
 import json
-from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -11,6 +10,7 @@ import torch
 from ml_modelcontrol import (
     build_model, export_python, get_unit, infer, latents, pretrained_info
 )
+from ml_modelcontrol.grouped import in_groups
 
 # 小さな VAE の大きさと, 潜在表現の大きさをそろえる値
 SIZES = {
@@ -222,6 +222,25 @@ def group_sizes(model: Any) -> dict[str, list[int]]:
     return sizes
 
 
+def allow_pixels(monkeypatch: Any, most: int) -> None:
+    """
+    1 回に計算する画素の数の合計を, 小さな画像でも分ける数に変える関数
+
+    Parameters
+    ----------
+    monkeypatch: Any
+        差し替え
+    most: int
+        画素の数の合計
+
+    Returns
+    ----------
+    None
+    """
+    for unit in (latents.LatentEncoder, latents.LatentDecoder):
+        monkeypatch.setattr(unit, "most", most)
+
+
 @pytest.mark.parametrize("small", [False, True])
 @pytest.mark.parametrize("learned", [False, True])
 def test_large_images_are_computed_in_groups(
@@ -234,8 +253,7 @@ def test_large_images_are_computed_in_groups(
     save_vae(tmp_path, small)
     model = build_model(latent_spec(tmp_path)).eval().requires_grad_(learned)
     sizes = group_sizes(model)
-    whole = latents.in_groups
-    monkeypatch.setattr(latents, "in_groups", partial(whole, most=2 * 16 * 16))
+    allow_pixels(monkeypatch, 2 * 16 * 16)
     image = torch.rand(5, 3, 16, 16)
     with torch.set_grad_enabled(not learned):
         found = model(image=image)
@@ -247,7 +265,7 @@ def test_large_images_are_computed_in_groups(
         assert not value.requires_grad
 
     # 1 件だけで決めた数を超える画像は 1 件ずつ
-    monkeypatch.setattr(latents, "in_groups", partial(whole, most=100))
+    allow_pixels(monkeypatch, 100)
     for counts in sizes.values():
         counts.clear()
     with torch.no_grad():
@@ -265,9 +283,7 @@ def test_learned_images_are_not_split(
     save_vae(tmp_path)
     model = build_model(latent_spec(tmp_path)).eval()
     sizes, image = group_sizes(model), torch.rand(5, 3, 16, 16)
-    monkeypatch.setattr(
-        latents, "in_groups", partial(latents.in_groups, most=2 * 16 * 16)
-    )
+    allow_pixels(monkeypatch, 2 * 16 * 16)
     model(image=image)["image"].sum().backward()
     assert sizes == {"shrink": [5], "back": [5]}
     assert all(value.grad is not None for value in model.parameters())
@@ -294,7 +310,8 @@ def test_group_size_fits_pixels(side: int, sizes: list) -> None:
         counts.append(len(values))
         return values
 
-    made = latents.in_groups(compute, torch.arange(64), side ** 2, False)
+    made = in_groups(compute, torch.arange(64), side ** 2, False,
+                     latents.LatentEncoder.most)
     assert torch.equal(made, torch.arange(64))
     assert counts == sizes
 
@@ -385,7 +402,8 @@ def test_exported_code(standalone: bool, tmp_path: Path) -> None:
 
     # 書き出したコードも, 渡した件数に合わせて分ける
     if standalone:
-        names["in_groups"] = partial(names["in_groups"], most=2 * 16 * 16)
+        for name in ("LatentEncoder", "LatentDecoder"):
+            names[name].most = 2 * 16 * 16
         image = torch.rand(5, 3, 16, 16)
         with torch.no_grad():
             for count in (1, 2, 3, 5):
