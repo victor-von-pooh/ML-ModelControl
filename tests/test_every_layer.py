@@ -1,0 +1,330 @@
+# 公開のモデルを 1 回だけ計算して, 全ての層の特徴を取り出す関数. ネットワークは
+# 使わず, 重みが乱数の小さなモデルを保存して読む
+from pathlib import Path
+from typing import Any
+
+import pytest
+import torch
+from torch import nn
+
+from ml_modelcontrol import get_unit, has_layers, layer_features
+from ml_modelcontrol.external import HuggingFaceModel, LayerError
+from test_public_layers import (
+    CONVS, PLACES, SIZES, NoLayers, make_body, save_timm
+)
+
+transformers = pytest.importorskip("transformers")
+
+
+def build(unit: str, folder: Path, **more: Any) -> nn.Module:
+    """
+    保存したモデルを読む部品を, 評価の状態で作る関数
+
+    Parameters
+    ----------
+    unit: str
+        部品の名前
+    folder: Path
+        モデルを保存したディレクトリ
+    **more: Any
+        部品のほかの引数
+
+    Returns
+    ----------
+    module: nn.Module
+        部品
+    """
+    module = get_unit(unit).builder(
+        model_name=str(folder), local_files_only=True, **more
+    ).eval()
+
+    return module
+
+
+def count_runs(module: nn.Module) -> list:
+    """
+    モデルを計算した回数を数える目印を付ける関数
+
+    Parameters
+    ----------
+    module: nn.Module
+        数えるモデル
+
+    Returns
+    ----------
+    runs: list
+        計算するたびに 1 つ増える並び
+    """
+    runs: list = []
+    module.register_forward_hook(lambda *args: runs.append(1))
+
+    return runs
+
+
+def mean_of(value: torch.Tensor) -> torch.Tensor:
+    """
+    位置ごとの特徴を平均する関数
+
+    Parameters
+    ----------
+    value: torch.Tensor
+        (件数, 位置, 特徴) か (件数, 特徴, 高さ, 幅) の値
+
+    Returns
+    ----------
+    mean: torch.Tensor
+        (件数, 特徴) の値
+    """
+    mean = value.mean(dim=(2, 3)) if value.ndim == 4 else value.mean(dim=1)
+
+    return mean
+
+
+@pytest.mark.parametrize("name", [*PLACES, "swin-timm", "vit-timm",
+                                  "resnet-timm"])
+def test_every_number_matches_layer(tmp_path: Path, name: str) -> None:
+    """
+    どの番号の値も, その番号を layer に書いて計算した値と 1 ビットも違わず, 番号の
+    対応を確かめた後は, モデルを 1 回しか計算しないことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+    name: str
+        モデルの種類
+
+    Returns
+    ----------
+    None
+    """
+    first = 0
+    if name.endswith("-timm"):
+        save_timm(tmp_path, name.removesuffix("-timm"))
+        unit = "hf.AutoVisionModel"
+        given = {"pixel_values": torch.rand(2, 3, 32, 64)}
+    else:
+        unit, whole, _, given = make_body(name)
+        whole.save_pretrained(tmp_path)
+        first = PLACES[name][1]
+    module = build(unit, tmp_path)
+    before = {key: value.clone() for key, value in module.state_dict().items()}
+    numbers = list(layer_features(module, **given))
+    runs = count_runs(module.model)
+    found = layer_features(module, **given)
+    assert len(runs) == 1
+    assert list(found) == numbers == list(range(first, len(numbers) + first))
+    with torch.no_grad():
+        usual = module(**given).last_hidden_state
+        for number, value in found.items():
+            one = build(unit, tmp_path, layer=number)(**given)
+            assert torch.equal(value, mean_of(one.last_hidden_state)), number
+    assert torch.equal(found[numbers[-1]], mean_of(usual))
+
+    # 重みと, 選んである層は変わらない
+    assert module.layer is None
+    assert all(torch.equal(value, before[key])
+               for key, value in module.state_dict().items())
+
+
+def save_feature_model(folder: Path, kind: str) -> tuple[str, dict, Any]:
+    """
+    特徴の部品で読む小さなモデルを保存する関数
+
+    Parameters
+    ----------
+    folder: Path
+        保存先のディレクトリ
+    kind: str
+        種類 (image, audio, padded, text)
+
+    Returns
+    ----------
+    made: tuple[str, dict, Any]
+        部品の名前, 部品の引数, 渡す値
+    """
+    if kind == "image":
+        make_body("dinov2")[1].save_pretrained(folder)
+        transformers.BitImageProcessor(
+            size={"shortest_edge": 32}, crop_size={"height": 32, "width": 32},
+            image_mean=[0.5] * 3, image_std=[0.5] * 3
+        ).save_pretrained(folder)
+        made = ("hf.ImageFeatures", {"resize": True},
+                torch.rand(5, 3, 40, 24))
+    elif kind == "audio":
+        make_body("hubert")[1].save_pretrained(folder)
+        transformers.Wav2Vec2FeatureExtractor(
+            sampling_rate=8000, do_normalize=False
+        ).save_pretrained(folder)
+        made = ("hf.AudioFeatures", {"sampling_rate": 8000},
+                torch.rand(5, 2000))
+    elif kind == "padded":
+        # 特徴抽出器が無音を足して長さをそろえる種類
+        make_body("whisper")[1].save_pretrained(folder)
+        transformers.WhisperFeatureExtractor(
+            feature_size=8, sampling_rate=8000, hop_length=400, n_fft=800,
+            chunk_length=1
+        ).save_pretrained(folder)
+        made = ("hf.AudioFeatures", {"sampling_rate": 8000},
+                torch.rand(5, 2000))
+    else:
+        make_body("bert")[1].save_pretrained(folder)
+        mask = torch.arange(6) < torch.tensor([[6], [2], [4], [1], [3]])
+        made = ("hf.TextFeatures", {}, torch.stack(
+            [torch.randint(1, 20, (5, 6)) * mask, mask.long()], dim=1
+        ))
+
+    return made
+
+
+@pytest.mark.parametrize("kind", ["image", "audio", "padded", "text"])
+def test_feature_units_match_summary(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    """
+    特徴の部品では, どの番号の値も, その番号を layer に書いた部品の summary と 1
+    ビットも違わず, 何件かずつに分けて計算しても件の順が変わらないことを確かめる
+    関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        属性の差し替え
+    kind: str
+        種類
+
+    Returns
+    ----------
+    None
+    """
+    torch.manual_seed(1)
+    unit, options, given = save_feature_model(tmp_path, kind)
+    module = build(unit, tmp_path, **options)
+    if kind != "text":
+        # 2 件ずつ
+        size = given[0].numel() // (3 if kind == "image" else 1)
+        monkeypatch.setattr(type(module), "most", 2 * max(
+            size, getattr(module, "limit", None) or 0,
+            32 * 32 if kind == "image" else 0
+        ))
+    found = layer_features(module, given)
+    assert list(found) == [0, 1, 2, 3]
+    assert len({tuple(row.tolist()) for row in found[1]}) == 5
+    with torch.no_grad():
+        for number, value in found.items():
+            one = build(unit, tmp_path, **options, layer=number)
+            assert torch.equal(value, one(given)["summary"]), number
+        assert torch.equal(found[3], module(given)["summary"])
+
+
+def test_mask_leaves_out_padding(tmp_path: Path) -> None:
+    """
+    文のモデルの部品では, 注意のマスクが 0 の位置を平均に入れないことを確かめる
+    関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    make_body("bert")[1].save_pretrained(tmp_path)
+    module = build("hf.AutoModel", tmp_path)
+    ids = torch.randint(1, 20, (2, 5))
+    mask = torch.tensor([[1, 1, 1, 0, 0]] * 2)
+    noisy = torch.where(mask == 0, 7, ids)
+    found, other = (
+        layer_features(module, input_ids=value, attention_mask=mask)
+        for value in (ids, noisy)
+    )
+    whole = layer_features(module, input_ids=ids)
+    for number, value in found.items():
+        assert torch.allclose(value, other[number], atol=1e-6)
+        assert not torch.allclose(value, whole[number], atol=1e-3)
+
+
+def test_heads_are_left_out(tmp_path: Path) -> None:
+    """
+    分類の頭が付いた部品では, 頭を除いた本体の層を返し, エンコーダーとデコーダーを
+    持つ部品では, エンコーダーの層を返すことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    torch.manual_seed(0)
+    whole = transformers.HubertForSequenceClassification(
+        transformers.HubertConfig(
+            **SIZES, **CONVS, num_labels=3, classifier_proj_size=4
+        )
+    ).eval()
+    whole.save_pretrained(tmp_path / "hubert")
+    given = {"input_values": torch.rand(2, 400)}
+    module = build("hf.AutoModelForAudioClassification", tmp_path / "hubert")
+    found = layer_features(module, **given)
+    body = layer_features(
+        build("hf.AutoAudioModel", tmp_path / "hubert"), **given
+    )
+    assert list(found) == [0, 1, 2, 3]
+    assert all(torch.equal(found[key], body[key]) for key in found)
+    runs = count_runs(module.model.base_model)
+    layer_features(module, **given)
+    assert len(runs) == 1
+
+    # 部品そのものは変わらず, 今までどおり分類の答えを返す
+    with torch.no_grad():
+        assert torch.equal(module(**given).logits, whole(**given).logits)
+
+    whisper = make_body("whisper")
+    transformers.WhisperForConditionalGeneration(
+        whisper[1].config
+    ).save_pretrained(tmp_path / "whisper")
+    module = build("hf.AutoModelForSpeechSeq2Seq", tmp_path / "whisper")
+    found = layer_features(
+        module, **whisper[3], decoder_input_ids=torch.tensor([[1], [1]])
+    )
+    body = layer_features(
+        build("hf.AutoAudioModel", tmp_path / "whisper"), **whisper[3]
+    )
+    assert all(torch.equal(found[key], body[key]) for key in body)
+
+
+def test_other_units_stop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    公開のモデルを使わない部品と, 途中の層の出力を返さないモデルを, 理由を伝えて断
+    ることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        属性の差し替え
+
+    Returns
+    ----------
+    None
+    """
+    assert not has_layers(nn.Linear(2, 2))
+    with pytest.raises(ValueError, match="層を番号で選べません"):
+        layer_features(nn.Linear(2, 2), torch.zeros(1, 2))
+    monkeypatch.setattr(
+        HuggingFaceModel, "read_model",
+        lambda self, *args, **options: NoLayers(False)
+    )
+    module = HuggingFaceModel("AutoModel", str(tmp_path))
+    assert has_layers(module)
+    with pytest.raises(LayerError, match="途中の層の出力を返さない"):
+        layer_features(module, input_ids=torch.zeros(2, 5, dtype=torch.long))

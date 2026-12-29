@@ -340,6 +340,8 @@ class HuggingFaceModel(nn.Module):
         transformers = importlib.import_module("transformers")
         encoder_only = kind in ("AutoAudioModel", "AutoTextModel")
         vision_only = kind == "AutoVisionModel"
+        # 本体の後に, 分類などの頭を持つか
+        self.headed = kind.startswith("AutoModelFor")
         self.audio = kind in (
             "AutoAudioModel", "AutoModelForAudioClassification",
             "AutoModelForAudioFrameClassification",
@@ -925,6 +927,34 @@ class HuggingFaceModel(nn.Module):
 
         return matches
 
+    def find_place(self, kwargs: dict) -> dict:
+        """
+        番号と層の対応を, 始めの 1 回だけ確かめて返す関数
+
+        Parameters
+        ----------
+        kwargs: dict
+            モデルに渡す入力
+
+        Returns
+        ----------
+        place: dict
+            locate_layers の結果
+
+        Raises
+        ----------
+        LayerError
+            locate_layers と同じ場合
+        """
+        # 決まった後は, 別のモデルを確かめている間も待たない
+        if self.place is None:
+            with self.LAYER_LOCK:
+                if self.place is None:
+                    self.place = self.locate_layers(kwargs)
+        place = self.place
+
+        return place
+
     def run_layer(self, kwargs: dict) -> Any:
         """
         モデルを計算し, 選んだ層の出力だけを残す関数
@@ -945,51 +975,80 @@ class HuggingFaceModel(nn.Module):
         LayerError
             locate_layers と同じ場合と, 番号の層が無い場合
         """
-        # 番号と層の対応は, 始めの 1 回だけ確かめる. 決まった後は, 別のモデルを確か
-        # めている間も待たない
-        if self.place is None:
-            with self.LAYER_LOCK:
-                if self.place is None:
-                    self.place = self.locate_layers(kwargs)
-        place = self.place
+        place = self.find_place(kwargs)
         if not place["first"] <= self.layer <= place["last"]:
             raise LayerError(
                 f"このモデルの layer に書けるのは {place['first']} から "
                 f"{place['last']} までです (今は {self.layer} です)。"
                 f"{place['last']} が最後の層です。"
             )
+        picked = self.pick_layers(kwargs, [self.layer])[self.layer]
 
+        return picked
+
+    def pick_layers(self, kwargs: dict, numbers: list[int]) -> dict[int, Any]:
+        """
+        モデルを 1 回だけ計算し, 選んだ番号の層の出力をまとめて返す関数
+
+        Parameters
+        ----------
+        kwargs: dict
+            モデルに渡す入力
+        numbers: list[int]
+            層の番号 (find_place の範囲の中)
+
+        Returns
+        ----------
+        found: dict[int, Any]
+            番号から, last_hidden_state にその層の出力を入れたものへの辞書.
+            pooler_output を持つのは最後の層だけ
+
+        Raises
+        ----------
+        LayerError
+            渡す値によって途中の層の数が変わるモデルの場合
+        """
         # 最後の層の番号では, layer を書かないときと同じ値を返す. 途中の出力の並
         # びの最後は, モデルと transformers の版によって最後の正規化の前か後かが
         # 違い, そのまま返すと, 同じ層なのに書き方で値が変わるため
-        if self.layer == place["last"]:
-            outputs = self.model(**kwargs)
-            return outputs
+        place = self.place
+        inner = [number for number in numbers if number != place["last"]]
+        found: dict[int, Any] = {}
+        if not inner:
+            found[place["last"]] = self.model(**kwargs)
+            return found
 
         # timm は, 途中の特徴から先頭の印を外して返すので, 最後の層と同じ形になる
         # ように, 層の出力をそのまま使う
         if place["head"] is not None:
-            kept: list = []
+            kept: dict[int, Any] = {}
             layers = self.timm_layers(self.model.timm_model)[place["head"]]
             ident = importlib.import_module("threading").get_ident
             thread = ident()
+            handles = []
+            for number in inner:
+                def keep(
+                    layer: Any, args: Any, kwargs: Any, output: Any,
+                    number: int = number
+                ) -> None:
+                    # 目印は, 同じモデルを同時に計算している別のスレッドでも動く
+                    # ので, 自分の計算の値だけを取る
+                    if ident() == thread:
+                        kept.setdefault(number, self.first_tensor(
+                            output if number else [args, kwargs]
+                        ))
 
-            def keep(layer: Any, args: Any, kwargs: Any, output: Any) -> None:
-                # 目印は, 同じモデルを同時に計算している別のスレッドでも動くので,
-                # 自分の計算の値だけを取る
-                if ident() == thread:
-                    kept.append(self.first_tensor(
-                        output if self.layer else [args, kwargs]
-                    ))
-
-            handle = layers[max(self.layer - 1, 0)].register_forward_hook(
-                keep, with_kwargs=True
-            )
+                handles.append(
+                    layers[max(number - 1, 0)].register_forward_hook(
+                        keep, with_kwargs=True
+                    )
+                )
             try:
                 outputs = self.model(**kwargs)
             finally:
-                handle.remove()
-            value, others = kept[0], []
+                for handle in handles:
+                    handle.remove()
+            others: list = []
         else:
             outputs = self.model(**kwargs, output_hidden_states=True)
             others = list(outputs.hidden_states)
@@ -1000,15 +1059,75 @@ class HuggingFaceModel(nn.Module):
                     "layer を使えません。layer を書かずに最後の層を使うか、"
                     "別のモデルを選んでください。"
                 )
-            value = others[self.layer + place["shift"]]
-        value = self.match_layout(
-            value, others, outputs.last_hidden_state,
-            kwargs.get("pixel_values")
-        )
+            kept = {number: others[number + place["shift"]]
+                    for number in inner}
         result = importlib.import_module("transformers.modeling_outputs")
-        picked = result.BaseModelOutputWithPooling(last_hidden_state=value)
+        for number in inner:
+            value = self.match_layout(
+                kept[number], others, outputs.last_hidden_state,
+                kwargs.get("pixel_values")
+            )
+            found[number] = result.BaseModelOutputWithPooling(
+                last_hidden_state=value
+            )
+        if place["last"] in numbers:
+            found[place["last"]] = result.BaseModelOutputWithPooling(
+                last_hidden_state=outputs.last_hidden_state,
+                pooler_output=getattr(outputs, "pooler_output", None)
+            )
 
-        return picked
+        return found
+
+    def every_layer(self, **kwargs: torch.Tensor) -> dict[int, Any]:
+        """
+        モデルを 1 回だけ計算し, 全ての層の出力を番号ごとに返す関数
+
+        どの番号の値も, その番号を layer に書いて計算した値と同じになる
+
+        Parameters
+        ----------
+        **kwargs: torch.Tensor
+            モデルに渡す入力 (forward の引数の名前)
+
+        Returns
+        ----------
+        found: dict[int, Any]
+            選べる番号の全てから, その層の出力への辞書 (番号の順)
+
+        Raises
+        ----------
+        LayerError
+            途中の層の出力を返さないモデルの場合と, 何番目の層のものかを決められ
+            ない場合
+        """
+        self.prepare_layers()
+        place = self.find_place(kwargs)
+        numbers = list(range(place["first"], place["last"] + 1))
+        found = self.pick_layers(kwargs, numbers)
+        self.move_channels(found[place["last"]])
+
+        return found
+
+    def move_channels(self, outputs: Any) -> None:
+        """
+        チャンネルを最後に置いた特徴を, 他の画像のモデルと同じ (バッチ, チャンネ
+        ル, 高さ, 幅) に並べ替える関数
+
+        後ろの部品が次元を取り違えても, エラーにならないことがあるため
+
+        Parameters
+        ----------
+        outputs: Any
+            最後の層の出力 (この場で書き換える)
+
+        Returns
+        ----------
+        None
+        """
+        if self.channels_last and outputs.last_hidden_state.ndim == 4:
+            outputs.last_hidden_state = (
+                outputs.last_hidden_state.permute(0, 3, 1, 2)
+            )
 
     def match_layout(
         self, value: torch.Tensor, others: list, final: Any,
@@ -1458,16 +1577,9 @@ class HuggingFaceModel(nn.Module):
             else self.run_layer(kwargs)
         )
 
-        # チャンネルを最後に置いた特徴は, 他の画像のモデルと同じ (バッチ,
-        # チャンネル, 高さ, 幅) に並べ替え (後ろの部品が次元を取り違えて
-        # も, エラーにならないことがあるため)
-        last = self.layer is None or self.layer == self.place["last"]
-        if self.channels_last and last and (
-            outputs.last_hidden_state.ndim == 4
-        ):
-            outputs.last_hidden_state = (
-                outputs.last_hidden_state.permute(0, 3, 1, 2)
-            )
+        # 途中の層は, 選ぶときに並べ替えてある
+        if self.layer is None or self.layer == self.place["last"]:
+            self.move_channels(outputs)
 
         return outputs
 
@@ -1697,9 +1809,11 @@ class ImageFeatures(nn.Module):
 
         return found
 
-    def seen(self, image: torch.Tensor) -> dict:
+    def layer_summaries(self, image: torch.Tensor) -> dict[int, torch.Tensor]:
         """
-        確認の済んだ画像から, 位置ごとの特徴と, 画像全体の特徴を求める関数
+        0 から 1 の RGB の画像から, 全ての層の画像全体の特徴を, モデルを 1 回だけ計算して求める関数
+
+        どの番号の値も, その番号を layer に書いた部品の summary と同じになる
 
         Parameters
         ----------
@@ -1708,8 +1822,41 @@ class ImageFeatures(nn.Module):
 
         Returns
         ----------
+        found: dict[int, torch.Tensor]
+            選べる番号の全てから, (件数, 特徴) の値への辞書 (番号の順)
+
+        Raises
+        ----------
+        ValueError
+            forward と同じ場合
+        LayerError
+            途中の層を選べないモデルの場合
+        """
+        self.check_image(image)
+        height, width = self.size if self.resize else image.shape[2:]
+        found = in_groups(
+            lambda part: self.seen(part, every=True), image, height * width,
+            is_learned(self), self.most
+        )
+
+        return found
+
+    def seen(self, image: torch.Tensor, every: bool = False) -> dict:
+        """
+        確認の済んだ画像から, 位置ごとの特徴と, 画像全体の特徴を求める関数
+
+        Parameters
+        ----------
+        image: torch.Tensor
+            画像 (件数, 3, 高さ, 幅). 値は 0 から 1
+        every: bool = False
+            全ての層の summary を求めるか
+
+        Returns
+        ----------
         found: dict
-            features (件数, 位置, 特徴) と summary (件数, 特徴)
+            features (件数, 位置, 特徴) と summary (件数, 特徴). every なら, 層の
+            番号から summary への辞書
 
         Raises
         ----------
@@ -1722,8 +1869,9 @@ class ImageFeatures(nn.Module):
         values = torch.einsum("cd,bdhw->bchw", self.color, image)
         values = values + self.base[:, None, None]
         height, width = image.shape[2:]
+        run = self.body.every_layer if every else self.body
         try:
-            outputs = self.body(pixel_values=values)
+            outputs = run(pixel_values=values)
         except LayerError:
             # 番号の間違いは, 画像の大きさの案内に書き換えない
             raise
@@ -1738,6 +1886,36 @@ class ImageFeatures(nn.Module):
                 "い。"
             ) from error
 
+        found = {
+            number: self.gathered(output, height, width)["summary"]
+            for number, output in outputs.items()
+        } if every else self.gathered(outputs, height, width)
+
+        return found
+
+    def gathered(self, outputs: Any, height: int, width: int) -> dict:
+        """
+        モデルの出力から, 位置ごとの特徴と, 画像全体の特徴を取り出す関数
+
+        Parameters
+        ----------
+        outputs: Any
+            モデルか, 選んだ層の出力
+        height: int
+            渡した画像の高さ
+        width: int
+            渡した画像の幅
+
+        Returns
+        ----------
+        found: dict
+            features (件数, 位置, 特徴) と summary (件数, 特徴)
+
+        Raises
+        ----------
+        ValueError
+            特徴が画像の位置ごとに並ばないモデルの場合
+        """
         # 位置ごとの特徴. 縦横に並べて返すモデルは 1 列に並べ直す
         hidden, first = outputs.last_hidden_state, None
         if hidden.ndim == 4:
@@ -2066,7 +2244,38 @@ class AudioFeatures(nn.Module):
 
         return found
 
-    def heard(self, wave: torch.Tensor) -> dict:
+    def layer_summaries(self, audio: torch.Tensor) -> dict[int, torch.Tensor]:
+        """
+        波形から, 全ての層の音全体の特徴を, モデルを 1 回だけ計算して求める関数
+
+        どの番号の値も, その番号を layer に書いた部品の summary と同じになる
+
+        Parameters
+        ----------
+        audio: torch.Tensor
+            波形 (件数, 標本の数) か (件数, 1, 標本の数). 値は -1 から 1
+
+        Returns
+        ----------
+        found: dict[int, torch.Tensor]
+            選べる番号の全てから, (件数, 特徴) の値への辞書 (番号の順)
+
+        Raises
+        ----------
+        ValueError
+            forward と同じ場合
+        LayerError
+            途中の層を選べないモデルの場合
+        """
+        wave = self.checked(audio)
+        found = in_groups(
+            lambda part: self.heard(part, every=True), wave,
+            self.limit or wave.shape[1], is_learned(self), self.most
+        )
+
+        return found
+
+    def heard(self, wave: torch.Tensor, every: bool = False) -> dict:
         """
         確認の済んだ波形から, 刻みごとの特徴と, 音全体の特徴を求める関数
 
@@ -2074,11 +2283,14 @@ class AudioFeatures(nn.Module):
         ----------
         wave: torch.Tensor
             波形 (件数, 標本の数)
+        every: bool = False
+            全ての層の summary を求めるか
 
         Returns
         ----------
         found: dict
-            features (件数, 刻み, 特徴) と summary (件数, 特徴)
+            features (件数, 刻み, 特徴) と summary (件数, 特徴). every なら, 層の
+            番号から summary への辞書
 
         Raises
         ----------
@@ -2086,8 +2298,9 @@ class AudioFeatures(nn.Module):
             音が短すぎる場合と, 特徴が音の刻みごとに並ばないモデルの場合
         """
         length = wave.shape[1]
+        run = self.body.every_layer if every else self.body
         try:
-            outputs = self.body(**{self.main: self.extracted(wave)})
+            outputs = run(**{self.main: self.extracted(wave)})
         except LayerError:
             # 番号の間違いは, 音の長さの案内に書き換えない
             raise
@@ -2100,6 +2313,34 @@ class AudioFeatures(nn.Module):
                 f"({length / self.rate:.3f} 秒) の音を計算できませんでした。短す"
                 "ぎるので、0.1 秒より長い音を渡してください。"
             ) from error
+        found = {
+            number: self.gathered(output, length)["summary"]
+            for number, output in outputs.items()
+        } if every else self.gathered(outputs, length)
+
+        return found
+
+    def gathered(self, outputs: Any, length: int) -> dict:
+        """
+        モデルの出力から, 刻みごとの特徴と, 音全体の特徴を取り出す関数
+
+        Parameters
+        ----------
+        outputs: Any
+            モデルか, 選んだ層の出力
+        length: int
+            渡した波形の標本の数
+
+        Returns
+        ----------
+        found: dict
+            features (件数, 刻み, 特徴) と summary (件数, 特徴)
+
+        Raises
+        ----------
+        ValueError
+            特徴が音の刻みごとに並ばないモデルの場合
+        """
         hidden = getattr(outputs, "last_hidden_state", None)
         if hidden is None or hidden.ndim != 3:
             raise ValueError(
@@ -2428,9 +2669,62 @@ class TextFeatures(nn.Module):
         """
         self.check_text(text)
         numbers, mask = text[:, 0].long(), text[:, 1].long()
-        hidden = self.body(
-            input_ids=numbers, attention_mask=mask
-        ).last_hidden_state
+        found = self.gathered(
+            self.body(input_ids=numbers, attention_mask=mask), mask
+        )
+
+        return found
+
+    def layer_summaries(self, text: torch.Tensor) -> dict[int, torch.Tensor]:
+        """
+        文の番号から, 全ての層の文 1 つにまとめた特徴を, モデルを 1 回だけ計算して求める関数
+
+        どの番号の値も, その番号を layer に書いた部品の summary と同じになる
+
+        Parameters
+        ----------
+        text: torch.Tensor
+            文の番号とマスク (件数, 2, 長さ)
+
+        Returns
+        ----------
+        found: dict[int, torch.Tensor]
+            選べる番号の全てから, (件数, 特徴) の値への辞書 (番号の順)
+
+        Raises
+        ----------
+        ValueError
+            forward と同じ場合
+        LayerError
+            途中の層を選べないモデルの場合
+        """
+        self.check_text(text)
+        numbers, mask = text[:, 0].long(), text[:, 1].long()
+        outputs = self.body.every_layer(input_ids=numbers, attention_mask=mask)
+        found = {
+            number: self.gathered(output, mask)["summary"]
+            for number, output in outputs.items()
+        }
+
+        return found
+
+    def gathered(self, outputs: Any, mask: torch.Tensor) -> dict:
+        """
+        モデルの出力から, 単語ごとの特徴と, 文 1 つにまとめた特徴を取り出す関数
+
+        Parameters
+        ----------
+        outputs: Any
+            モデルか, 選んだ層の出力
+        mask: torch.Tensor
+            文のある所が 1 のマスク (件数, 長さ)
+
+        Returns
+        ----------
+        found: dict
+            features (件数, 長さ, 特徴. 足した所は 0) と summary (件数, 特徴)
+        """
+        hidden = outputs.last_hidden_state
         used = mask[..., None].to(hidden.dtype)
         features = hidden * used
 
