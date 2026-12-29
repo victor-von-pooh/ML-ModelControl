@@ -105,11 +105,11 @@ def test_inside_is_the_same(kind: str, extra: dict) -> None:
     assert (first["unit"], last["unit"]) == ("nn.Unflatten", "nn.Flatten")
     assert first["inputs"] == "x_standard"
     assert {
-        name: {**node, "inputs": renamed(node["inputs"], "x_channel",
-                                         "x_standard")}
-        for name, node in nodes.items()
+        name: {**node, "inputs": renamed(
+            renamed(node["inputs"], "x_channel", "x_standard"), "y_flat",
+            last["inputs"]
+        )} for name, node in nodes.items()
     } == full["nodes"]
-    assert last["inputs"] == full["outputs"]["y"]
 
     # 段の中の残差の畳み込みも, 軸を書いたときと同じように入る
     assert any(name.endswith("_refine2") for name in nodes) is not bool(extra)

@@ -369,6 +369,7 @@ class GraphModel(nn.Module):
         None
         """
         given = any(key.startswith(prefix) for key in state_dict)
+        lost = []
         for name, node in self.nodes.items():
             keys = [f"{prefix}nodes.{name}.{key}" for key in ("mean", "scale")]
             if not given or not isinstance(node, Standardize) or any(
@@ -378,9 +379,11 @@ class GraphModel(nn.Module):
             state_dict.update(zip(keys, (
                 torch.zeros_like(node.mean), torch.ones_like(node.scale)
             )))
+            lost.append(name)
+        if lost:
             warnings.warn(
-                f"読んだ重みに、ノード {name} の平均と幅がありません。受け取る値"
-                "の大きさをそろえずに学習した重みなので、そろえずに使います。",
+                f"読んだ重みに、ノード {'、'.join(lost)} の平均と幅がありません。値の"
+                "大きさをそろえずに学習した重みなので、そろえずに使います。",
                 stacklevel=2
             )
         super()._load_from_state_dict(state_dict, prefix, *args)

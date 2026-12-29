@@ -70,6 +70,7 @@ def test_cycles_only_change_first_scale_and_activation() -> None:
                           {"u": {"shape": [1], "low": -5, "high": 5}})
     assert ranged["nodes"].pop(ranged["outputs"]["u"])["unit"] == "op.ToRange"
     ranged["nodes"].pop("x_cycles")
+    assert nodes.pop("u_unstandard")["params"] == {"inverse": True}
     assert ranged["nodes"] == nodes
 
 
