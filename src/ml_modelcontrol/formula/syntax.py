@@ -275,9 +275,11 @@ FUNCTIONS = {
             "label": "単位行列。eye(3) は 3 行 3 列"},
     "dist": {"args": (1, 2), "options": (),
              "label": "点どうしの距離。dist(p) は全ての 2 点の組、dist(p, q) "
-                      "は p と q の全ての組"},
+                      "は p と q の全ての組。件 × 点の数 × 次元 なら、件ごとに"
+                      "計算する"},
     "chamfer": {"args": (2, 2), "options": (),
-                "label": "点の集まりどうしの距離 (Chamfer distance)"},
+                "label": "点の集まりどうしの距離 (Chamfer distance)。件 × 点"
+                         "の数 × 次元 なら、件ごとの距離の平均"},
     # よく使う loss
     "mse": {"args": (2, 2), "options": (),
             "label": "差の 2 乗の平均 (複素数なら差の大きさ)"},

@@ -28,6 +28,10 @@ MAX_EYE = 4096
 # 大きさを書いて作る値と, 引く乱数の数の上限
 MAX_SIZE = 10 ** 8
 
+# 件ごとの点の集まりで一番近い点を探すとき, 1 回に表にする点の組の数の目安 (約
+# 64 MB. 点 4,096 個なら 1 件ずつ)
+NEAR_PAIRS = 2 ** 24
+
 # 対称とみなす, 行列の一番大きい値に対するずれの割合 (float32 の丸めの分)
 SYMMETRY = 1e-4
 
@@ -1233,16 +1237,69 @@ def choose(condition: Any, yes: Any, no: Any) -> torch.Tensor:
     return result
 
 
+def check_clouds(name: str, first: Any, second: Any) -> None:
+    """
+    点の集まりの形で, 件と座標の数がそろっていることを確かめる関数
+
+    Parameters
+    ----------
+    name: str
+        関数の名前 (エラーの文に使う)
+    first: Any
+        点の集まり
+    second: Any
+        もう 1 つの点の集まり
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    FormulaError
+        点の集まりの形でないか, 件か座標の数が違う場合
+    """
+    for points in (first, second):
+        if not isinstance(points, torch.Tensor) or points.ndim < 2:
+            raise FormulaError(
+                f"{name} には、行が点、列が座標の表 (点の数 × 次元) を渡して"
+                "ください。件ごとに点の集まりがあるなら、件 × 点の数 × 次元 の"
+                "形にします。"
+            )
+    try:
+        torch.broadcast_shapes(first.shape[:-2], second.shape[:-2])
+    except RuntimeError as error:
+        shapes = [" × ".join(map(str, points.shape))
+                  for points in (first, second)]
+        raise FormulaError(
+            f"{name} に渡した 2 つの点の集まりで、件の数がそろいません "
+            f"({shapes[0]} と {shapes[1]})。形は、件 × 点の数 × 次元 の順にし"
+            "てください。"
+        ) from error
+    if max(first.ndim, second.ndim) > 2 and (
+        first.shape[-1] != second.shape[-1]
+    ):
+        raise FormulaError(
+            f"{name} に渡した 2 つの点の集まりで、座標の数がそろいません "
+            f"({first.shape[-1]} と {second.shape[-1]})。最後の軸を、点の座標に"
+            "してください。"
+        )
+
+
 def distances(
     first: Any, second: Any = None, name: str = "dist"
 ) -> torch.Tensor:
     """
     点どうしの距離を計算する関数
 
+    最後の 2 つの軸だけを点の数と次元とみなし, その前の軸 (件) ごとに計算する.
+    軸が 2 つの点の集まりは, 点の数が件の数と同じでも, 全ての件で同じ 1 つの
+    集まりとみなす
+
     Parameters
     ----------
     first: Any
-        点の集まり (点の数, 次元)
+        点の集まり (点の数, 次元) か, 件ごとの点の集まり (件, 点の数, 次元)
     second: Any = None
         もう 1 つの点の集まり (None なら first の中の 2 点の組)
     name: str = "dist"
@@ -1252,32 +1309,73 @@ def distances(
     ----------
     result: torch.Tensor
         first の全ての 2 点の組の距離の並びか, (first の数, second の数) の
-        距離の表
+        距離の表. 件ごとなら, 前に件の軸が付く
 
     Raises
     ----------
     FormulaError
-        点の集まりの形でないか, 点の組が多すぎる場合
+        点の集まりの形でないか, 件か座標の数が違うか, 点の組が多すぎる場合
     """
-    for points in (first, first if second is None else second):
-        if not isinstance(points, torch.Tensor) or points.ndim != 2:
-            raise FormulaError(
-                f"{name} には、行が点、列が座標の表 (点の数 × 次元) を渡して"
-                "ください。"
-            )
-    count = len(first)
+    check_clouds(name, first, first if second is None else second)
+    count = first.shape[-2]
     if second is None:
         check_count(name, count * (count - 1) // 2)
         left, right = torch.triu_indices(
             count, count, 1, device=first.device
         )
-        gap = first[left] - first[right]
+        gap = first[..., left, :] - first[..., right, :]
     else:
-        check_count(name, count, len(second))
-        gap = first[:, None] - second[None]
+        check_count(name, count, second.shape[-2])
+        gap = first[..., :, None, :] - second[..., None, :, :]
     result = root(squared(gap).sum(-1))
 
     return result
+
+
+def nearest_gaps(
+    first: torch.Tensor, second: torch.Tensor
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """
+    件ごとに, 相手の一番近い点までの距離の 2 乗を, 両側から計算する関数
+
+    全ての組の表を勾配と一緒に持つと, 点 4,096 個の 32 件で 10 GB を超える. 一番
+    近い点は何件かずつ探して番号だけを残し, 勾配はその点との差だけから計算する
+
+    Parameters
+    ----------
+    first: torch.Tensor
+        点の集まり (件, 点の数, 次元)
+    second: torch.Tensor
+        もう 1 つの点の集まり (件, 点の数, 次元)
+
+    Returns
+    ----------
+    gaps: tuple[torch.Tensor, torch.Tensor]
+        first の点からと, second の点からの, 距離の 2 乗 (件, 点の数)
+    """
+    # 探すのは勾配の無い実数で行う. 複素数は, 実部と虚部を並べると距離が同じ
+    kind = torch.promote_types(torch.promote_types(first.dtype, second.dtype),
+                               torch.float32)
+    plain = [points.detach().to(kind) for points in (first, second)]
+    if kind.is_complex:
+        plain = [torch.view_as_real(points).flatten(-2) for points in plain]
+    size = max(1, NEAR_PAIRS // max(1, first.shape[1] * second.shape[1]))
+    rows: tuple[list, list] = ([], [])
+    for one, other, left, right in zip(
+        *(points.split(size) for points in (first, second, *plain))
+    ):
+        # 近い点を取り違えないように, 行列の積で近似しない計算を選ぶ
+        table = torch.cdist(
+            left, right, compute_mode="donot_use_mm_for_euclid_dist"
+        )
+        for row, start, end, axis in zip(rows, (one, other), (other, one),
+                                         (2, 1)):
+            near = table.argmin(axis)[..., None]
+            chosen = end.gather(1, near.expand(-1, -1, end.shape[2]))
+            row.append(squared(start - chosen).sum(-1))
+    gaps = (torch.cat(rows[0]), torch.cat(rows[1]))
+
+    return gaps
 
 
 def chamfer(first: Any, second: Any) -> torch.Tensor:
@@ -1287,17 +1385,34 @@ def chamfer(first: Any, second: Any) -> torch.Tensor:
     Parameters
     ----------
     first: Any
-        点の集まり (点の数, 次元)
+        点の集まり (点の数, 次元) か, 件ごとの点の集まり (件, 点の数, 次元)
     second: Any
-        もう 1 つの点の集まり
+        もう 1 つの点の集まり. 片方の軸が 2 つなら, その 1 つの集まりを全ての件
+        と比べる
 
     Returns
     ----------
     result: torch.Tensor
-        両側から見た, 一番近い点までの距離の 2 乗の平均の和
+        両側から見た, 一番近い点までの距離の 2 乗の平均の和 (件ごとなら, その
+        件での平均)
+
+    Raises
+    ----------
+    FormulaError
+        点の集まりの形でないか, 件か座標の数が違うか, 点の組が多すぎる場合
     """
-    table = distances(first, second, "chamfer") ** 2
-    result = table.amin(1).mean() + table.amin(0).mean()
+    check_clouds("chamfer", first, second)
+    if first.ndim == second.ndim == 2:
+        table = distances(first, second, "chamfer") ** 2
+        return table.amin(1).mean() + table.amin(0).mean()
+
+    # 件ごとの集まりは, 件の軸を 1 つにまとめ, 1 件ずつ一番近い点を探す
+    check_count("chamfer", first.shape[-2], second.shape[-2])
+    items = torch.broadcast_shapes(first.shape[:-2], second.shape[:-2])
+    clouds = [points.expand(*items, *points.shape[-2:]).flatten(0, -3)
+              for points in (first, second)]
+    forward, backward = nearest_gaps(*clouds)
+    result = forward.mean() + backward.mean()
 
     return result
 

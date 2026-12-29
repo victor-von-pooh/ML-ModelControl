@@ -153,6 +153,34 @@ def grid_sample(value: torch.Tensor, places: torch.Tensor) -> torch.Tensor:
     return result
 
 
+def both_ways(
+    first: torch.Tensor, second: torch.Tensor
+) -> torch.Tensor:
+    """
+    件ごとの点の集まりの Chamfer distance を, 1 件ずつ計算して平均する関数
+
+    Parameters
+    ----------
+    first: torch.Tensor
+        (件数, 点の数, 次元) の点の集まり
+    second: torch.Tensor
+        もう 1 つの点の集まり (件の軸が無ければ, 全ての件で同じ 1 つの集まり)
+
+    Returns
+    ----------
+    result: torch.Tensor
+        件での平均
+    """
+    if second.ndim == 2:
+        second = second.expand(len(first), *second.shape)
+    tables = [torch.cdist(one, other) ** 2
+              for one, other in zip(first, second)]
+    result = sum(table.min(1).values.mean() + table.min(0).values.mean()
+                 for table in tables) / len(tables)
+
+    return result
+
+
 def pixel_ways(pose: torch.Tensor, lens: torch.Tensor) -> torch.Tensor:
     """
     縦 5, 横 6 の写真の画素の真ん中を通る光線の向きを, 1 つずつ計算する関数
@@ -521,6 +549,26 @@ CASES: list[tuple[str, str, Callable]] = [
     ("abs(eigh(her)[1])", "her",
      lambda h: torch.linalg.eigh(h).eigenvectors.abs()),
     ("solve(m, transpose(a))", "m a", lambda m, a: m.inverse() @ a.T),
+    # 件ごとの点の集まり. a は点の数が w の件の数と同じ 4 でも, 1 つの集まり
+    ("dist(w)", "w", lambda w: torch.stack([
+        (one[0] - one[1]).norm().reshape(1) for one in w
+    ])),
+    ("dist(w, a)", "w a", lambda w, a: torch.stack([
+        torch.cdist(one, a) for one in w
+    ])),
+    ("dist(a, w)", "w a", lambda w, a: torch.stack([
+        torch.cdist(a, one) for one in w
+    ])),
+    ("chamfer(w, a)", "w a", both_ways), ("chamfer(a, w)", "w a", both_ways),
+    ("chamfer(w, w[:, :1] ** 2)", "w",
+     lambda w: both_ways(w, w[:, :1] ** 2)),
+    ("chamfer(zw, a)", "zw a", lambda z, a: both_ways(
+        torch.view_as_real(z).flatten(2),
+        torch.view_as_real(a + 0j).flatten(1)
+    )),
+    ("chamfer(stack(w, 2 * w), w)", "w", lambda w: (
+        both_ways(w, w) + both_ways(2 * w, w)
+    ) / 2),
     ("solve(m, v)", "m v", lambda m, v: m.inverse() @ v),
     ("transpose(solve(m, transpose(a)))", "m a",
      lambda m, a: torch.stack([m.inverse() @ row for row in a])),
@@ -723,7 +771,10 @@ MISTAKES = [
     ("conv(L, w)", r"2 × 5 × 7、w の形は 4 × 2 × 3.*立体 1 つなら、stack\(x\)"),
     ("conv(Q, reshape(W, 4, 2, 1, 3, 3))", "奥行き × 縦 × 横 なら最後の 3 つ"),
     ("conv(c, reshape(q, 4, 3, 20))", "置ける場所"),
-    ("chamfer(v, a)", "chamfer には"),
+    ("chamfer(v, a)", "chamfer には.*件 × 点の数 × 次元 の形にします"),
+    ("chamfer(w, stack(a, b))", "件の数がそろいません .4 × 2 × 3 と 2 × 4 × 3"),
+    ("dist(stack(a, b), w)", "dist に渡した.*件の数がそろいません"),
+    ("chamfer(w, f)", "座標の数がそろいません .3 と 2"),
     ("solve(a, b)", r"行と列の数が同じ表.*lstsq\(A, b\)"),
     ("solve(m, a)", r"行の数をそろえてください .3 行と 4 行.*行ごとに解くとき"
                     r"は、transpose\(solve\(A, transpose\(b\)\)\)"),
@@ -758,6 +809,9 @@ SIZES = [
     ("dist", "dist(zeros({}, 1))", 46, 45),
     ("dist", "dist(zeros({}, 1), zeros(20, 1))", 51, 50),
     ("chamfer", "chamfer(zeros({}, 1), zeros(20, 1))", 51, 50),
+    # 件の数 (9) は, 作る値の数に数えない
+    ("dist", "dist(zeros(9, {}, 1), zeros(20, 1))", 51, 50),
+    ("chamfer", "chamfer(zeros(9, {}, 1), zeros(9, 20, 1))", 51, 50),
     ("nce", "nce(zeros({0}, 2), zeros({0}, 2))", 32, 31),
     ("einsum", "einsum('ab,cd,ac,bd->', zeros({0}, {0}), zeros({0}, {0}), "
                "zeros({0}, {0}), zeros({0}, {0}))", 6, 5),
@@ -815,10 +869,41 @@ def test_value_and_slope(text: str, names: str, wanted: Callable) -> None:
         assert exact.abs().sum() > 0
 
 
+def test_near_points_in_parts(monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    一番近い点を何件ずつ探しても, 値と勾配が同じことを確かめる関数
+
+    Parameters
+    ----------
+    monkeypatch: pytest.MonkeyPatch
+        1 回に表にする組の数を替える道具
+
+    Returns
+    ----------
+    None
+    """
+    generator = torch.Generator().manual_seed(0)
+    clouds = {name: torch.randn(7, count, 3, generator=generator)
+              for name, count in (("p", 5), ("q", 6))}
+    found = []
+    for pairs in (1, 60, 2 ** 24):
+        monkeypatch.setattr(
+            "ml_modelcontrol.formula.compute.NEAR_PAIRS", pairs
+        )
+        points = clouds["p"].clone().requires_grad_()
+        value = value_at("chamfer(p, q)", {**clouds, "p": points})
+        slope, = torch.autograd.grad(value, points)
+        found.append((value.detach(), slope))
+    for value, slope in found[1:]:
+        assert torch.equal(value, found[0][0])
+        assert torch.equal(slope, found[0][1])
+
+
 @pytest.mark.parametrize("text", [
     *dict.fromkeys(case[0] for case in CASES), "a ** 2", "abs(a) ** b",
     "2 ** where(a > 0, 1, -1)", "max(a, dim=1)", "std(a)", "sort(a)",
     "fft(a)", "roll(a, 1)", "dist(a)", "chamfer(a, b)", "det(m)",
+    "chamfer(w, a)",
     "logdet(m @ transpose(m))", "nce(a, b)", "ce(a, i % 3)",
     "ce(a, argmax(b, dim=1))", "one_hot(argmax(a, dim=1), 3)",
     "a[argmax(a, dim=1)]", "a * normal(4, 3)", "a * noise(a)",
