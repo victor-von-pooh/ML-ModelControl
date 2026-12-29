@@ -291,6 +291,41 @@ def test_loop_is_computed() -> None:
     torch.testing.assert_close(built(spec, rate=0.1)(start), expected)
 
 
+def test_rows_of_different_tables(tmp_path: Path) -> None:
+    """
+    頂点と辺のように行の数が違う値を渡す定義に, 何の表の 1 行ごとの値かを書け,
+    ファイルに書いて読み直しても残ることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    number = {"shape": [2], "dtype": "int64"}
+    spec = {
+        "format_version": 4, "formula": "h + sum_at(h[src] * w, dst, h)",
+        "inputs": {
+            "h": {"shape": [2], "source": "荷重", "table": "nodes"},
+            "w": {"shape": [2], "source": "太さ", "table": "edges"},
+            "src": {**number, "table": "edges", "points_to": "nodes"},
+            "dst": {**number, "table": "edges", "points_to": "nodes"}
+        },
+        "outputs": {"value": {"shape": [2], "table": "nodes"}}
+    }
+    dump_spec(spec, tmp_path / "graph.yaml")
+    read = load_spec(tmp_path / "graph.yaml")
+    assert validate(read) == [] and read["inputs"] == spec["inputs"]
+    value = build_model(read)(
+        torch.tensor([1.0, 2.0, 4.0]), torch.tensor([0.5, 3.0]),
+        torch.tensor([0, 2]), torch.tensor([1, 1])
+    )
+    assert value.tolist() == [1.0, 14.5, 4.0]
+
+
 @pytest.mark.parametrize("change, place, words", [
     ({"formula": "D * d(u, x"}, "formula", "括弧の数"),
     ({"formula": "D * heat"}, "formula", "名前 heat が、inputs、models"),
@@ -327,6 +362,18 @@ def test_loop_is_computed() -> None:
      "組み立てたモデルの属性と重なる"),
     ({"loops": {"動き": {"steps": 0, "state": {}}}}, "loops.動き.steps",
      "1 以上の整数"),
+    ({"inputs": {**HEAT["inputs"], "x": {"shape": [2, 1], "table": 1}}},
+     "inputs.x.table", "表の名前に"),
+    ({"inputs": {**HEAT["inputs"], "x": {"shape": [2, 1], "table": "点"}}},
+     "inputs.t.table", "入力 t に table を書いてください。入力 x が"),
+    ({"outputs": {"value": {"shape": [2, 1], "table": "点"}}},
+     "inputs.x.table", "出力 value が何の表の 1 行ごとの値かを"),
+    ({"inputs": {**HEAT["inputs"], "x": {
+        "shape": [2], "table": "点", "points_to": "形"
+    }}}, "inputs.x.points_to", "行の番号を入れた入力にだけ"),
+    ({"inputs": {**HEAT["inputs"], "x": {
+        "shape": [2], "dtype": "int64", "points_to": "形"
+    }}}, "inputs.x.points_to", "table も書いてください"),
     ({"values": ["2 * x"]}, "values", "名前と式の辞書"),
     ({"values": {"a b": "2 * x"}}, "values.a b", "式で使えません"),
 ])

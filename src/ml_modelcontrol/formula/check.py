@@ -5,7 +5,10 @@
 #   inputs: 式に渡す値. shape と dtype のほかに, データセットの中の名前
 #     (source) か, 学習した座標の範囲 (low, high) を書ける. 途中の名前に測った
 #     値を渡すときは, 学習で見た値の範囲 (seen) を書く. source もあれば, その
-#     データと同じ読み方のファイルで渡す (件の形は shape のほう)
+#     データと同じ読み方のファイルで渡す (件の形は shape のほう). グラフの頂
+#     点と辺のように行の数が違う値を渡すときは, 何の表の 1 行ごとの値か (table)
+#     を全ての入力と出力に書き, 行の番号を入れた入力には, 番号が指す表の名前
+#     (points_to) も書く. 番号は, 渡した行の中の 0 からの位置
 #   models: モデルの名前ごとの定義 (spec) と, 括弧なしで書いたときに渡す名前
 #     (inputs), 出力に付けた名前 (outputs)
 #   fixed: 決まっている値と, 学習で求めた値の形 (shape) と型 (dtype). 1 つの数
@@ -13,7 +16,8 @@
 #   values: 途中の量の式
 #   loops: 繰り返しの回数 (steps) と, 状態ごとの始めの値と次の値の式 (state)
 #   needs: 呼ぶときに渡すもの. generator (乱数) と count (件数)
-#   outputs: 式の値の形と型と, 行と列の名前
+#   outputs: 式の値の形と型と, 行と列の名前. 入力に table があれば, 値の行が何
+#     の表の 1 行ごとか (table)
 import math
 from typing import Any, Iterable, Mapping, Optional
 
@@ -35,12 +39,12 @@ KNOWN_NAMES = {"pi", PROGRESS, STEP, COUNT}
 
 # 項目ごとの, 1 行に書ける項目と, 必ず書く項目
 ITEM_KEYS = {
-    "inputs": ({"shape", "dtype", "source", "low", "high", "seen",
-                "description", "ui"}, ("shape",)),
+    "inputs": ({"shape", "dtype", "source", "low", "high", "seen", "table",
+                "points_to", "description", "ui"}, ("shape",)),
     "models": ({"spec", "inputs", "outputs"}, ("spec",)),
     "fixed": ({"shape", "dtype", "value"}, ()),
     "loops": ({"steps", "state"}, ("steps", "state")),
-    "outputs": ({"shape", "dtype", "rows", "columns"}, ("shape",)),
+    "outputs": ({"shape", "dtype", "rows", "columns", "table"}, ("shape",)),
 }
 ITEM_NAMES = {"inputs": "入力", "models": "モデル", "fixed": "決まった値",
               "loops": "繰り返し", "outputs": "出力"}
@@ -79,6 +83,7 @@ def analyze_formula(spec: dict) -> Analysis:
     check_values(spec.get("values"), issues)
     if not analysis.ok:
         return analysis
+    check_tables(spec, issues)
     check_names(spec, issues)
 
     # モデルごとの定義の確認
@@ -191,6 +196,13 @@ def item_errors(part: str, item: dict) -> list[tuple[str, str]]:
     ):
         errors.append((f"high より小さい数にしてください ({ends[0]} と "
                        f"{ends[1]})。", "low"))
+    for key in ("table", "points_to"):
+        name = item.get(key, "表")
+        if not isinstance(name, str) or not name:
+            errors.append((f"表の名前にしてください: {name!r}。", key))
+    if "points_to" in item and ("table" not in item or not is_whole(dtype)):
+        errors.append(("行の番号を入れた入力にだけ書けます。dtype を int64 か "
+                       "int32 にし、table も書いてください。", "points_to"))
     if part == "inputs" and item.get("seen") is not None:
         errors += [(message, "seen") for message in seen_errors(item)]
     if part == "fixed" and (shape is None) == (item.get("value") is None):
@@ -222,6 +234,25 @@ def item_errors(part: str, item: dict) -> list[tuple[str, str]]:
                        "。", "state"))
 
     return errors
+
+
+def is_whole(dtype: Any) -> bool:
+    """
+    行の番号を入れられる, 整数の型かを返す関数
+
+    Parameters
+    ----------
+    dtype: Any
+        定義に書いた型
+
+    Returns
+    ----------
+    whole: bool
+        整数の型か
+    """
+    whole = isinstance(dtype, str) and dtype in ("int64", "int32")
+
+    return whole
 
 
 def seen_errors(item: dict) -> list[str]:
@@ -282,6 +313,38 @@ def check_values(values: Any, issues: list[Issue]) -> None:
             "error", "invalid_items", "values は、名前と式の辞書にしてくださ"
             "い。", location="values"
         ))
+
+
+def check_tables(spec: Mapping, issues: list[Issue]) -> None:
+    """
+    何の表の 1 行ごとの値かが, 全ての入力と出力に書いてあるかを確かめる関数
+
+    1 つでも書いていなければ, その値の行が何にあたるかが分からないため
+
+    Parameters
+    ----------
+    spec: Mapping
+        モデルの定義
+    issues: list[Issue]
+        エラーを加えるリスト
+
+    Returns
+    ----------
+    None
+    """
+    rows = {f"{part}.{name}": (f"{ITEM_NAMES[part]} {name}", item)
+            for part in ("inputs", "outputs")
+            for name, item in (spec.get(part) or {}).items()}
+    known = [title for title, item in rows.values() if "table" in item]
+    if not known:
+        return
+    for place, (title, item) in rows.items():
+        if "table" not in item:
+            issues.append(Issue(
+                "error", "missing_key", f"{title} に table を書いてください。"
+                f"{known[0]} が何の表の 1 行ごとの値かを書いているので、ほかの"
+                "入力と出力にも要ります。", location=f"{place}.table"
+            ))
 
 
 def named_items(spec: Mapping) -> list[tuple[str, str]]:
