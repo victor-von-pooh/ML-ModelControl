@@ -295,6 +295,10 @@ class LayerError(ValueError):
 
 # Hugging Face のモデルを, 定義のポートで呼べるようにする入れ物
 class HuggingFaceModel(nn.Module):
+    # 番号と層の対応を確かめる計算は, 層に付けた目印で値を集める. 同じモデルを別の
+    # スレッドから同時に始めて呼んでも混ざらないように, 1 つずつ行う
+    LAYER_LOCK = importlib.import_module("threading").Lock()
+
     def __init__(
         self, kind: str, model_name: str, pretrained: bool = True,
         revision: str = "main", local_files_only: bool = False,
@@ -586,7 +590,7 @@ class HuggingFaceModel(nn.Module):
         trial = {}
         for name, value in given.items():
             shape = torch.Size((1, *value.shape[1:]))
-            order = torch.arange(shape.numel()).reshape(shape)
+            order = torch.arange(shape.numel(), device="cpu").reshape(shape)
             if name == "attention_mask":
                 made = torch.ones(shape)
             elif value.is_floating_point():
@@ -606,7 +610,8 @@ class HuggingFaceModel(nn.Module):
         層を並べた部品の, 呼ばれた順の入力と出力を集める関数
 
         学習の状態でも値が揺れないように, 評価の状態で計算する. 重みも乱数の状
-        態も変えない
+        態も変えない. 混合精度では, 勾配を付けずに変換した重みが控えに残ると, 続
+        く本番の計算でも使われて勾配が重みに届かないので, 控えを使わない
 
         Parameters
         ----------
@@ -639,11 +644,14 @@ class HuggingFaceModel(nn.Module):
                 for layer in dict.fromkeys(layers)
             ]
         states = [(item, item.training) for item in self.model.modules()]
+        cached = torch.is_autocast_cache_enabled()
         self.model.eval()
+        torch.set_autocast_cache_enabled(False)
         try:
             with torch.no_grad():
                 outputs = self.model(**trial, output_hidden_states=True)
         finally:
+            torch.set_autocast_cache_enabled(cached)
             for handle in handles:
                 handle.remove()
             for item, training in states:
@@ -668,8 +676,8 @@ class HuggingFaceModel(nn.Module):
         ----------
         place: dict
             first (選べる始めの番号), last (最後の層の番号), shift (番号に足す
-            と並びの中の位置になる数), head (timm のモデルの層の部品の名前の,
-            番号の前の部分. ほかは None)
+            と並びの中の位置になる数), count (途中の層の出力の並びの長さ),
+            head (timm のモデルの層の部品の名前の, 番号の前の部分. ほかは None)
 
         Raises
         ----------
@@ -759,6 +767,7 @@ class HuggingFaceModel(nn.Module):
         ) else 1
         place = {
             "first": first, "last": last, "shift": shift,
+            "count": len(hidden),
             "head": name if backbone is not None else None
         }
 
@@ -926,9 +935,10 @@ class HuggingFaceModel(nn.Module):
             locate_layers と同じ場合と, 番号の層が無い場合
         """
         # 番号と層の対応は, 始めの 1 回だけ確かめる
-        if self.place is None:
-            self.place = self.locate_layers(kwargs)
-        place = self.place
+        with self.LAYER_LOCK:
+            if self.place is None:
+                self.place = self.locate_layers(kwargs)
+            place = self.place
         if not place["first"] <= self.layer <= place["last"]:
             raise LayerError(
                 f"このモデルの layer に書けるのは {place['first']} から "
@@ -948,10 +958,19 @@ class HuggingFaceModel(nn.Module):
         if place["head"] is not None:
             kept: list = []
             layers = self.timm_layers(self.model.timm_model)[place["head"]]
+            ident = importlib.import_module("threading").get_ident
+            thread = ident()
+
+            def keep(layer: Any, args: Any, kwargs: Any, output: Any) -> None:
+                # 目印は, 同じモデルを同時に計算している別のスレッドでも動くので,
+                # 自分の計算の値だけを取る
+                if ident() == thread:
+                    kept.append(self.first_tensor(
+                        output if self.layer else [args, kwargs]
+                    ))
+
             handle = layers[max(self.layer - 1, 0)].register_forward_hook(
-                lambda layer, args, kwargs, output: kept.append(
-                    self.first_tensor(output if self.layer else [args, kwargs])
-                ), with_kwargs=True
+                keep, with_kwargs=True
             )
             try:
                 outputs = self.model(**kwargs)
@@ -961,6 +980,13 @@ class HuggingFaceModel(nn.Module):
         else:
             outputs = self.model(**kwargs, output_hidden_states=True)
             others = list(outputs.hidden_states)
+            # 渡す値で並びの長さが変わるモデルでは, 番号の指す層も変わる
+            if len(others) != place["count"]:
+                raise LayerError(
+                    "このモデルは、渡す値によって途中の層の数が変わるので、"
+                    "layer を使えません。layer を書かずに最後の層を使うか、"
+                    "別のモデルを選んでください。"
+                )
             value = others[self.layer + place["shift"]]
         value = self.match_layout(
             value, others, outputs.last_hidden_state,

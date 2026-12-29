@@ -1,5 +1,7 @@
 # 公開のモデルの途中の層を選ぶ引数 (layer). ネットワークは使わず, 重みが乱数の
 # 小さなモデルを保存して読む
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Optional
 
@@ -616,7 +618,103 @@ def test_first_call_keeps_state(tmp_path: Path, silent: bool) -> None:
     counts = [value for name, value in model.named_buffers()
               if name.endswith("num_batches_tracked")]
     assert {int(value) for value in counts} == {0, 1}
-    assert model.place == {"first": 0, "last": 3, "shift": 0, "head": None}
+    assert model.place == {
+        "first": 0, "last": 3, "shift": 0, "count": 4, "head": None
+    }
+
+
+def test_first_step_of_mixed_precision(tmp_path: Path) -> None:
+    """
+    混合精度で学習する始めの 1 歩から, 番号を確かめる計算をしない 2 歩目と同じ重み
+    に勾配が届くことを確かめる関数
+
+    古い torch では, 勾配を付けずに変換した重みの控えが, 続く計算でも使われた
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    unit, whole, _, given = make_body("bert")
+    whole.save_pretrained(tmp_path)
+    model = HuggingFaceModel(
+        unit.removeprefix("hf."), str(tmp_path), local_files_only=True,
+        layer=2
+    ).train()
+    reached = []
+    for _ in range(2):
+        model.zero_grad(set_to_none=True)
+        with torch.autocast("cpu", dtype=torch.bfloat16):
+            found = model(**given).last_hidden_state
+            assert torch.is_autocast_cache_enabled()
+        found.float().square().sum().backward()
+        reached.append({
+            name for name, value in model.named_parameters()
+            if value.grad is not None
+        })
+    assert reached[0] and reached[0] == reached[1]
+
+
+@pytest.mark.parametrize("name", ["bert", "timm"])
+@pytest.mark.parametrize("located", [False, True])
+def test_threads_do_not_mix(tmp_path: Path, name: str, located: bool) -> None:
+    """
+    同じモデルを 2 つのスレッドから同時に呼んでも, 相手の入力の値が返らないことを確か
+    める関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+    name: str
+        モデルの種類
+    located: bool
+        番号と層の対応を, 先に確かめておくか
+
+    Returns
+    ----------
+    None
+    """
+    if name == "timm":
+        save_timm(tmp_path, "vit")
+        unit, key = "hf.AutoVisionModel", "pixel_values"
+        values = [torch.zeros(1, 3, 32, 64), torch.ones(1, 3, 32, 64)]
+    else:
+        unit, whole, _, _ = make_body(name)
+        whole.save_pretrained(tmp_path)
+        key = "input_ids"
+        values = [torch.full((1, 5), 3), torch.full((1, 5), 7)]
+
+    def load() -> HuggingFaceModel:
+        return HuggingFaceModel(
+            unit.removeprefix("hf."), str(tmp_path), local_files_only=True,
+            layer=2
+        ).eval()
+
+    def run(model: HuggingFaceModel, value: torch.Tensor) -> torch.Tensor:
+        with torch.no_grad():
+            return model(**{key: value}).last_hidden_state
+
+    model = load()
+    wanted = [run(model, value) for value in values]
+    assert not torch.allclose(*wanted, atol=1e-4)
+    for _ in range(20):
+        # 始めの呼び出しが重なる場合は, 番号をまだ確かめていないモデルを使う
+        model = model if located else load()
+        gate = threading.Barrier(2)
+
+        def start(value: torch.Tensor) -> torch.Tensor:
+            gate.wait()
+            return run(model, value)
+
+        with ThreadPoolExecutor(2) as pool:
+            found = list(pool.map(start, values))
+        for one, other in zip(found, wanted):
+            assert torch.allclose(one, other, atol=1e-4)
 
 
 @pytest.mark.parametrize("name", ["bert", "segformer", "timm"])
@@ -977,7 +1075,7 @@ def test_first_call_inside_vmap(tmp_path: Path, name: str) -> None:
     assert torch.allclose(found[1], wanted.flip(0), atol=1e-5)
 
 
-@pytest.mark.parametrize("name", ["hubert", "segformer", "sam3_vit"])
+@pytest.mark.parametrize("name", ["hubert", "segformer", "sam3_vit", "timm"])
 def test_exported_code_keeps_layer(tmp_path: Path, name: str) -> None:
     """
     書き出した Python のコードでも, 選んだ層の値になることを確かめる関数
@@ -993,8 +1091,14 @@ def test_exported_code_keeps_layer(tmp_path: Path, name: str) -> None:
     ----------
     None
     """
-    unit, whole, _, given = make_body(name)
-    whole.save_pretrained(tmp_path)
+    if name == "timm":
+        save_timm(tmp_path, "vit")
+        unit, given = "hf.AutoVisionModel", {
+            "pixel_values": torch.rand(2, 3, 32, 64)
+        }
+    else:
+        unit, whole, _, given = make_body(name)
+        whole.save_pretrained(tmp_path)
     spec = body_spec(unit, tmp_path, given, 1)
     scope: dict = {}
     exec(export_python(spec), scope)
