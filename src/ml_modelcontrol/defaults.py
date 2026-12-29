@@ -54,6 +54,14 @@ FAR = 32
 # (縦と横が 64 ずつより多いとき)
 WIDE_CELLS = 64 * 64
 
+# 位置の数がこれより少ない画像や波形では, 計算の量が同じくらいになるところま
+# で, 一番細かい段を広げる (縦と横が 32 ずつより少ないとき)
+FEW_CELLS = 32 * 32
+
+# 位置の数がこれより多い段は, 畳み込みで読み直すと, 学習に使うメモリが 2 倍近
+# くに増えるので読み直さない (縦と横が 128 ずつより多いとき)
+DEEP_CELLS = 128 * 128
+
 # 定義の入力と出力に使える名前 (validate と同じ決まり. validate は PyTorch を
 # 読むので, ここでは読み込まない)
 NAME_PATTERN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -273,6 +281,8 @@ def default_spec(
     数の並びと座標はそのままつなぐ. 読んだ特徴を 1 つにつないで全結合の層に
     通し, 出すものごとに分ける. 画像や格子を出すときは, 空間の軸の数が同じ
     入力があれば細かい段の特徴も使い (U-Net 型), 無ければ小さな格子から
+    広げる. 実数の画像や波形で細かい段の特徴を使うときは, どの段にも残差の畳
+    み込みを入れ, 縮めた潜在表現 (8 x 8 など) のように位置が少なければ段の幅も
     広げる. 点の集まりを出すときに点の数が同じ入力があれば, 点ごとに出す
 
     活性化関数は何回でも微分できるものだけを使うので, 出力を座標で 2 回微分
@@ -383,7 +393,7 @@ def default_spec(
     draft = Draft(
         int(width), int(depth), activation,
         any(part.complex for part in received),
-        fine=fine_channels(int(width), [*received, *produced]),
+        fine=fine_channels(int(width), received, produced),
         taken={part.name for part in received}
     )
     if any(part.near for part in received):
@@ -1210,6 +1220,28 @@ def field_shape(part: Part) -> tuple[int, ...]:
     return shape
 
 
+def field_axes(parts: list[Part]) -> set[int]:
+    """
+    画像, 波形, 時系列, 格子の, 空間の軸の数を集める関数
+
+    Parameters
+    ----------
+    parts: list[Part]
+        受け取るものか出すもの
+
+    Returns
+    ----------
+    axes: set[int]
+        空間の軸の数 (波形と時系列は 1, 画像は 2, 格子は 1 から 3)
+    """
+    axes = {
+        len(part.shape) - 1 for part in parts
+        if part.kind in (*CHANNEL_FIRST, *CHANNEL_LAST)
+    }
+
+    return axes
+
+
 def enter_part(draft: Draft, part: Part) -> str:
     """
     受け取るものを, 最初の層が読める値にする関数
@@ -1284,15 +1316,12 @@ def read_fields(
         )
 
     # 空間の軸の数が同じものを出すときだけ, 元の細かさの段を残す
-    wanted = {
-        len(part.shape) for part in produced
-        if part.kind in (*CHANNEL_FIRST, *CHANNEL_LAST)
-    }
+    wanted = field_axes(produced)
     fields = []
     for sizes, members in groups.items():
         source = join_features(draft, f"{members[0].node}_stack", members)
         fields.append(Field(source, shrink_field(
-            draft, source, keep=len(sizes) + 1 in wanted
+            draft, source, keep=len(sizes) in wanted
         )))
 
     return fields
@@ -1376,6 +1405,53 @@ def add_conv(
     return feature
 
 
+def refine_level(draft: Draft, name: str, feature: Feature) -> Feature:
+    """
+    段の特徴を, 大きさを変えずに畳み込みで読み直し, 元の特徴に足す関数
+
+    段ごとに畳み込みが 1 つだけだと, 形の縁や, 数で動く量のような細かい違いを
+    表せず, 学習してもぼやけた値しか出せない. 元の特徴に足すので, 層が増えて
+    も学習が進む. 正規化は, 値の大きさに意味がある課題 (物理の量など) でその
+    大きさを消すので入れない. 複素数の特徴は, 読み直しても誤差がほとんど変わ
+    らず, 計算の時間だけが延びるので, そのまま返す. 3 次元の格子は, 層を増やす
+    と学習の途中で誤差が跳ね上がることがあり, 位置の数が DEEP_CELLS より多い段
+    は, メモリが足りなくなるので, どちらもそのまま返す
+
+    Parameters
+    ----------
+    draft: Draft
+        書きかけの定義 (ノードを足す)
+    name: str
+        段の畳み込みのノードの名前
+    feature: Feature
+        段の特徴
+
+    Returns
+    ----------
+    refined: Feature
+        同じチャンネルの数と空間の大きさの特徴
+    """
+    if draft.complex or len(feature.sizes) > 2 or (
+        math.prod(feature.sizes) > DEEP_CELLS
+    ):
+        return feature
+    unit = f"nn.Conv{len(feature.sizes)}d"
+    same = {
+        "in_channels": feature.channels, "out_channels": feature.channels,
+        "kernel_size": 3, "padding": 1
+    }
+    inside = draft.layer(
+        f"{name}_refine1", unit, feature.node, draft.activation, **same
+    )
+    change = draft.add(f"{name}_refine2", unit, inside, **same)
+    refined = Feature(
+        draft.add(f"{name}_sum", "op.Add", [feature.node, change]),
+        feature.channels, feature.sizes
+    )
+
+    return refined
+
+
 def axis_value(values: list[int]) -> Union[int, list[int]]:
     """
     空間の軸ごとの値を, 全て同じなら 1 つの数にする関数
@@ -1395,36 +1471,51 @@ def axis_value(values: list[int]) -> Union[int, list[int]]:
     return value
 
 
-def fine_channels(width: int, parts: list[Part]) -> int:
+def fine_channels(
+    width: int, received: list[Part], produced: list[Part]
+) -> int:
     """
     一番細かい段のチャンネルの数を決める関数
 
     公開のモデルの特徴 (768 列など) や, 多くの場所で同時に測った波形は, 細い段を
     通すと中身が失われ, 学習しても平均のような値しか出せない. チャンネルの数が
-    width より多いときは, その 1/4 まで広げる
+    width より多いときは, その 1/4 まで広げる. 縮めた潜在表現のように位置の数が
+    少ないものを, 位置を残したまま出す課題では, 1 つの位置に多くの中身が入っ
+    ているので, 位置が少ないほど広げる
 
     Parameters
     ----------
     width: int
         特徴の幅
-    parts: list[Part]
-        受け取るものと出すもの
+    received: list[Part]
+        受け取るもの
+    produced: list[Part]
+        出すもの
 
     Returns
     ----------
     channels: int
-        width の 1/4 (8 より小さくなるなら 8 か width の小さい方) と, 読むか出
+        width の 1/4 (8 より小さくなるなら 8 か width の小さい方. 実数の画像か
+        波形を読んで位置を残して出し, 位置の数が FEW_CELLS より少なければ, 計
+        算の量が同じくらいになるところまで, width を上限に広げる) と, 読むか出
         すもののチャンネル (時系列なら列) の数の 1/4 の, 大きい方. 上限は width
         の 2 倍で, 位置の数が WIDE_CELLS より多ければ width
     """
-    shapes = [field_shape(part) for part in parts
+    shapes = [field_shape(part) for part in [*received, *produced]
               if part.kind in (*CHANNEL_FIRST, *CHANNEL_LAST)]
     many = max((shape[0] for shape in shapes), default=0)
     cells = max((math.prod(shape[1:]) for shape in shapes), default=0)
 
     # 位置が多いと, 一番細かい段の計算が学習の時間のほとんどを占める
     limit = width if cells > WIDE_CELLS else 2 * width
-    channels = max(min(width, max(8, width // 4)), min(limit, many // 4))
+    narrow = min(width, max(8, width // 4))
+    if (field_axes(received) & field_axes(produced)) - {3} and not any(
+        part.complex for part in received
+    ):
+        narrow = max(narrow, min(
+            width, round(narrow * math.sqrt(FEW_CELLS / cells))
+        ))
+    channels = max(narrow, min(limit, many // 4))
 
     return channels
 
@@ -1440,7 +1531,8 @@ def shrink_field(draft: Draft, source: Feature, keep: bool) -> list[Feature]:
     source: Feature
         つないだ入力
     keep: bool
-        縮める前に, 元の細かさで読む段を置くか
+        縮める前に元の細かさで読む段を置き, どの段も畳み込みで読み直すか
+        (同じ数の軸を持つものを出すとき)
 
     Returns
     ----------
@@ -1471,6 +1563,9 @@ def shrink_field(draft: Draft, source: Feature, keep: bool) -> list[Feature]:
             draft, f"{source.node}_conv{index + 1}", current, channels,
             strides
         )
+        if keep:
+            current = refine_level(draft, f"{source.node}_conv{index + 1}",
+                                   current)
         levels.append(current)
 
     return levels
@@ -1867,6 +1962,7 @@ def climb_levels(
                                [raised, level])
         feature = add_conv(draft, f"{name}_merge{index + 1}", joined,
                            level.channels)
+        feature = refine_level(draft, f"{name}_merge{index + 1}", feature)
 
     return feature
 

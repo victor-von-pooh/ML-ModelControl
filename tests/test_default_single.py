@@ -109,6 +109,9 @@ def test_inside_is_the_same(kind: str, extra: dict) -> None:
     } == full["nodes"]
     assert last["inputs"] == full["outputs"]["y"]
 
+    # 段の中の残差の畳み込みも, 軸を書いたときと同じように入る
+    assert any(name.endswith("_refine2") for name in nodes) is not bool(extra)
+
     # 重みが同じなら, 出す値も同じ
     torch.manual_seed(0)
     one = build_model(full)
