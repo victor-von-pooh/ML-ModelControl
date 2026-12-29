@@ -457,6 +457,15 @@ class Shrunk(nn.Module):
         self.conv = nn.Conv2d(4, 6, 1)
 
 
+class Mixed(nn.Module):
+    # 畳み込みを通してから, 最後の軸に置いた特徴を計算する部品
+    def __init__(self) -> None:
+        # 親クラスのコンストラクタを呼び出す
+        super(Mixed, self).__init__()
+        self.conv = nn.Conv2d(6, 6, 1)
+        self.fc = nn.Linear(6, 6)
+
+
 def test_axis_of_unknown_part() -> None:
     """
     中の構造を知らない部品では, 重みの層が出す特徴の数と同じ大きさの軸を選び, 2 つ
@@ -489,7 +498,12 @@ def test_axis_of_unknown_part() -> None:
     torch.testing.assert_close(tried(value)[0], value.mean(dim=(1, 2)))
     assert tried(torch.randn(3, 6, 5, 6)) == (None, NO_AXIS)
 
-    # 持つ部品では, 幅が特徴の数と同じでも特徴とみなさない
+    # 途中だけに持つ部品でも, 出口の並びは最後の重みの層で決まる
+    torch.testing.assert_close(tried(value, Mixed())[0],
+                               value.mean(dim=(1, 2)))
+    assert tried(torch.randn(3, 6, 5, 6), Mixed()) == (None, NO_AXIS)
+
+    # 最後に持つ部品では, 幅が特徴の数と同じでも特徴とみなさない
     assert tried(torch.randn(3, 5, 7, 6), Shrunk()) == (None, NO_AXIS)
     value = torch.randn(3, 6, 5, 6)
     torch.testing.assert_close(

@@ -238,9 +238,11 @@ def padding_of(line: Line) -> tuple[Optional[torch.Tensor], bool]:
         使う位置が 1 のマスク (件数, 位置. 余白が無ければ None) と, 余白の位置が分
         かるか
     """
-    # 位置の分かるマスクと, 位置の分からない余白のある元の並び
+    # 位置の分かるマスクと, 位置の分からない余白のある元の並び. hidden は, 元の並び
+    # から分かれた別の並びに付いたマスクでしか, 余白があると分からないもの
     masks: dict[tuple, Optional[torch.Tensor]] = {}
     vague: list[tuple[Line, Optional[tuple]]] = []
+    hidden: list[tuple[Line, Optional[tuple]]] = []
     unknown = False
     origins = origins_of(line)
     for origin, risen in origins:
@@ -251,6 +253,8 @@ def padding_of(line: Line) -> tuple[Optional[torch.Tensor], bool]:
             unknown = True
             if fallen:
                 vague.append((origin, key))
+            elif not risen:
+                hidden.append((origin, key))
     if len(masks) != 1:
         padding = (None, not masks and not unknown)
         return padding
@@ -268,7 +272,7 @@ def padding_of(line: Line) -> tuple[Optional[torch.Tensor], bool]:
     ) and any(
         linked & origin.marks[chosen, same].lines for same in (True, False)
         if (chosen, same) in origin.marks
-    ) for origin, key in vague)
+    ) for origin, key in [*vague, *hidden])
     padding = (mask, True) if known else (None, False)
 
     return padding
@@ -611,7 +615,8 @@ class AxisMap:
             return spread
 
         # 件の軸の候補. 先頭以外にあった値や, (件数 × 位置) などに並べ直した後で元に
-        # 戻した値は, 件数と同じ大きさの軸が前の 2 つのうち 1 つだけのときに限る
+        # 戻した値は, 件数と同じ大きさの軸が前の 2 つのうち 1 つだけのときに限る.
+        # 3 番目より後にあった値は, 出力でもそこにありそうなので決めない
         places = {one.lines.index(self.items) for one in spreads
                   if self.items in one.lines}
         fits = [place for place in (0, 1) if sizes[place:place + 1] == (
@@ -620,9 +625,9 @@ class AxisMap:
         place = None
         if places == {0}:
             place = 0 if 0 in fits else None
-        elif self.items in sources or any(
+        elif max(places, default=0) < 2 and (self.items in sources or any(
             one.lines[0].mixed for one in spreads if one.lines
-        ):
+        )):
             place = fits[0] if len(fits) == 1 else None
         if place is not None:
             lines[place] = self.items

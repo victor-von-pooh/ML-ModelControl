@@ -80,7 +80,7 @@ class Tail(NamedTuple):
     step: int
 
 
-def last_width(module: nn.Module) -> Optional[int]:
+def last_width(module: nn.Module) -> tuple[Optional[int], bool]:
     """
     中の構造が分からない部品の, 最後の重みの層が出す特徴の数を返す関数
 
@@ -91,10 +91,10 @@ def last_width(module: nn.Module) -> Optional[int]:
 
     Returns
     ----------
-    width: Optional[int]
-        特徴の数. 分からなければ None
+    width: tuple[Optional[int], bool]
+        特徴の数 (分からなければ None) と, その層で特徴が 1 番目に並ぶか
     """
-    width = None
+    width, first = None, False
     for inner in module.modules():
         for name in ("out_channels", "out_features", "num_features",
                      "num_channels"):
@@ -102,10 +102,10 @@ def last_width(module: nn.Module) -> Optional[int]:
             if isinstance(value, int) and any(
                 True for _ in inner.parameters(recurse=False)
             ):
-                width = value
+                width, first = value, isinstance(inner, CHANNEL_FIRST)
                 break
 
-    return width
+    return width, first
 
 
 def feature_axis(module: nn.Module, value: torch.Tensor) -> Optional[int]:
@@ -147,12 +147,10 @@ def feature_axis(module: nn.Module, value: torch.Tensor) -> Optional[int]:
 
     # ほかの部品は, 最後の重みの層が出す特徴の数と同じ大きさの軸. 画像の値は, 高さ
     # や幅が特徴の数とたまたま同じことがあるので, 最後にも置ける部品のほかは, 1 番
-    # 目の軸だけを見る. 特徴が 1 番目に並ぶ層を持たない部品では, 高さのほうがたまた
-    # ま同じこともあるので, 最後の軸も合えば決めない
-    width = last_width(module)
-    places = (1, last) if either or value.ndim == 3 or not any(
-        isinstance(inner, CHANNEL_FIRST) for inner in module.modules()
-    ) else (1,)
+    # 目の軸だけを見る. 最後の重みの層で特徴が 1 番目に並ばない部品では, 高さのほう
+    # がたまたま同じこともあるので, 最後の軸も合えば決めない
+    width, first = last_width(module)
+    places = (1, last) if either or value.ndim == 3 or not first else (1,)
     fits = [place for place in places if value.shape[place] == width]
     axis = fits[0] if len(fits) == 1 else None
 

@@ -408,6 +408,46 @@ def test_shortened_text_joins_a_masked_text() -> None:
         near(result.found[name, None], used_mean(values[name], ids))
 
 
+def test_padding_told_only_by_another_branch() -> None:
+    """
+    元の文の余白が, 短くした別の枝に渡されたマスクでしか分からないときも, 別の余白
+    のある文に足した値を取り出さず, 枝の値は取り出すことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    layer = ("nn.TransformerEncoderLayer", LAYER)
+    turn = ("op.Transpose", {"dim0": 1, "dim1": 2})
+    halved = ("nn.Conv1d", {"in_channels": 8, "out_channels": 8,
+                            "kernel_size": 2, "stride": 2})
+    model = built({
+        "ids": ([4, 6], "int64"), "src": ([4, 3], "int64"),
+        "short": ([4, 3], "bool")
+    }, {
+        "embed": EMBED, "turned": (*turn, "embed"),
+        "left": (*halved, "turned"), "lback": (*turn, "left"),
+        "one": (*layer, {"src": "lback", "src_key_padding_mask": "short"}),
+        "right": (*halved, "turned"), "rback": (*turn, "right"),
+        "spad": (*PAD[:2], "src"), "source": (*EMBED[:2], "src"),
+        "two": (*layer, {"src": "source", "src_key_padding_mask": "spad"}),
+        "both": ("op.Add", {}, {"xs": ["rback", "two"]}),
+        "head": ("nn.Linear", {"in_features": 8, "out_features": 2}, "both"),
+        "exit": ("nn.Linear", {"in_features": 8, "out_features": 2}, "one")
+    }, "head")
+    source, short = SOURCE[:, :3], IDS[:, ::2] == 0
+    result = model_layers(model, IDS, source, short)
+    values = outputs_of(model, IDS, source, short)
+    for name in ("right", "head"):
+        assert result.skipped[name, None] == NO_MASK
+    near(result.found["one", None], used_mean(values["one"], ~short))
+    near(result.found["source", None], used_mean(values["source"], source))
+
+
 def test_attention_weights_as_output() -> None:
     """
     注意の重みも出力するモデルでも, 注意を向ける側の値からは, 向けられる側の余白を

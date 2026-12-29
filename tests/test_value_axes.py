@@ -389,6 +389,11 @@ def test_items_are_not_guessed() -> None:
     assert axes.lost([second], (3, 4, 6)).lines[0] is axes.items
     assert axes.items not in axes.lost([second], (3, 3, 6)).lines
 
+    # 件の軸が 3 番目以降の値. 前の軸の大きさが件数と同じでも決めない
+    third = Spread((Line(), Line(), axes.items), (3, 4, 3))
+    for sizes in ((3, 4, 3), (4, 3, 3), (3, 6)):
+        assert axes.items not in axes.lost([third], sizes).lines
+
     # (件数 × 位置) の軸が先頭に無ければ, 先頭の大きさが件数と同じでも決めない
     turned = Spread((Line(), merged.lines[0]), (3, 12))
     assert merged.lines[0].mixed
