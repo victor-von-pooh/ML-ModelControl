@@ -19,7 +19,7 @@ if TYPE_CHECKING:
     from ml_modelcontrol.pretrained import (
         LICENSE_STATUS_NAMES, UNKNOWN_REASON_NAMES, UNKNOWN_REASON_STEPS,
         classify_license, clear_pretrained_cache, file_weights_info,
-        hub_weights_info, pretrained_info
+        gated_error, hub_read_error, hub_weights_info, pretrained_info
     )
     from ml_modelcontrol.registry import describe_units, get_unit
     from ml_modelcontrol.spec import (
@@ -59,8 +59,10 @@ SOURCES = {
     "example_args": "templates",
     "export_python": "export",
     "file_weights_info": "pretrained",
+    "gated_error": "pretrained",
     "get_unit": "registry",
     "has_layers": "layers",
+    "hub_read_error": "pretrained",
     "hub_weights_info": "pretrained",
     "infer": "infer",
     "layer_features": "layers",
@@ -91,8 +93,9 @@ __all__ = [
     "classify_license", "clear_pretrained_cache", "compare_seen",
     "default_spec", "describe_spec_units",
     "describe_units", "dump_spec", "embed_subgraph", "example_args",
-    "export_python", "file_weights_info",
-    "get_unit", "has_layers", "hub_weights_info", "infer", "layer_features",
+    "export_python", "file_weights_info", "gated_error",
+    "get_unit", "has_layers", "hub_read_error", "hub_weights_info", "infer",
+    "layer_features",
     "list_examples", "load_example",
     "load_spec", "measure_seen", "model_layers",
     "pretrained_info", "register_unit", "register_units_from",
