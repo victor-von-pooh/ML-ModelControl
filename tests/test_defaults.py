@@ -568,7 +568,7 @@ def test_learn_field_from_image_and_numbers() -> None:
     )
     model = build_model(spec, seed=0)
     optimizer = optim.Adam(model.parameters(), lr=3e-3)
-    for _ in range(150):
+    for _ in range(60):
         loss = nn.MSELoss()(model(image=image, gain=gain), target)
         optimizer.zero_grad()
         loss.backward()
@@ -578,9 +578,52 @@ def test_learn_field_from_image_and_numbers() -> None:
     assert loss < target.square().mean() * 0.3
 
 
+def test_learn_moved_box() -> None:
+    """
+    画像の中の箱を, 数で渡した分だけ動かした画像を学べることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 縦と横に -2 から 2 マス動く, 2 x 2 の箱
+    torch.manual_seed(0)
+    image, target = torch.zeros(2, 256, 1, 8, 8)
+    move = torch.randint(-2, 3, (256, 2))
+    corner = torch.randint(2, 5, (256, 2))
+    for index, (start, shift) in enumerate(zip(corner, move, strict=True)):
+        for picture, (row, column) in (
+            (image, start), (target, start + shift)
+        ):
+            picture[index, 0, row:row + 2, column:column + 2] = 1
+    spec = default_spec(
+        {"image": {"shape": [1, 8, 8]}, "move": {"shape": [2]}},
+        {"moved": {"shape": [1, 8, 8]}}, width=32
+    )
+    model = build_model(spec, seed=0)
+    optimizer = optim.Adam(model.parameters(), lr=3e-3)
+    for _ in range(200):
+        pick = torch.randint(256, (32,))
+        loss = nn.MSELoss()(
+            model(image=image[pick], move=move[pick] / 2), target[pick]
+        )
+        optimizer.zero_grad()
+        loss.backward()
+        optimizer.step()
+
+    # いつも平均の画像を出す場合の誤差は, 正解の分散くらい
+    with torch.no_grad():
+        error = nn.MSELoss()(model(image=image, move=move / 2), target)
+    assert error < target.var() * 0.2
+
+
 def field_channels(spec: dict) -> list[int]:
     """
-    定義の中の畳み込みが出すチャンネルの数を, 書いた順に返す関数
+    定義の中の段ごとの畳み込みが出すチャンネルの数を, 書いた順に返す関数
 
     Parameters
     ----------
@@ -590,12 +633,13 @@ def field_channels(spec: dict) -> list[int]:
     Returns
     ----------
     channels: list[int]
-        出すものの値を決める最後の層を除いた, チャンネルの数
+        出すものの値を決める最後の層と, 段の中で読み直す畳み込みを除いた, チャ
+        ンネルの数
     """
     channels = [
         node["params"]["out_channels"] for name, node in spec["nodes"].items()
         if node["unit"].startswith("nn.Conv")
-        and not name.endswith(("_head", "_out"))
+        and not name.endswith(("_head", "_out", "_refine1", "_refine2"))
     ]
 
     return channels
@@ -608,10 +652,10 @@ def field_channels(spec: dict) -> list[int]:
     ({"h": {"shape": [384, 12, 12], "kind": "image"}},
      {"out": {"shape": [3, 12, 12], "kind": "image"}}, 96),
     # 多くの場所で測った波形と, 出すものだけが多い形
-    ({"x": {"shape": [200, 40], "kind": "wave"}},
-     {"out": {"shape": [40, 40], "kind": "wave"}}, 50),
-    ({"x": {"shape": [1, 40], "kind": "wave"}},
-     {"out": {"shape": [257, 40], "kind": "wave"}}, 64),
+    ({"x": {"shape": [200, 1100], "kind": "wave"}},
+     {"out": {"shape": [40, 1100], "kind": "wave"}}, 50),
+    ({"x": {"shape": [1, 1100], "kind": "wave"}},
+     {"out": {"shape": [257, 1100], "kind": "wave"}}, 64),
     # 位置が多ければ, width まで
     ({"x": {"shape": [300, 4100], "kind": "wave"}},
      {"out": {"shape": [1, 4100], "kind": "wave"}}, 64),
@@ -644,13 +688,11 @@ def test_many_channels_widen(inputs: dict, outputs: dict, fine: int) -> None:
 
 @pytest.mark.parametrize("inputs, outputs, channels", [
     # 境目 (width の 64 を超えても, 1/4 が 16 のうちは同じ)
-    *(({"x": {"shape": [count, 40], "kind": "wave"}},
-       {"out": {"shape": [count, 40], "kind": "wave"}},
+    *(({"x": {"shape": [count, 32, 32]}}, {"out": {"shape": [count, 32, 32]}},
        [16, 32, 64, 64, 64, 32, 16]) for count in (1, 64, 67)),
     # 畳み込みで読まない値の数は, 段の幅を変えない
-    ({"x": {"shape": [1, 40], "kind": "wave"}, "z": {"shape": [768]}},
-     {"out": {"shape": [1, 40], "kind": "wave"}},
-     [16, 32, 64, 64, 64, 32, 16]),
+    ({"x": {"shape": [1, 32, 32]}, "z": {"shape": [768]}},
+     {"out": {"shape": [1, 32, 32]}}, [16, 32, 64, 64, 64, 32, 16]),
     # 近くの点だけを見る形と, 端がつながる形は, 初めから全ての段が width
     ({"x": {"shape": [768, 40], "kind": "wave", "near": 1}},
      {"out": {"shape": [768, 40], "kind": "wave"}}, [64] * 3),
@@ -678,6 +720,102 @@ def test_few_channels_stay(
     None
     """
     assert field_channels(default_spec(inputs, outputs)) == channels
+
+
+@pytest.mark.parametrize("sizes, fine", [
+    # 縮めた潜在表現と, 短い時系列の長さは, width まで
+    ([8, 8], 64), ([40], 64), ([16, 16], 32), ([20, 30], 21),
+    # 境目 (1,024) から先は, width の 1/4
+    ([32, 32], 16), ([2048], 16),
+])
+def test_few_cells_widen(sizes: list[int], fine: int) -> None:
+    """
+    位置の数が少ないほど一番細かい段を広げることと, 位置を残して出さない課題
+    では広げないことを確かめる関数
+
+    Parameters
+    ----------
+    sizes: list[int]
+        空間の大きさ
+    fine: int
+        一番細かい段のチャンネルの数
+
+    Returns
+    ----------
+    None
+    """
+    field = {"shape": [4, *sizes], "kind": "wave" if len(sizes) == 1 else
+             "image"}
+    assert field_channels(default_spec({"x": field}, {"y": field}))[0] == fine
+    labeled = default_spec({"x": field}, {"label": {"shape": [5]}})
+    assert field_channels(labeled)[0] == 16
+
+
+def test_small_cubes_stay() -> None:
+    """
+    3 次元の格子は, 位置の数が少なくても広げないことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    cube = {"shape": [1, 8, 8, 8]}
+    assert field_channels(default_spec({"x": cube}, {"y": cube}))[0] == 16
+
+
+@pytest.mark.parametrize("inputs, outputs, found", [
+    # 位置を残して出す課題は, 細かい順の段と, 広げる段の全て
+    ({"x": {"shape": [1, 16, 16]}}, {"y": {"shape": [1, 16, 16]}},
+     ["x_conv1", "x_conv2", "x_conv3", "y_merge1", "y_merge2"]),
+    ({"x": {"shape": [16, 2]}, "z": {"shape": [3]}}, {"y": {"shape": [16, 1]}},
+     ["x_swap_conv1", "x_swap_conv2", "x_swap_conv3", "y_merge1",
+      "y_merge2"]),
+    # 位置の多い段は, 畳み込みで読み直さない
+    ({"x": {"shape": [1, 16500], "kind": "wave"}},
+     {"y": {"shape": [1, 16500], "kind": "wave"}},
+     [*(f"x_conv{index}" for index in range(2, 10)),
+      *(f"y_merge{index}" for index in range(1, 8))]),
+    # 3 次元の格子, 数やクラスを出す, 数から画像を出す, 座標の式, 近くだけを見
+    # る, 端がつながる, 点の集まりは, 段に畳み込みを足さない (複素数は, 複素数
+    # の形のテストで確かめる)
+    ({"x": {"shape": [1, 8, 8, 8]}}, {"y": {"shape": [1, 8, 8, 8]}}, []),
+    ({"x": {"shape": [1, 16, 16]}}, {"label": {"shape": [5]}}, []),
+    ({"z": {"shape": [8]}}, {"y": {"shape": [1, 16, 16]}}, []),
+    ({"t": {"shape": [1], "kind": "coordinate"}}, {"u": {"shape": [1]}}, []),
+    ({"x": {"shape": [1, 16, 16], "near": 1}}, {"y": {"shape": [1, 16, 16]}},
+     []),
+    ({"x": {"shape": [1, 16, 16], "periodic": True}},
+     {"y": {"shape": [1, 16, 16]}}, []),
+    ({"p": {"shape": [16, 3], "kind": "points"}},
+     {"q": {"shape": [16, 3], "kind": "points"}}, []),
+])
+def test_refined_levels(
+    inputs: dict, outputs: dict, found: list[str]
+) -> None:
+    """
+    残差の畳み込みを足す段と, 足さない形を確かめる関数
+
+    Parameters
+    ----------
+    inputs: dict
+        受け取るもの
+    outputs: dict
+        出すもの
+    found: list[str]
+        残差の畳み込みを足した段の, 畳み込みのノードの名前
+
+    Returns
+    ----------
+    None
+    """
+    spec = default_spec(inputs, outputs)
+    assert [name.removesuffix("_refine2") for name in spec["nodes"]
+            if name.endswith("_refine2")] == found
+    run_spec(spec)
 
 
 def test_point_order() -> None:

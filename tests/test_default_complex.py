@@ -131,6 +131,17 @@ def test_weights_are_complex_for_waves() -> None:
     assert not any(value.is_complex() for value in outer.parameters())
 
 
+def test_levels_stay_for_waves() -> None:
+    """
+    複素数を受け取るモデルは, 位置の数が少なくても段の幅を広げず, 段の中の残差
+    の畳み込みも足さない
+    """
+    field = {"shape": [1, 8, 8], "kind": "image", "complex": True}
+    nodes = default_spec({"x": field}, {"y": field})["nodes"]
+    assert nodes["x_conv1"]["params"]["out_channels"] == 16
+    assert not [name for name in nodes if "_refine" in name]
+
+
 @pytest.mark.parametrize("sides", [
     (True, True), (True, False), (False, True)
 ])
