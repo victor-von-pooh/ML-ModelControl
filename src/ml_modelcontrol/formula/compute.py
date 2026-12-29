@@ -28,6 +28,14 @@ MAX_EYE = 4096
 # 大きさを書いて作る値と, 引く乱数の数の上限
 MAX_SIZE = 10 ** 8
 
+# ぼかす軸の大きさの上限 (重みの表の大きさが, 軸の大きさの 2 乗になるため. 4,096
+# なら, 単精度で約 64 MB)
+MAX_BLUR = 4096
+
+# これ以下の広がりは 0 とみなす. この狭さでは, 倍精度でも隣の値の重みが 0 になっ
+# ているので, 0 とみなしても値は跳ばない. 0 で割らないので, 勾配も NaN にならない
+NARROW = 0.025
+
 # 件ごとの点の集まりで一番近い点を探すとき, 1 回に表にする点の組の数の目安 (約
 # 64 MB. 点 4,096 個なら 1 件ずつ)
 NEAR_PAIRS = 2 ** 24
@@ -3516,6 +3524,105 @@ def resample(value: Any, places: Any) -> torch.Tensor:
     return result
 
 
+def spread_weights(size: int, width: torch.Tensor) -> torch.Tensor:
+    """
+    1 つの軸をぼかすときの, 場所ごとの重みの表を作る関数
+
+    Parameters
+    ----------
+    size: int
+        軸の大きさ
+    width: torch.Tensor
+        ガウス関数の標準偏差 (1 つの数)
+
+    Returns
+    ----------
+    weights: torch.Tensor
+        (出す場所, 元の場所) の表. 行の合計は 1 で, 広がりが 0 以下なら単位行列
+    """
+    spots = torch.arange(size, dtype=width.dtype, device=width.device)
+    gaps = spots[:, None] - spots
+
+    # torch.vmap の中と, 形だけを調べる計算では, 広がりの値を見て分けられない.
+    # NaN の広がりは, 0 とみなさずに NaN のまま出す
+    wide = ~(width <= NARROW)
+    near = torch.exp(-(gaps / torch.where(wide, width, 1)) ** 2 / 2)
+    near = torch.where(wide, near, (gaps == 0).to(near.dtype))
+    weights = near / near.sum(dim=1, keepdim=True)
+
+    return weights
+
+
+def blurred(value: Any, spread: Any, dim: Any = None) -> torch.Tensor:
+    """
+    格子の上の値を, ガウス関数の重みで平均してぼかす関数
+
+    端では, 格子の中にある値だけを平均する (外を 0 とみなすと, 端が暗くなる). 重
+    みは軸の端までの表で, 広がりがどれだけ大きくても, 計算の量とメモリは変わらない
+
+    Parameters
+    ----------
+    value: Any
+        格子の上の値. 前の軸 (件やチャンネル) はいくつでもよい. 複素数なら, 実部
+        と虚部に同じ重みを掛ける
+    spread: Any
+        ガウス関数の標準偏差 (隣の値までを 1 と数える). 1 つの数なら最後の 2 つの
+        軸 (軸が 1 つの値ならその軸), 並べた 2 つか 3 つの数なら, 最後からその数
+        の軸を 1 つずつの広がりでぼかす. 0 以下の軸はぼかさない (だんだん 0 にす
+        る式が負になっても, またぼけ始めないように)
+    dim: Any = None
+        1 つの軸だけをぼかすときの, 軸の番号
+
+    Returns
+    ----------
+    result: torch.Tensor
+        渡した値と同じ大きさの値
+
+    Raises
+    ----------
+    FormulaError
+        値に軸が無いか, 広がりが実数でないか, 広がりの数がぼかす軸の数と合わないか,
+        ぼかす軸が長すぎる場合
+    """
+    if not isinstance(value, torch.Tensor) or not value.ndim:
+        raise FormulaError(
+            "blur の 1 つ目には、縦 × 横 のように軸のある値を渡してください。"
+        )
+    result, widths = tensor_of(value), tensor_of(spread)
+    if widths.is_complex():
+        raise FormulaError(
+            "blur の 2 つ目 (広がり) が複素数です。実数を渡してください。"
+        )
+    # 求める 1 個の値は (1,) の形なので, 1 つの数と同じに読む (最後の軸だけの広がり
+    # と読むと, 絵の横だけが黙ってぼける)
+    single = widths.numel() == 1
+    count = min(2, result.ndim) if single else widths.shape[0]
+    fits = single or dim is None and widths.ndim == 1 and (
+        2 <= count <= min(3, result.ndim)
+    )
+    if not fits:
+        raise FormulaError(
+            "blur の 2 つ目 (広がり) には、1 つの数か、最後の 2 つか 3 つの軸の広"
+            f"がりを並べて書いてください (x の形は {shape_text(value)}、広がりの"
+            f"形は {shape_text(spread)})。例: 縦と横なら blur(x, 4)、最後の 3 つ"
+            "の軸なら blur(x, [2, 2, 2])、1 つの軸だけなら blur(x, 5, dim=1)。"
+        )
+    places = range(-count, 0) if dim is None else [int(dim)]
+    widths = widths.to(result.device, result.real.dtype).reshape(-1)
+    for width, axis in zip(widths.expand(len(places)), places):
+        lines = result.movedim(axis, -1)
+        if lines.shape[-1] > MAX_BLUR:
+            raise FormulaError(
+                f"blur でぼかせるのは、1 つの軸に並ぶ値が {MAX_BLUR:,} 個までで"
+                f"す (x の形は {shape_text(value)})。長い波形は、近くの値に掛ける"
+                "重み w を作って、conv(x, w) でぼかしてください。"
+            )
+        weights = spread_weights(lines.shape[-1], width)
+        result = matrix_product(lines, weights.mT).movedim(-1, axis)
+
+    return result
+
+
 def between(value: Any, count: Any) -> torch.Tensor:
     """
     隣り合う行の間を直線で等分した点も足して, 行を並べる関数
@@ -3662,7 +3769,8 @@ COMPUTERS = {
     "fft2": partial(on_tensor, partial(torch.fft.fft2, norm="ortho")),
     "ifft2": partial(on_tensor, partial(torch.fft.ifft2, norm="ortho")),
     "stft": short_transform, "istft": inverse_transform,
-    "conv": convolution, "resample": resample, "between": between,
+    "conv": convolution, "blur": blurred, "resample": resample,
+    "between": between,
     "rays": camera_rays,
     "transpose": lambda value: value.transpose(-1, -2),
     "trace": lambda value: value.diagonal(dim1=-2, dim2=-1).sum(-1),

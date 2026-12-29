@@ -38,6 +38,30 @@ def grouped(values: SimpleNamespace, function: Callable) -> torch.Tensor:
     return result
 
 
+def belled(values: SimpleNamespace) -> torch.Tensor:
+    """
+    x の画素を, 標準偏差が 2 画素のガウス関数の重みで平均する関数
+
+    Parameters
+    ----------
+    values: SimpleNamespace
+        テストの式で使う値
+
+    Returns
+    ----------
+    result: torch.Tensor
+        ぼかした x
+    """
+    places = [torch.arange(size, dtype=torch.double)
+              for size in values.x.shape]
+    rows, columns = (torch.exp(-(place[:, None] - place) ** 2 / 8)
+                     for place in places)
+    total = rows @ values.x @ columns
+    result = total / (rows.sum(1)[:, None] * columns.sum(1))
+
+    return result
+
+
 # 番号ごとにまとめる 6 行の表と, 行の番号 (4 つの番号を全て使う)
 GROUPS = {"A": (6, 4), "i": torch.tensor([2, 0, 3, 1, 2, 0])}
 
@@ -188,6 +212,9 @@ CASES = [
     ("convolve", "conv(x, w[1 - arange(2)], pad=1)",
      lambda v: torch.tensor(np.convolve(v.x.numpy(), v.w.numpy())),
      {"w": (2,)}),
+    # 絵の端は外を足さずに, 中にある値だけで平均する
+    ("gaussian_blur", "blur(x, 2)", belled, {"x": (5, 6)}),
+    ("gaussian_filter", "blur(x, 2)", belled, {"x": (5, 6)}),
     ("interp", "resample(x, stack(p, dim=1))",
      lambda v: torch.tensor(np.interp(v.p, np.arange(5), v.x.numpy())),
      {"p": (7,)}),
