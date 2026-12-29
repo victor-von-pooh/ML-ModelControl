@@ -286,6 +286,16 @@ LAYER_PARAM = ParamSpec(
     )
 )
 
+# 画像の部品だけの設定
+RESIZE_PARAM = ParamSpec(
+    "resize", "bool", False,
+    description=(
+        "受け取った画像を、モデルが学習した大きさに広げるか縮めてから計算する"
+        "か。同じ画像を、大きさの違うモデルにも渡すときに使う。縦と横の比が違う"
+        "画像は、比を変えてそろえる"
+    )
+)
+
 
 # 選んだ層を使えないときのエラー. 画像の大きさや音の長さの案内に書き換えられない
 # ように, ほかのエラーと見分ける
@@ -1466,7 +1476,7 @@ class ImageFeatures(nn.Module):
     def __init__(
         self, model_name: str, pretrained: bool = True,
         revision: str = "main", local_files_only: bool = False,
-        layer: Optional[int] = None
+        layer: Optional[int] = None, resize: bool = False
     ):
         # 親クラスのコンストラクタを呼び出す
         super(ImageFeatures, self).__init__()
@@ -1494,7 +1504,7 @@ class ImageFeatures(nn.Module):
         self.register_buffer("color", color)
         self.register_buffer("base", base)
         self.register_buffer("pooled", torch.tensor(not fresh))
-        self.model_name = model_name
+        self.model_name, self.resize = model_name, resize
 
         # 1 つの位置にまとめる画素の数 (縦と横. 決まっていないモデルは None).
         # 段を重ねて縦横を半分ずつにするモデルは, 段の分も掛ける
@@ -1632,6 +1642,8 @@ class ImageFeatures(nn.Module):
                 "から渡してください。"
             )
         height, width = image.shape[2:]
+        if self.resize:
+            return
         if self.unit is not None and (
             height % self.unit[0] or width % self.unit[1]
             or not height or not width
@@ -1657,7 +1669,8 @@ class ImageFeatures(nn.Module):
         Parameters
         ----------
         image: torch.Tensor
-            画像 (件数, 3, 高さ, 幅). 値は 0 から 1
+            画像 (件数, 3, 高さ, 幅). 値は 0 から 1. resize を選ぶと, 高さと幅
+            は何でもよい
 
         Returns
         ----------
@@ -1673,6 +1686,8 @@ class ImageFeatures(nn.Module):
             ルの場合
         """
         self.check_image(image)
+        if self.resize and tuple(image.shape[2:]) != self.size:
+            image = self.fitted(image)
         values = torch.einsum("cd,bdhw->bchw", self.color, image)
         values = values + self.base[:, None, None]
         height, width = image.shape[2:]
@@ -1709,6 +1724,31 @@ class ImageFeatures(nn.Module):
         found = {"features": features, "summary": summary.flatten(1)}
 
         return found
+
+    def fitted(self, image: torch.Tensor) -> torch.Tensor:
+        """
+        画像を, モデルが学習した大きさに変える関数
+
+        多くのモデルに付いている前処理と同じ, 3 次の補間を使う. 縮めるときは,
+        細かい模様が別の模様にならないように, 周りの画素も混ぜる (antialias).
+        補間で 0 から 1 を超えた分は, 画像のファイルを作るときと同じように切る
+
+        Parameters
+        ----------
+        image: torch.Tensor
+            画像 (件数, 3, 高さ, 幅)
+
+        Returns
+        ----------
+        image: torch.Tensor
+            大きさを変えた画像. 画像までの微分も届く
+        """
+        image = nn.functional.interpolate(
+            image, self.size, mode="bicubic", align_corners=False,
+            antialias=True
+        ).clamp(0.0, 1.0)
+
+        return image
 
     def extra_tokens(
         self, hidden: torch.Tensor, height: int, width: int
@@ -2534,7 +2574,7 @@ def load_huggingface_units() -> None:
         name="hf.ImageFeatures", category="huggingface",
         source="transformers", params=[
             ParamSpec(**vars(param))
-            for param in [*HUGGINGFACE_PARAMS, LAYER_PARAM]
+            for param in [*HUGGINGFACE_PARAMS, LAYER_PARAM, RESIZE_PARAM]
         ],
         description=(
             "Hugging Face の画像のモデル (DINOv2、ViT、ResNet など) から特徴を"
