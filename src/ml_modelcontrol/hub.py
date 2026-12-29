@@ -20,10 +20,11 @@ PLACE, INDEX = "hub_settings", "index.json"
 # 一覧の形のバージョン
 INDEX_FORMAT_VERSION = 1
 
-# 写すファイル. config.json は, どの部品も読む. 残りは, 画像と音の値の直し方で,
-# 配布元にあるときだけ写す
+# 写すファイル. config.json は, どの部品も読む. 残りは, 画像と音の値の直し方と,
+# 文 1 つを 1 つの数の並びにまとめる方法で, 配布元にあるときだけ写す
 CONFIG = "config.json"
-FILES = (CONFIG, "preprocessor_config.json", "processor_config.json")
+FILES = (CONFIG, "preprocessor_config.json", "processor_config.json",
+         "modules.json", "1_Pooling/config.json")
 
 # 学習済みの重みを読んでも読まなくても, 同じ計算の部品になるライブラリ.
 # torchvision には, 重みを読むときだけ入力の直し方が変わるモデル (Inception な
@@ -86,6 +87,7 @@ def save_hub_settings(
             shutil.rmtree(folder)
         folder.mkdir(parents=True)
         for name, path in found.items():
+            (folder / name).parent.mkdir(exist_ok=True)
             shutil.copyfile(path, folder / name)
     if rows:
         (place / INDEX).write_text(json.dumps({
