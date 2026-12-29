@@ -54,7 +54,7 @@ PLACES = {
 
 # layer を持つ部品
 LAYERED = ["hf.AudioFeatures", "hf.AutoAudioModel", "hf.AutoModel",
-           "hf.AutoVisionModel", "hf.ImageFeatures"]
+           "hf.AutoVisionModel", "hf.ImageFeatures", "hf.TextFeatures"]
 
 
 def newer(name: str) -> Any:
