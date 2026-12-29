@@ -7,9 +7,12 @@ import pytest
 import torch
 from torch import nn
 
-from ml_modelcontrol import build_model, load_example, model_layers
+from ml_modelcontrol import (
+    LayerError, build_model, load_example, model_layers, stages
+)
 from ml_modelcontrol.stages import summed
 from test_formula_model import layers as one_layer
+from test_public_layers import save_timm
 
 
 def built(inputs: dict, nodes: dict, output: str, **more: Any) -> nn.Module:
@@ -246,6 +249,77 @@ def test_output_and_model_stay_the_same() -> None:
     assert not model.training
     assert all(torch.equal(value, before[name])
                for name, value in model.state_dict().items())
+
+
+def test_learning_state_is_kept() -> None:
+    """
+    学習の途中のモデルから取り出しても, 評価の状態と同じ値になり, 正規化の平均も
+    学習の状態も変わらないことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    model = built({"x": ([4, 3], "float32")}, {
+        "first": ("nn.Linear", {"in_features": 3, "out_features": 8}, "x"),
+        "norm": ("nn.BatchNorm1d", {"num_features": 8}, "first"),
+        "drop": ("nn.Dropout", {"p": 0.5}, "norm"),
+        "head": ("nn.Linear", {"in_features": 8, "out_features": 2}, "drop")
+    }, "head")
+    x = torch.randn(4, 3) + 5
+    wanted = model_layers(model, x).found
+    before = {name: value.clone() for name, value in
+              model.state_dict().items()}
+    model.train()
+    model.nodes["drop"].eval()
+    found = model_layers(model, x).found
+    assert list(found) == list(wanted)
+    assert all(torch.equal(found[key], wanted[key]) for key in wanted)
+    assert model.training and model.nodes["norm"].training
+    assert not model.nodes["drop"].training
+    assert all(torch.equal(value, before[name])
+               for name, value in model.state_dict().items())
+
+
+def test_channels_are_found_without_layers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    中の層を選べない画像のモデルでは, 特徴を最後に置くモデルでも, 位置だけを平均
+    した出口の特徴を返すことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        層を選べないモデルに見せる道具
+
+    Returns
+    ----------
+    None
+    """
+    pytest.importorskip("transformers")
+    whole = save_timm(tmp_path)
+    model = built({"x": ([2, 3, 32, 64], "float32")}, {"swin": (
+        "hf.AutoVisionModel",
+        {"model_name": str(tmp_path), "local_files_only": True}, "x"
+    )}, "swin:last_hidden_state")
+
+    def refuse(*args: Any, **kwargs: Any) -> None:
+        raise LayerError("層を選べません。")
+
+    monkeypatch.setattr(stages, "layer_features", refuse)
+    x = torch.rand(2, 3, 32, 64)
+    found = model_layers(model, x).found
+    with torch.no_grad():
+        hidden = whole(pixel_values=x).last_hidden_state
+    assert hidden.shape == (2, 4, 8, 16)
+    torch.testing.assert_close(found["swin", None], hidden.mean(dim=(1, 2)))
 
 
 @pytest.mark.parametrize("chosen", [None, 1])

@@ -1,10 +1,8 @@
-"""
-定義から組み立てたモデルを 1 回計算し, 重みを持つ部品ごとの, 1 件に 1 つの特徴を
-取り出す
-
-学習したモデルのどこまで情報が残っているかを調べるときに使う. 公開のモデルの部品
-と nn.TransformerEncoder は, 中の層ごとに取り出す
-"""
+# 定義から組み立てたモデルを計算し, 重みを持つ部品ごとの, 1 件に 1 つの特徴を取り
+# 出す
+#
+# 学習したモデルのどこまで情報が残っているかを調べるときに使う. 公開のモデルの部品
+# と nn.TransformerEncoder は, 中の層ごとに取り出す
 import threading
 from dataclasses import dataclass, field
 from typing import Any, Optional
@@ -20,7 +18,7 @@ from ml_modelcontrol.external import HuggingFaceModel, LayerError
 from ml_modelcontrol.formula.model import FormulaModel
 from ml_modelcontrol.latents import LatentDecoder, LatentEncoder
 from ml_modelcontrol.layers import (
-    FEATURE_UNITS, averaged, has_layers, layer_features
+    FEATURE_UNITS, averaged, evaluating, has_layers, layer_features
 )
 from ml_modelcontrol.model import GraphModel
 
@@ -70,8 +68,9 @@ NO_AXIS = "値のどの軸に特徴が並ぶかを決められません。"
 NO_VALUE = "値が数の並びではありません。"
 
 # 目印を付けて値を集める計算は, 同じモデルを同時に使っても混ざらないように 1 つず
-# つ行う
-LOCK = threading.RLock()
+# つ行う. 別のロックにすると, 公開のモデルの部品が取るロックと互いに待ち合って止ま
+# ることがあるので, 同じものを使う
+LOCK = HuggingFaceModel.LAYER_LOCK
 
 
 @dataclass
@@ -536,7 +535,8 @@ def model_layers(model: nn.Module, *args: Any, **kwargs: Any) -> ModelLayers:
     数
 
     値は, 続く正規化, 活性化関数, 近道の足し算の後で取り出し, 位置 (時刻や画素) で
-    平均する. 余白の位置が分かれば除く. 重みも学習の状態も変えない
+    平均する. 余白のマスクを使うモデルでは余白を除き, マスクと長さの違う値では全て
+    の位置を使う. 評価の状態で計算し, 重みも学習の状態も変えない
 
     Parameters
     ----------
@@ -571,7 +571,7 @@ def model_layers(model: nn.Module, *args: Any, **kwargs: Any) -> ModelLayers:
             "入力に件の並びが無いので、部品ごとの特徴を取り出せません。"
         )
     result = ModelLayers()
-    with torch.no_grad():
+    with evaluating(model):
         if isinstance(model, GraphModel):
             Walker(model, counts[0], result).run(args, kwargs)
             return result
