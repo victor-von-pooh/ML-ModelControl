@@ -317,7 +317,7 @@ OPS = [
     ("Standardize", ops.Standardize,
      "列かチャンネルごとに、平均を引いて幅で割る。平均と幅は学習の前に決めて重みと"
      "一緒に残し、決めなければ値をそのまま返す (例: 300 前後の温度を 0 の近くに"
-     "そろえる)", False),
+     "そろえる)。inverse を true にすると、逆に幅を掛けて平均を足す", False),
     ("ToRange", ops.ToRange,
      "-1 から 1 の値を low から high に広げる (例: 方策の行動を元の単位で出す)",
      False),
@@ -406,7 +406,9 @@ OP_PARAM_NOTES = {
         "size": {"description": "列かチャンネルの数 (null なら、全ての値を 1 つの"
                                 "平均と幅でそろえる)", "minimum": 1},
         "trailing": {"description": "列かチャンネルの後ろに並ぶ軸の数 (画像なら "
-                                    "2、波形なら 1、列なら 0)", "minimum": 0}
+                                    "2、波形なら 1、列なら 0)", "minimum": 0},
+        "inverse": {"description": "逆に、幅を掛けて平均を足すか (答えを元の単位"
+                                   "に戻すとき)"}
     },
     "ToRange": {
         "low": {"description": "範囲の下の端 (入力が -1 のときに返す値。要素ご"

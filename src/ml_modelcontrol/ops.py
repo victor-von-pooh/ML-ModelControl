@@ -619,9 +619,16 @@ class Rescale(nn.Module):
 
 
 class Standardize(nn.Module):
-    def __init__(self, size: Optional[int] = None, trailing: int = 0):
+    def __init__(
+        self, size: Optional[int] = None, trailing: int = 0,
+        inverse: bool = False
+    ):
         # 親クラスのコンストラクタを呼び出す
         super(Standardize, self).__init__()
+
+        # 逆に, 幅を掛けて平均を足すかを保存 (モデルの出口で, 答えを元の単位に戻
+        # すときに使う)
+        self.inverse = inverse
 
         # 列かチャンネルごとの平均と幅を, 値をそのまま返す 0 と 1 で用意. 学習はし
         # ないが, 重みのファイルに残す. 推論でも途中からの再開でも, 学習のときと
@@ -697,7 +704,7 @@ class Standardize(nn.Module):
         列かチャンネルごとに, 平均を引いて幅で割る関数
 
         平均 0, 幅 1 のままなら, 値は 1 つも変わらない. 複素数は, 平均が 0 なら
-        大きさだけが変わり, 向きは変わらない
+        大きさだけが変わり, 向きは変わらない. inverse なら, 幅を掛けて平均を足す
 
         Parameters
         ----------
@@ -723,6 +730,12 @@ class Standardize(nn.Module):
                     f"大きさ {size} と違います (入力の形は "
                     f"{list(input.shape)})。"
                 )
+        if self.inverse:
+            # 層が半精度で計算した値も, 平均と幅の精度で返す. 半精度では 300 の近
+            # くの刻みが 0.25 (bfloat16 では 2) で, 近い答えが同じ値になるため. 平
+            # 均が 1 つの数だと, 掛けて足すだけでは半精度のままになる
+            kind = torch.promote_types(input.dtype, self.scale.dtype)
+            return input.to(kind) * self.scale + self.mean
         output = (input - self.mean) / self.scale
 
         # 半精度の値は, 半精度のまま返す

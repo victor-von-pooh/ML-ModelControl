@@ -405,7 +405,8 @@ def test_output_range(item: dict, limits: tuple) -> None:
         model.load_state_dict(base.state_dict())
     weights = {name: value for name, value in model.state_dict().items()
                if "action_range" not in name}
-    base.load_state_dict(weights)
+    with pytest.warns(UserWarning, match="action_unstandard の平均と幅"):
+        base.load_state_dict(weights)
     bottom, top = (
         torch.tensor([default if None in pair else float(end)
                       for end, pair in zip(ends, zip(low, high))])

@@ -1,4 +1,6 @@
-# 自動で書くモデルの入口で, 受け取る値の平均と幅をそろえること
+# 自動で書くモデルの入口で, 受け取る値の平均と幅をそろえ, 出口で, 答えを元の単位に
+# 戻すこと
+from typing import Optional
 import warnings
 
 import pytest
@@ -24,7 +26,7 @@ SHAPES = {
 
 def without(spec: dict) -> dict:
     """
-    受け取る値をそろえる部品を外した定義を返す関数
+    値をそろえる部品と, 元の単位に戻す部品を外した定義を返す関数
 
     Parameters
     ----------
@@ -61,7 +63,7 @@ def without(spec: dict) -> dict:
 
         return names.get(source, source)
 
-    plain = {**spec, "nodes": {
+    plain = {**spec, "outputs": back(spec["outputs"]), "nodes": {
         name: {**node, "inputs": back(node["inputs"])}
         for name, node in nodes.items()
     }}
@@ -87,8 +89,10 @@ def test_nothing_changes_until_filled(name: str, extra: dict) -> None:
             2: "wave", 3: "image"
         }[len(item["shape"])]}
     spec = default_spec({"x": item, "other": item}, made)
-    units = [node["unit"] for node in spec["nodes"].values()]
-    assert units.count("op.Standardize") == 2
+    units = [node.get("params", {}).get("inverse", False)
+             for node in spec["nodes"].values()
+             if node["unit"] == "op.Standardize"]
+    assert units == [False] * 2 + [True] * len(made)
     assert validate(spec) == []
 
     value = torch.randn(3, *item["shape"]) * 200 + 300
@@ -134,6 +138,48 @@ def test_filled_model_is_the_model_of_even_values(name: str) -> None:
         assert torch.equal(other(value), model(value))
 
 
+# 出すものごとの, 平均と幅の数
+ANSWER_SIZES = {
+    "values": 4, "value": 1, "same_image": 1, "small_image": 2,
+    "large_image": 1, "long_wave": 1, "same_series": 2, "volume_out": 2,
+    "same_points": 2, "new_points": 3
+}
+
+
+@pytest.mark.parametrize("name", OUTPUTS)
+def test_filled_answer_is_in_its_own_unit(name: str) -> None:
+    """
+    出口の平均と幅を入れたモデルは, 部品の無いモデルが出す値に, 列かチャンネルごと
+    に, 幅を掛けて平均を足した値を出す. 保存しても, 書き出したコードでも同じ値
+    """
+    spec = default_spec({"x": {"shape": [5]}}, {"y": OUTPUTS[name]})
+    model = build_model(spec, seed=0)
+    unit = model.nodes["y_unstandard"]
+    size = ANSWER_SIZES[name]
+    assert unit.mean.numel() == size
+    unit.fill(300 + 10 * torch.rand(size), 5 + torch.rand(size))
+    value = torch.randn(4, 5)
+    plain = build_model(without(spec), seed=0)(value)
+    assert torch.equal(model(value), plain * unit.scale + unit.mean)
+
+    space: dict = {}
+    exec(export_python(spec), space)
+    code = space["Model"]()
+    code.load_state_dict(model.state_dict())
+    assert torch.equal(code(value), model(value))
+
+
+def test_answers_with_a_range_are_not_touched() -> None:
+    """
+    範囲を書いた出すものには, 出口の部品を置かない (範囲に広げる部品がある)
+    """
+    spec = default_spec({"x": {"shape": [2]}}, {
+        "y": {"shape": [1], "low": 0, "high": 500}, "z": {"shape": [1]}
+    })
+    assert "y_unstandard" not in spec["nodes"]
+    assert spec["outputs"] == {"y": "y_range", "z": "z_unstandard"}
+
+
 def test_places_with_a_range_are_not_touched() -> None:
     """
     範囲か, 上下する回数を書いた座標には置かない. 一緒に渡すほかの値には置く
@@ -144,7 +190,8 @@ def test_places_with_a_range_are_not_touched() -> None:
              "t": {"shape": [2]}}, {"y": {"shape": [1]}}
         )
         assert [name for name, node in spec["nodes"].items()
-                if node["unit"] == "op.Standardize"] == ["t_standard"]
+                if node["unit"] == "op.Standardize"] == ["t_standard",
+                                                         "y_unstandard"]
 
 
 def test_grid_of_another_size_can_be_given() -> None:
@@ -227,8 +274,9 @@ def test_weights_without_the_values_are_used_as_they_are() -> None:
     old = build_model(without(spec), seed=0)
     model = build_model(spec, seed=1)
     model.nodes["x_standard"].fill(torch.full((3,), 9.0), torch.ones(3) * 2)
-    with pytest.warns(UserWarning, match="x_standard の平均と幅があ") as told:
+    with pytest.warns(UserWarning, match="x_standard、y_unstandard の平") as told:
         model.load_state_dict(old.state_dict())
+    assert len(told) == 1
     assert_screen_sentence(str(told[0].message))
     value = torch.randn(4, 3)
     assert torch.equal(model(value), old(value))
@@ -287,13 +335,55 @@ def test_unit_refuses_what_it_cannot_use() -> None:
 
 def test_half_precision_stays_half() -> None:
     """
-    半精度の値は半精度のまま返す. 整数は小数にする
+    入口では, 半精度の値を半精度のまま返す. 整数は小数にする
     """
     unit = ops.Standardize(2)
     unit.fill(torch.tensor([300.0, 1.0]), torch.tensor([3.0, 1.0]))
     assert unit(torch.ones(4, 2, dtype=torch.float16)).dtype == torch.float16
     assert unit(torch.ones(4, 2, dtype=torch.float64)).dtype == torch.float64
     assert unit(torch.ones(4, 2, dtype=torch.long)).dtype == torch.float32
+    back = ops.Standardize(2, inverse=True)
+    back.fill(torch.tensor([300.0, 1.0]), torch.tensor([3.0, 1.0]))
+    value = torch.randn(4, 2, dtype=torch.float64)
+    assert torch.allclose(back(unit(value)), value, atol=1e-5)
+
+
+@pytest.mark.parametrize("size", [None, 2])
+@pytest.mark.parametrize("half", [torch.float16, torch.bfloat16])
+def test_answers_are_not_rounded_to_half(
+    size: Optional[int], half: torch.dtype
+) -> None:
+    """
+    層が半精度で計算しても, 元の単位に戻した答えは単精度で返し, 近い値を同じ値に
+    丸めない. 重みごと半精度にしたモデルは, 半精度のまま返す
+    """
+    unit = ops.Standardize(size, inverse=True)
+    count = size or 1
+    unit.fill(torch.full((count,), 302.8), torch.full((count,), 2.3))
+    value = torch.tensor([0.1, 0.11, 0.12, 0.13]).to(half)
+    value = value[:, None].expand(4, count)
+    answer = unit(value)
+    assert answer.dtype == torch.float32
+    assert torch.allclose(answer, 302.8 + 2.3 * value.float(), atol=1e-4)
+    assert len(answer[:, 0].to(half).unique()) == 1
+    assert len(answer[:, 0].unique()) == 4
+    assert unit(value.double()).dtype == torch.float64
+    assert unit.to(half)(value).dtype == half
+
+
+def test_answers_learned_in_half_precision_are_not_rounded() -> None:
+    """
+    半精度で学ぶ設定 (autocast) でも, 自動で書いたモデルの答えは単精度になる
+    """
+    model = build_model(default_spec({"x": {"shape": [3]}},
+                                     {"y": {"shape": [1]}}), seed=0)
+    model.nodes["y_unstandard"].fill(torch.tensor([302.8]),
+                                     torch.tensor([2.3]))
+    value = torch.randn(32, 3, generator=torch.Generator().manual_seed(0))
+    with torch.autocast("cpu", torch.bfloat16), torch.no_grad():
+        answer = model(value)
+    assert answer.dtype == torch.float32
+    assert len(answer.unique()) > len(answer.bfloat16().unique())
 
 
 def test_only_columns_are_calculated_by_place() -> None:

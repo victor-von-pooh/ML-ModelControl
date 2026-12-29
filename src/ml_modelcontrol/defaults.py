@@ -329,8 +329,10 @@ def default_spec(
 
     出すものは, low と high に範囲を書くと, -1 から 1 ほどの値をモデルの最後で
     元の範囲に広げるので, 元の単位のまま学べる (範囲の外の値も出せる). 範囲を
-    書かないときは, 正解を平均 0, 標準偏差 1 ほどに標準化してから学び, 出した値
-    を元の範囲に戻して使う (平均 300, 幅 10 の正解は, そのままでは学べない)
+    書かないときは, 逆に幅を掛けて平均を足す op.Standardize を, 何も変えない値で
+    置く. 平均 300, 幅 10 の正解は, そのままでは学べない. 学習の前に, 正解の平均
+    と幅を fill で入れるか, 正解を平均 0, 標準偏差 1 ほどにそろえてから学び, 出し
+    た値を元の範囲に戻して使う
 
     座標が端から端まで動く間に値が何回も上下する課題 (細かい波や模様など) は,
     tanh では学べない. 座標の cycles に, 上下するおよその回数を書くと, 全結
@@ -444,6 +446,11 @@ def default_spec(
                 f"{part.name}_range", "op.ToRange", heads[part.name], low=low,
                 high=high
             )
+        else:
+            heads[part.name] = draft.add(
+                f"{part.name}_unstandard", "op.Standardize", heads[part.name],
+                **column_params(part), inverse=True
+            )
     spec = {
         "format_version": 1, "name": "default",
         "description": describe_parts(received, produced),
@@ -509,12 +516,34 @@ def enter_standard(draft: Draft, received: list[Part]) -> None:
     for part in received:
         if part.limits or part.cycles:
             continue
-        first = part.kind in CHANNEL_FIRST
-        sizes = [1, *part.shape]
-        size = sizes[1] if first else sizes[-1]
-        rest = {"trailing": len(part.shape) - 1} if first else {}
         put_first(draft, part, "standard", "op.Standardize",
-                  **({"size": size, **rest} if size > 1 else {}))
+                  **column_params(part))
+
+
+def column_params(part: Part) -> dict[str, int]:
+    """
+    平均と幅を, 列かチャンネルごとに持つ部品の引数を返す関数
+
+    Parameters
+    ----------
+    part: Part
+        受け取るものか, 出すもの
+
+    Returns
+    ----------
+    params: dict[str, int]
+        op.Standardize の size と trailing (1 つだけなら空)
+    """
+    first = part.kind in CHANNEL_FIRST
+    sizes = [1, *part.shape]
+    size = sizes[1] if first else sizes[-1]
+    if size == 1:
+        return {}
+    params = {"size": size}
+    if first:
+        params["trailing"] = len(part.shape) - 1
+
+    return params
 
 
 def put_first(
