@@ -186,14 +186,17 @@ def empty_text(cells: Cells) -> str:
         文
     """
     spread = spread_text(cells)
+    place, whole = ("点", "範囲の全ての点") if isinstance(cells, Points) else (
+        "マス", "全てのマス"
+    )
     if not spread:
-        text = "どのマスでも値になりませんでした。"
+        text = f"どの{place}でも値になりませんでした。"
     elif not cells.solid:
         text = f"値が等しくなる所がありません ({spread})。"
     elif (cells.values < 0).all():
-        text = f"全てのマスが条件を満たすので、形が決まりません ({spread})。"
+        text = f"{whole}が条件を満たすので、形が決まりません ({spread})。"
     else:
-        text = f"条件を満たすマスがありません ({spread})。"
+        text = f"条件を満たす{place}がありません ({spread})。"
 
     return text
 
@@ -369,7 +372,8 @@ def notes_of(
     broken = int(np.isnan(cells.gaps).sum())
     if broken:
         notes.append(
-            f"値にならないマスが {broken:,} 個あり、外とみなしました。"
+            f"値にならない{'点' if isinstance(cells, Points) else 'マス'}が "
+            f"{broken:,} 個あり、外とみなしました。"
         )
 
     return notes

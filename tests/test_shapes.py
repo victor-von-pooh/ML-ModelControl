@@ -166,6 +166,30 @@ def test_empty_shapes_are_told(relation: str, sign: int) -> None:
         shape_of(-gaps, {**PLATE, "relation": relation})
 
 
+def test_empty_ranges_are_told() -> None:
+    """
+    範囲を分けた点の値で形が決まらないときも, 理由を伝えることを確認する関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    hint = {**PLATE, "axes": [{"name": name, "low": 0, "high": 1}
+                              for name in "xy"]}
+    for values, words in (
+        (np.ones((5, 6)), "条件を満たす点がありません (左から右を引いた値は -1 "),
+        (-np.ones((5, 6)), "範囲の全ての点が条件を満たすので、形が決まりませ"),
+        (np.full((5, 6), math.nan), "どの点でも値になりませんでした。")
+    ):
+        with pytest.raises(ValueError) as caught:
+            shape_of(values, hint)
+        assert str(caught.value).startswith(words)
+
+
 def test_missing_and_even_values_are_told() -> None:
     """
     値にならない配列と, 等しい所の無い == の式の理由を伝えることを確認する関数
