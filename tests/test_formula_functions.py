@@ -6,6 +6,7 @@ from typing import Any, Callable
 
 import pytest
 import torch
+from torch import nn
 
 from ml_modelcontrol.formula.compute import compute, condition_numbers
 from ml_modelcontrol.formula.scope import Scope
@@ -1256,6 +1257,123 @@ def test_masked_rows_get_no_slope() -> None:
     for text in ("sum(logp(w, y))", "kl(w, w, y >= 0)"):
         value = value_at(text, {"w": wild, "y": LABELS})
         assert value.isfinite(), text
+
+
+def test_cross_entropy_without_counted_rows_is_zero() -> None:
+    """
+    数える位置が 1 つも無い ce は, 値も勾配も 0 になることを確かめる関数
+
+    1 つでもあれば, 値と勾配は PyTorch の CrossEntropyLoss と 1 ビットも違わない.
+    形の合わない番号は, 数える位置が無くても断る
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    for text in ("ce(L, 0 * y - 100)", "ce(L, reshape(0 * y - 100, 2, 5, 1))"):
+        values = samples()
+        value = value_at(text, values)
+        value.backward()
+        assert torch.equal(value.detach(), torch.zeros_like(value)), text
+        assert torch.equal(values["L"].grad, torch.zeros_like(values["L"]))
+    wild = torch.full((2, 5, 7), -torch.inf)
+    assert float(value_at("ce(w, y)", {"w": wild, "y": 0 * LABELS - 100})) == 0
+    with pytest.raises(FormulaError):
+        value_at("ce(L, 0 * y[:, 1:] - 100)", samples())
+
+    # 数える位置が 1 つだけの番号から, 全てにある番号まで
+    order = torch.randperm(LABELS.numel(), generator=torch.manual_seed(0))
+    for count in range(1, LABELS.numel() + 1):
+        index = torch.full((LABELS.numel(),), -100)
+        index[order[:count]] = order[:count] % 7
+        values = {**samples(), "k": index.reshape(LABELS.shape)}
+        value = value_at("ce(L, k)", values)
+        value.backward()
+        logits = values["L"].detach().clone().requires_grad_()
+        wanted = nn.CrossEntropyLoss()(logits.reshape(-1, 7), index)
+        wanted.backward()
+        assert torch.equal(value, wanted), count
+        assert torch.equal(values["L"].grad, logits.grad), count
+
+
+def test_groups_are_counted_one_by_one() -> None:
+    """
+    torch.vmap で何組かを同時に計算しても, 数える位置の無い組だけが 0 になり, ほかの
+    組の値が変わらないことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    logits = torch.randn(4, 5, 7, generator=torch.manual_seed(0))
+    index = torch.tensor([[1, 0, 6, 2, 2], [-100] * 5, [-100, 3, 4, -100, 5],
+                          [-100, -100, -100, -100, 1]])
+    each = torch.vmap(
+        lambda one, kind: value_at("ce(L, k)", {"L": one, "k": kind})
+    )(logits, index)
+    wanted = torch.stack([
+        nn.CrossEntropyLoss()(one, kind) if (kind >= 0).any()
+        else torch.tensor(0.0) for one, kind in zip(logits, index)
+    ])
+    assert torch.allclose(each, wanted, rtol=1e-5, atol=1e-6)
+    assert float(each[1]) == 0
+
+
+class Difference(nn.Module):
+    def forward(
+        self, logits: torch.Tensor, index: torch.Tensor
+    ) -> torch.Tensor:
+        """
+        番号と比べた cross entropy を, 式で計算する関数
+
+        Parameters
+        ----------
+        logits: torch.Tensor
+            点数
+        index: torch.Tensor
+            番号
+
+        Returns
+        ----------
+        loss: torch.Tensor
+            cross entropy
+        """
+        loss = value_at("ce(L, k)", {"L": logits, "k": index})
+
+        return loss
+
+
+@pytest.mark.parametrize("given", [LABELS, 0 * LABELS - 100],
+                         ids=["混ざる", "全て数えない"])
+def test_exported_cross_entropy_has_the_same_value(
+    given: torch.Tensor
+) -> None:
+    """
+    ce のある式を torch.export で書き出せて, 書き出すときに渡した番号によらず, 数え
+    る位置のある番号と無い番号の両方で同じ値になることを確かめる関数
+
+    Parameters
+    ----------
+    given: torch.Tensor
+        書き出すときに渡す番号
+
+    Returns
+    ----------
+    None
+    """
+    logits, model = samples()["L"], Difference()
+    exported = torch.export.export(model, (logits, given)).module()
+    for index in (LABELS, 0 * LABELS - 100):
+        assert torch.equal(exported(logits, index), model(logits, index))
+        assert exported(logits, index).isfinite()
 
 
 def test_parts_restore_the_matrix() -> None:

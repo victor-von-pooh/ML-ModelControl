@@ -1515,7 +1515,7 @@ def cross_entropy(logits: Any, target: Any) -> torch.Tensor:
     Returns
     ----------
     loss: torch.Tensor
-        平均の loss
+        数える所の loss の平均 (数える所が 1 つも無ければ, 勾配も 0 の 0)
 
     Raises
     ----------
@@ -1525,9 +1525,14 @@ def cross_entropy(logits: Any, target: Any) -> torch.Tensor:
     index = label_numbers("ce", target)
     if index.ndim == logits.ndim and index.shape[-1] == 1:
         index = index[..., 0]
-    loss = nn.CrossEntropyLoss()(
-        logits.reshape(-1, logits.shape[-1]), index.reshape(-1)
+    index = index.reshape(-1)
+    total = nn.CrossEntropyLoss(reduction="sum")(
+        logits.reshape(-1, logits.shape[-1]), index
     )
+
+    # 数える所が無いと, 0 個の平均で NaN になる. 値を見て分けると, torch.export で書
+    # き出せず, torch.vmap で組ごとに分けられないので, 割る数を 1 以上にする
+    loss = total / (index != IGNORED).sum().clamp(min=1)
 
     return loss
 
