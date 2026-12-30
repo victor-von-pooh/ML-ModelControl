@@ -9,6 +9,7 @@ from ml_modelcontrol.complex_units import load_complex_units
 from ml_modelcontrol.external import (
     load_geometric_units, load_huggingface_units
 )
+from ml_modelcontrol.large_convs import CLASSES
 from ml_modelcontrol.latents import load_latent_units
 from ml_modelcontrol.libraries import load_library_units
 from ml_modelcontrol.quantize import load_quantize_units
@@ -587,6 +588,10 @@ def load_builtin_units() -> None:
     load_huggingface_units()
     load_latent_units()
     load_library_units()
+
+    # 畳み込み層は, 大きい入力を分けて計算するクラスで組み立てる
+    for name, cls in CLASSES.items():
+        REGISTRY[name].builder = cls
 
 
 def torch_unit_classes() -> list[type]:
