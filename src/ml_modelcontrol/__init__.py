@@ -19,12 +19,13 @@ if TYPE_CHECKING:
     from ml_modelcontrol.pretrained import (
         LICENSE_STATUS_NAMES, UNKNOWN_REASON_NAMES, UNKNOWN_REASON_STEPS,
         classify_license, clear_pretrained_cache, file_weights_info,
-        hub_weights_info, pretrained_info
+        gated_error, hub_read_error, hub_weights_info, pretrained_info
     )
     from ml_modelcontrol.registry import describe_units, get_unit
     from ml_modelcontrol.spec import (
         dump_spec, embed_subgraph, list_examples, load_example, load_spec
     )
+    from ml_modelcontrol.stages import ModelLayers, model_layers
     from ml_modelcontrol.templates import (
         ARG_NAMES, TEMPLATE_ARGS, adapt_example, array_values, example_args
     )
@@ -39,6 +40,7 @@ SOURCES = {
     "KIND_NAMES": "defaults",
     "LICENSE_STATUS_NAMES": "pretrained",
     "LayerError": "external",
+    "ModelLayers": "stages",
     "SpecError": "model",
     "TEMPLATE_ARGS": "templates",
     "UNKNOWN_REASON_NAMES": "pretrained",
@@ -57,8 +59,10 @@ SOURCES = {
     "example_args": "templates",
     "export_python": "export",
     "file_weights_info": "pretrained",
+    "gated_error": "pretrained",
     "get_unit": "registry",
     "has_layers": "layers",
+    "hub_read_error": "pretrained",
     "hub_weights_info": "pretrained",
     "infer": "infer",
     "layer_features": "layers",
@@ -66,6 +70,7 @@ SOURCES = {
     "load_example": "spec",
     "load_spec": "spec",
     "measure_seen": "formula.seen",
+    "model_layers": "stages",
     "pretrained_info": "pretrained",
     "register_unit": "units",
     "register_units_from": "custom",
@@ -81,17 +86,18 @@ except metadata.PackageNotFoundError:
 
 __all__ = [
     "ARG_NAMES", "GraphModel", "KIND_NAMES", "LICENSE_STATUS_NAMES",
-    "LayerError", "SpecError", "TEMPLATE_ARGS", "UNKNOWN_REASON_NAMES",
-    "UNKNOWN_REASON_STEPS",
+    "LayerError", "ModelLayers", "SpecError", "TEMPLATE_ARGS",
+    "UNKNOWN_REASON_NAMES", "UNKNOWN_REASON_STEPS",
     "__version__",
     "adapt_example", "array_values", "build_model",
     "classify_license", "clear_pretrained_cache", "compare_seen",
     "default_spec", "describe_spec_units",
     "describe_units", "dump_spec", "embed_subgraph", "example_args",
-    "export_python", "file_weights_info",
-    "get_unit", "has_layers", "hub_weights_info", "infer", "layer_features",
+    "export_python", "file_weights_info", "gated_error",
+    "get_unit", "has_layers", "hub_read_error", "hub_weights_info", "infer",
+    "layer_features",
     "list_examples", "load_example",
-    "load_spec", "measure_seen",
+    "load_spec", "measure_seen", "model_layers",
     "pretrained_info", "register_unit", "register_units_from",
     "save_hub_settings", "validate"
 ]

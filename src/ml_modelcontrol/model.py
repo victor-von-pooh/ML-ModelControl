@@ -235,6 +235,11 @@ class GraphModel(nn.Module):
             str(name): tuple((item or {}).get("shape") or ())[1:]
             for name, item in spec["inputs"].items()
         }
+        # 定義の形の, 件数の軸の大きさ (形の無い入力は None)
+        self.input_counts = {
+            str(name): next(iter((item or {}).get("shape") or ()), None)
+            for name, item in spec["inputs"].items()
+        }
         self.outputs = {
             str(name): ref for name, ref in spec["outputs"].items()
         }
@@ -531,9 +536,11 @@ class GraphModel(nn.Module):
 
         return value
 
-    def run_node(self, name: str, values: dict[str, Any]) -> Any:
+    def node_inputs(
+        self, name: str, values: dict[str, Any]
+    ) -> tuple[list, dict[str, Any]]:
         """
-        1 つのノードを計算する関数
+        1 つのノードの部品に渡す値を集める関数
 
         *args より前のポートと位置だけのポートは位置で, 可変の数のポートは位置で並べ,
         それ以外のポートと呼び出すときの設定の値はキーワードで渡す
@@ -547,8 +554,8 @@ class GraphModel(nn.Module):
 
         Returns
         ----------
-        output: Any
-            部品の戻り値
+        given: tuple[list, dict[str, Any]]
+            位置で渡す値と, 名前を付けて渡す値
         """
         # ポートごとの入力元の値を集めて呼び出し
         # 位置で渡すポート (*args より前) は省略しても None を置き, 可変の数のポートは
@@ -567,16 +574,75 @@ class GraphModel(nn.Module):
                 args.append(items[0] if items else None)
             elif items:
                 kwargs[port.name] = items[0]
+
+        return args, kwargs
+
+    def call_node(self, name: str, args: list, kwargs: dict) -> Any:
+        """
+        1 つのノードの部品を, 集めた値で計算する関数
+
+        Parameters
+        ----------
+        name: str
+            ノードの名前
+        args: list
+            位置で渡す値
+        kwargs: dict
+            名前を付けて渡す値
+
+        Returns
+        ----------
+        output: Any
+            部品の戻り値
+        """
         # 部品の中のエラーへの, 起きたノードの名前の付加
         try:
             output = self.nodes[name](*args, **kwargs)
         except Exception as error:
-            if hasattr(error, "add_note"):
-                error.add_note(
-                    f"ノード {name} ({self.unit_names.get(name, '?')}) で起きた"
-                    "エラー"
-                )
+            self.note_error(name, error)
             raise
+
+        return output
+
+    def note_error(self, name: str, error: Exception) -> None:
+        """
+        部品の中のエラーに, 起きたノードの名前を付ける関数
+
+        Parameters
+        ----------
+        name: str
+            ノードの名前
+        error: Exception
+            エラー
+
+        Returns
+        ----------
+        None
+        """
+        if hasattr(error, "add_note"):
+            error.add_note(
+                f"ノード {name} ({self.unit_names.get(name, '?')}) で起きた"
+                "エラー"
+            )
+
+    def run_node(self, name: str, values: dict[str, Any]) -> Any:
+        """
+        1 つのノードを計算する関数
+
+        Parameters
+        ----------
+        name: str
+            ノードの名前
+        values: dict[str, Any]
+            入力と, 前に計算したノードの戻り値
+
+        Returns
+        ----------
+        output: Any
+            部品の戻り値
+        """
+        args, kwargs = self.node_inputs(name, values)
+        output = self.call_node(name, args, kwargs)
 
         return output
 
@@ -623,8 +689,26 @@ class GraphModel(nn.Module):
         # 入力を対応させ, ノードを順に計算
         values = self.bind_inputs(args, kwargs)
         self.run_order(self.order, values)
+        result = self.pick_outputs(values)
 
-        # 出力の取り出し
+        return result
+
+    def pick_outputs(
+        self, values: dict[str, Any]
+    ) -> Union[Any, dict[str, Any]]:
+        """
+        計算した値から, モデルの出力を取り出す関数
+
+        Parameters
+        ----------
+        values: dict[str, Any]
+            入力と, 計算したノードの戻り値
+
+        Returns
+        ----------
+        result: Union[Any, dict[str, Any]]
+            出力が 1 つならその値, 2 つ以上なら出力の名前ごとの値の辞書
+        """
         result = {
             name: self.resolve(values, parse_ref(ref))
             for name, ref in self.outputs.items()
