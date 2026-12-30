@@ -6,6 +6,7 @@ from typing import Any, Callable
 
 import pytest
 import torch
+from torch import nn
 
 from ml_modelcontrol.formula.compute import compute, condition_numbers
 from ml_modelcontrol.formula.scope import Scope
@@ -1256,6 +1257,73 @@ def test_masked_rows_get_no_slope() -> None:
     for text in ("sum(logp(w, y))", "kl(w, w, y >= 0)"):
         value = value_at(text, {"w": wild, "y": LABELS})
         assert value.isfinite(), text
+
+
+def test_cross_entropy_without_counted_rows_is_zero() -> None:
+    """
+    数える位置が 1 つも無い ce は, 値も勾配も 0 になることを確かめる関数
+
+    1 つでもあれば, 値と勾配は PyTorch の CrossEntropyLoss と 1 ビットも違わない.
+    形の合わない番号は, 数える位置が無くても断る
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    for text in ("ce(L, 0 * y - 100)", "ce(L, reshape(0 * y - 100, 2, 5, 1))"):
+        values = samples()
+        value = value_at(text, values)
+        value.backward()
+        assert torch.equal(value.detach(), torch.zeros_like(value)), text
+        assert torch.equal(values["L"].grad, torch.zeros_like(values["L"]))
+    wild = torch.full((2, 5, 7), -torch.inf)
+    assert float(value_at("ce(w, y)", {"w": wild, "y": 0 * LABELS - 100})) == 0
+    with pytest.raises(FormulaError):
+        value_at("ce(L, 0 * y[:, 1:] - 100)", samples())
+
+    # 数える位置が 1 つだけの番号から, 全てにある番号まで
+    order = torch.randperm(LABELS.numel(), generator=torch.manual_seed(0))
+    for count in range(1, LABELS.numel() + 1):
+        index = torch.full((LABELS.numel(),), -100)
+        index[order[:count]] = order[:count] % 7
+        values = {**samples(), "k": index.reshape(LABELS.shape)}
+        value = value_at("ce(L, k)", values)
+        value.backward()
+        logits = values["L"].detach().clone().requires_grad_()
+        wanted = nn.CrossEntropyLoss()(logits.reshape(-1, 7), index)
+        wanted.backward()
+        assert torch.equal(value, wanted), count
+        assert torch.equal(values["L"].grad, logits.grad), count
+
+
+def test_groups_without_counted_rows_are_computed_together() -> None:
+    """
+    torch.vmap で何組かを同時に計算しても, 数える位置の無い ce は 0 になることを
+    確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    logits = torch.randn(3, 4, 7)
+    index = torch.tensor([1, -100, 6, 0])
+    together = torch.vmap(
+        lambda one, kind: value_at("ce(L, k)", {"L": one, "k": kind}),
+        in_dims=(0, None)
+    )
+    assert torch.equal(together(logits, 0 * index - 100), torch.zeros(3))
+    wanted = torch.stack([nn.CrossEntropyLoss()(one, index)
+                          for one in logits])
+    assert torch.allclose(together(logits, index), wanted, rtol=1e-5,
+                          atol=1e-6)
 
 
 def test_parts_restore_the_matrix() -> None:

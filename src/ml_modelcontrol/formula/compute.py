@@ -1515,7 +1515,7 @@ def cross_entropy(logits: Any, target: Any) -> torch.Tensor:
     Returns
     ----------
     loss: torch.Tensor
-        平均の loss
+        数える所の loss の平均 (数える所が 1 つも無ければ, 勾配も 0 の 0)
 
     Raises
     ----------
@@ -1525,6 +1525,13 @@ def cross_entropy(logits: Any, target: Any) -> torch.Tensor:
     index = label_numbers("ce", target)
     if index.ndim == logits.ndim and index.shape[-1] == 1:
         index = index[..., 0]
+    if index.numel() * logits.shape[-1] == logits.numel() and (
+        all_hold(index == IGNORED)
+    ):
+        # 0 個の平均は NaN になり, 学習が止まる. 何も選ばない和にして, logits と
+        # のつながりを残す (0 を掛けると, 無限大の logits で NaN になるため)
+        loss = logits.reshape(-1)[:0].sum()
+        return loss
     loss = nn.CrossEntropyLoss()(
         logits.reshape(-1, logits.shape[-1]), index.reshape(-1)
     )
