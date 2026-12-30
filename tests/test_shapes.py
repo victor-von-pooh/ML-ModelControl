@@ -299,6 +299,36 @@ def test_numbered_cells_are_filled() -> None:
     )
 
 
+@pytest.mark.parametrize("low, high, width", [
+    # 外が 1, 中が -1 か -3. どちらも境目は, 値が 0 になる所
+    (-1, 1, 10), (-3, 1, 10.5),
+    # 中が 0 (3 個以上, のように等しいときも条件を満たす数)
+    (0, 1, 10)
+])
+def test_whole_numbers_keep_the_size(
+    low: int, high: int, width: float
+) -> None:
+    """
+    整数だけの配列でも, 形の大きさが, 値の変わる所と合うことを確認する関数
+
+    Parameters
+    ----------
+    low: int
+        条件を満たすマスの値
+    high: int
+        ほかのマスの値
+    width: float
+        取り出した形の幅
+
+    Returns
+    ----------
+    None
+    """
+    values = high + (low - high) * block((5, 15), (5, 15), size=(20, 20))
+    made = shape_of(values, {**PLATE, "relation": "<="})
+    assert made.found.sizes() == pytest.approx([width, width])
+
+
 def test_sentences_are_for_the_screen() -> None:
     """
     どの文も, 画面の句読点の決まりに合うことを確認する関数

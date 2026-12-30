@@ -80,7 +80,8 @@ class Cells:
             values = np.where(gaps == 0, np.float32(-0.5), np.float32(0.5))
         elif not self.solid:
             values = gaps
-        elif (gaps == np.round(gaps)).all():
+        elif (gaps == 0).any() and (gaps == np.round(gaps)).all():
+            # 0 も条件を満たす整数では, 0 と 1 の真ん中を面にする
             values = gaps - 0.5
         else:
             values = np.where(gaps == 0, -np.finfo(gaps.dtype).tiny, gaps)
