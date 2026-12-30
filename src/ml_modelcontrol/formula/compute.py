@@ -1525,16 +1525,14 @@ def cross_entropy(logits: Any, target: Any) -> torch.Tensor:
     index = label_numbers("ce", target)
     if index.ndim == logits.ndim and index.shape[-1] == 1:
         index = index[..., 0]
-    if index.numel() * logits.shape[-1] == logits.numel() and (
-        all_hold(index == IGNORED)
-    ):
-        # 0 個の平均は NaN になり, 学習が止まる. 何も選ばない和にして, logits と
-        # のつながりを残す (0 を掛けると, 無限大の logits で NaN になるため)
-        loss = logits.reshape(-1)[:0].sum()
-        return loss
-    loss = nn.CrossEntropyLoss()(
-        logits.reshape(-1, logits.shape[-1]), index.reshape(-1)
+    index = index.reshape(-1)
+    total = nn.CrossEntropyLoss(reduction="sum")(
+        logits.reshape(-1, logits.shape[-1]), index
     )
+
+    # 数える所が無いと, 0 個の平均で NaN になる. 値を見て分けると, torch.export で書
+    # き出せず, torch.vmap で組ごとに分けられないので, 割る数を 1 以上にする
+    loss = total / (index != IGNORED).sum().clamp(min=1)
 
     return loss
 

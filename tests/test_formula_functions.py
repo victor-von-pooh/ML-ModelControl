@@ -1300,10 +1300,10 @@ def test_cross_entropy_without_counted_rows_is_zero() -> None:
         assert torch.equal(values["L"].grad, logits.grad), count
 
 
-def test_groups_without_counted_rows_are_computed_together() -> None:
+def test_groups_are_counted_one_by_one() -> None:
     """
-    torch.vmap で何組かを同時に計算しても, 数える位置の無い ce は 0 になることを
-    確かめる関数
+    torch.vmap で何組かを同時に計算しても, 数える位置の無い組だけが 0 になり, ほかの
+    組の値が変わらないことを確かめる関数
 
     Parameters
     ----------
@@ -1313,17 +1313,67 @@ def test_groups_without_counted_rows_are_computed_together() -> None:
     ----------
     None
     """
-    logits = torch.randn(3, 4, 7)
-    index = torch.tensor([1, -100, 6, 0])
-    together = torch.vmap(
-        lambda one, kind: value_at("ce(L, k)", {"L": one, "k": kind}),
-        in_dims=(0, None)
-    )
-    assert torch.equal(together(logits, 0 * index - 100), torch.zeros(3))
-    wanted = torch.stack([nn.CrossEntropyLoss()(one, index)
-                          for one in logits])
-    assert torch.allclose(together(logits, index), wanted, rtol=1e-5,
-                          atol=1e-6)
+    logits = torch.randn(4, 5, 7, generator=torch.manual_seed(0))
+    index = torch.tensor([[1, 0, 6, 2, 2], [-100] * 5, [-100, 3, 4, -100, 5],
+                          [-100, -100, -100, -100, 1]])
+    each = torch.vmap(
+        lambda one, kind: value_at("ce(L, k)", {"L": one, "k": kind})
+    )(logits, index)
+    wanted = torch.stack([
+        nn.CrossEntropyLoss()(one, kind) if (kind >= 0).any()
+        else torch.tensor(0.0) for one, kind in zip(logits, index)
+    ])
+    assert torch.allclose(each, wanted, rtol=1e-5, atol=1e-6)
+    assert float(each[1]) == 0
+
+
+class Difference(nn.Module):
+    def forward(
+        self, logits: torch.Tensor, index: torch.Tensor
+    ) -> torch.Tensor:
+        """
+        番号と比べた cross entropy を, 式で計算する関数
+
+        Parameters
+        ----------
+        logits: torch.Tensor
+            点数
+        index: torch.Tensor
+            番号
+
+        Returns
+        ----------
+        loss: torch.Tensor
+            cross entropy
+        """
+        loss = value_at("ce(L, k)", {"L": logits, "k": index})
+
+        return loss
+
+
+@pytest.mark.parametrize("given", [LABELS, 0 * LABELS - 100],
+                         ids=["混ざる", "全て数えない"])
+def test_exported_cross_entropy_has_the_same_value(
+    given: torch.Tensor
+) -> None:
+    """
+    ce のある式を torch.export で書き出せて, 書き出すときに渡した番号によらず, 数え
+    る位置のある番号と無い番号の両方で同じ値になることを確かめる関数
+
+    Parameters
+    ----------
+    given: torch.Tensor
+        書き出すときに渡す番号
+
+    Returns
+    ----------
+    None
+    """
+    logits, model = samples()["L"], Difference()
+    exported = torch.export.export(model, (logits, given)).module()
+    for index in (LABELS, 0 * LABELS - 100):
+        assert torch.equal(exported(logits, index), model(logits, index))
+        assert exported(logits, index).isfinite()
 
 
 def test_parts_restore_the_matrix() -> None:
