@@ -4,7 +4,10 @@
 # 値は 1 マスの真ん中のものとみなし, 端のマスは外側の面まで同じ値が続くとみなす.
 # 立体では, 配列の軸を並びの順に x, y, z にする. 平面の形は, 画像として見たとき
 # と同じ向きになるように, 横を x, 縦を下からの y にする
-from typing import Optional, Sequence, Union
+#
+# 座標の範囲を等間隔に分けた点の値が並ぶ配列 (座標から答えるモデルの値など) では,
+# 軸を並びの順に x, y, z にし, 範囲のとおりの座標の形を取り出す
+from typing import NamedTuple, Optional, Sequence, Union
 
 import numpy as np
 
@@ -32,6 +35,13 @@ PROBES = 4_096
 NARROW, LEAST_KEPT = 64, 0.5
 
 
+class Span(NamedTuple):
+    # 点が並ぶ軸 1 つの, 座標の名前と, 範囲の下限と上限
+    name: str
+    low: float
+    high: float
+
+
 class Cells:
     # 式の左右の差が並ぶ配列と, 1 マスの大きさ
     def __init__(
@@ -40,10 +50,8 @@ class Cells:
     ):
         # 差の値 (条件を満たす側で負) を保存. 大きな配列でメモリを使い切らないよ
         # うに, 途中の値も 32 bit で持つ
-        self.gaps = np.asarray(gaps, dtype=np.float32)
+        self.gaps = self.turned(np.asarray(gaps, dtype=np.float32))
         self.flat = self.gaps.ndim == SIZES[OUTLINE]
-        if self.flat:
-            self.gaps = self.gaps[::-1].T
 
         # 比べる記号と, x, y, z の順の 1 マスの大きさを保存
         self.relation = relation
@@ -57,6 +65,24 @@ class Cells:
         )
         self.solid = relation != "==" or self.alike
         self.values = self.signed()
+
+    def turned(self, gaps: np.ndarray) -> np.ndarray:
+        """
+        平面の形の配列を, 横が x, 下からの縦が y の順に並べ直す関数
+
+        Parameters
+        ----------
+        gaps: np.ndarray
+            左右の差
+
+        Returns
+        ----------
+        gaps: np.ndarray
+            並べ直した値 (立体ならそのまま)
+        """
+        gaps = gaps[::-1].T if gaps.ndim == SIZES[OUTLINE] else gaps
+
+        return gaps
 
     def signed(self) -> np.ndarray:
         """
@@ -194,13 +220,115 @@ class Cells:
         share: float
             割合 (面や線だけの式と, 条件を満たすマスが無いときは 1)
         """
-        size = float((self.values < 0).sum() * np.prod(self.widths))
+        size = self.filled()
         if not self.solid or not size:
             return 1.0
         share = (float(found.areas().sum()) if self.flat
                  else found.volume()) / size
 
         return share
+
+    def filled(self) -> float:
+        """
+        条件を満たすマスの, 体積か面積の合計を返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        size: float
+            合計
+        """
+        size = float((self.values < 0).sum() * np.prod(self.widths))
+
+        return size
+
+
+class Points(Cells):
+    # 座標の範囲を等間隔に分けた点での, 式の左右の差が並ぶ配列
+    def __init__(
+        self, gaps: np.ndarray, relation: str, spans: Sequence[Span]
+    ):
+        # 軸ごとの範囲を保存. 1 マスは, 隣の点までの間
+        self.spans = [*spans]
+        super(Points, self).__init__(gaps, relation, [
+            (span.high - span.low) / (count - 1)
+            for span, count in zip(self.spans, np.shape(gaps))
+        ])
+
+    def turned(self, gaps: np.ndarray) -> np.ndarray:
+        """
+        配列をそのまま返す関数 (軸は, もう x, y, z の順に並ぶ)
+
+        Parameters
+        ----------
+        gaps: np.ndarray
+            左右の差
+
+        Returns
+        ----------
+        gaps: np.ndarray
+            同じ値
+        """
+        return gaps
+
+    def places(self, parts: int) -> list[np.ndarray]:
+        """
+        軸ごとの, 点の座標を返す関数
+
+        Parameters
+        ----------
+        parts: int
+            1 マスを分ける数 (分けないので使わない)
+
+        Returns
+        ----------
+        axes: list[np.ndarray]
+            範囲の下限から上限までの座標
+        """
+        axes = [np.linspace(span.low, span.high, count)
+                for span, count in zip(self.spans, self.gaps.shape)]
+
+        return axes
+
+    def grid(self) -> np.ndarray:
+        """
+        点ごとの値を返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        values: np.ndarray
+            軸ごとに並ぶ値. 条件を満たす側で負になる
+        """
+        return self.values
+
+    def filled(self) -> float:
+        """
+        条件を満たす点の周りの, 体積か面積の合計を返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        size: float
+            合計 (範囲の端の点の周りは, 範囲の内側だけを数える)
+        """
+        inside = (self.values < 0).astype(np.float64)
+        for count in inside.shape[::-1]:
+            shares = np.ones(count)
+            shares[[0, -1]] = 0.5
+            inside = inside @ shares
+        size = float(inside * np.prod(self.widths))
+
+        return size
 
 
 def neighbors(

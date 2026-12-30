@@ -5,7 +5,9 @@ from typing import Any, Mapping, NamedTuple, Union
 
 import numpy as np
 
-from ml_modelcontrol.shapes.cells import OUTLINE, SIZES, SURFACE, Cells
+from ml_modelcontrol.shapes.cells import (
+    OUTLINE, SIZES, SURFACE, Cells, Points, Span
+)
 from ml_modelcontrol.shapes.outlines import Outline
 from ml_modelcontrol.shapes.surfaces import Surface
 
@@ -74,7 +76,8 @@ def shape_of(values: np.ndarray, hint: Mapping[str, Any]) -> Shape:
         軸を持つ (先頭に長さ 1 のチャンネルの軸があってもよい)
     hint: Mapping[str, Any]
         form (SURFACE か OUTLINE), relation (式の比べる記号. == か不等号), cell
-        (x, y, z の順の 1 マスの大きさ. 無ければ全て 1)
+        (x, y, z の順の 1 マスの大きさ. 無ければ全て 1). 範囲を等間隔に分けた点の
+        値なら, cell の代わりに axes (配列の軸の順に, 座標の name, low, high)
 
     Returns
     ----------
@@ -106,7 +109,11 @@ def shape_of(values: np.ndarray, hint: Mapping[str, Any]) -> Shape:
         )
 
     # 形の取り出しと, 伝える文
-    cells = Cells(values, hint["relation"], hint.get("cell"))
+    cells: Cells = Points(values, hint["relation"], [
+        Span(axis["name"], axis["low"], axis["high"]) for axis in hint["axes"]
+    ]) if hint.get("axes") else Cells(
+        values, hint["relation"], hint.get("cell")
+    )
     if not cells.is_shaped():
         raise ValueError(f"{empty_text(cells)}ファイルは作れません。")
     grid = cells.grid()
@@ -248,7 +255,7 @@ def placed_text(cells: Cells) -> str:
     sizes = cells.values.shape
     widths = [*map(number_text, cells.widths)]
     cell = widths[0] if len({*widths}) == 1 else " x ".join(widths)
-    text = (
+    text = spans_text(cells) if isinstance(cells, Points) else (
         f"配列 (縦 {sizes[1]} x 横 {sizes[0]}) を画像と同じ向きに置き、横を x、縦"
         "を下からの y にしました。"
     ) if cells.flat else (
@@ -259,6 +266,30 @@ def placed_text(cells: Cells) -> str:
     if cells.alike:
         filling = "中を塗った形" if cells.flat else "中の詰まった立体"
         text += f"等しいマスの集まりを、{filling}にしています。"
+
+    return text
+
+
+def spans_text(cells: Points) -> str:
+    """
+    形を調べた座標の範囲の文を返す関数
+
+    Parameters
+    ----------
+    cells: Points
+        1 件の配列
+
+    Returns
+    ----------
+    text: str
+        文. 座標の名前が x, y, z と違えば, 対応も書く
+    """
+    ranges = "、".join(
+        f"{letter if span.name == letter else f'{letter} ({span.name})'} が "
+        f"{number_text(span.low)} から {number_text(span.high)}"
+        for letter, span in zip("xyz", cells.spans)
+    )
+    text = f"{ranges} の範囲を調べました。"
 
     return text
 
@@ -311,15 +342,16 @@ def notes_of(
     reached = any(inside.take(end, axis=axis).any()
                   for axis in range(inside.ndim) for end in (0, -1))
     closed = found.is_closed()
+    place = "範囲" if isinstance(cells, Points) else "配列"
     notes = []
     if cells.solid and reached:
         way = "直線で閉じました" if cells.flat else "平らな面でふさぎました"
-        notes.append(f"形が配列の端まで届いているので、端を{way}。")
+        notes.append(f"形が{place}の端まで届いているので、端を{way}。")
     elif not closed:
         notes.append(
-            "線が配列の端で切れていて、閉じた形になっていません。"
+            f"線が{place}の端で切れていて、閉じた形になっていません。"
             if cells.flat else
-            "面が配列の端で切れていて、閉じた立体になっていません。"
+            f"面が{place}の端で切れていて、閉じた立体になっていません。"
         )
     if cells.solid:
         sizes = found.areas() if cells.flat else found.pieces()

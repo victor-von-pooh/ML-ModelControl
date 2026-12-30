@@ -276,6 +276,55 @@ def test_notes_before_use() -> None:
     assert "線が配列の端で切れていて、閉じた形になっていません。" in told
 
 
+def test_points_keep_the_range(tmp_path: Path) -> None:
+    """
+    範囲を分けた点の値からは, 範囲のとおりの座標と大きさの形を取り出すことを確認す
+    る関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が渡す一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # x が 1.5, y が -1, 高さが 4 を真ん中とする, 半径 0.8 の玉
+    lines = [np.linspace(*ends) for ends in (
+        (0, 3, 31), (-2, 0, 21), (3, 5, 41)
+    )]
+    x, y, z = np.meshgrid(*lines, indexing="ij")
+    gaps = np.sqrt((x - 1.5) ** 2 + (y + 1) ** 2 + (z - 4) ** 2) - 0.8
+    axes = [{"name": name, "low": low, "high": high, "count": count}
+            for name, low, high, count in (
+                ("x", 0, 3, 31), ("y", -2, 0, 21), ("高さ", 3, 5, 41)
+            )]
+    made = shape_of(gaps, {"form": "surface", "relation": "<=", "axes": axes})
+    made.save(tmp_path / "a.stl")
+    volume, ends = read_stl(tmp_path / "a.stl")
+    assert volume == pytest.approx(4 / 3 * math.pi * 0.8 ** 3, rel=0.02)
+    assert ends == pytest.approx(
+        np.array([[0.7, -1.8, 3.2], [2.3, -0.2, 4.8]]), abs=0.01
+    )
+    assert made.sentences[1:-1] == [
+        "x が 0 から 3、y が -2 から 0、z (高さ) が 3 から 5 の範囲を調べました。"
+        "1 マスの大きさは 0.1 x 0.1 x 0.05 です。"
+    ]
+
+    # 平面の形は, 始めの軸が横になり, 上下を逆にしない. 端に届く形も伝える
+    made = shape_of(x[:, :, 0] - 1 - y[:, :, 0] / 2, {
+        "form": "outline", "relation": "<=", "axes": axes[:2]
+    })
+    assert made.found.areas().sum() == pytest.approx(1)
+    corners = np.concatenate([line.points for line in made.found.lines])
+    assert corners.max(axis=0) == pytest.approx([1, 0])
+    assert corners[corners[:, 0] > 0.9][:, 1].min() > -0.3
+    assert "形が範囲の端まで届いているので、端を直線で閉じました。" in (
+        made.sentences
+    )
+
+
 def test_numbered_cells_are_filled() -> None:
     """
     番号どうしを == で比べる配列は, 等しいマスの集まりを中の詰まった形にすることを
