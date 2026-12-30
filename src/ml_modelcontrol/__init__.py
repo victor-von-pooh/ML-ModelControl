@@ -10,9 +10,11 @@ if TYPE_CHECKING:
     from ml_modelcontrol.custom import register_units_from
     from ml_modelcontrol.defaults import KIND_NAMES, default_spec
     from ml_modelcontrol.export import export_python
+    from ml_modelcontrol.external import LayerError
     from ml_modelcontrol.formula.seen import compare_seen, measure_seen
     from ml_modelcontrol.hub import save_hub_settings
     from ml_modelcontrol.infer import infer
+    from ml_modelcontrol.layers import has_layers, layer_features
     from ml_modelcontrol.model import GraphModel, SpecError, build_model
     from ml_modelcontrol.pretrained import (
         LICENSE_STATUS_NAMES, UNKNOWN_REASON_NAMES, UNKNOWN_REASON_STEPS,
@@ -36,6 +38,7 @@ SOURCES = {
     "GraphModel": "model",
     "KIND_NAMES": "defaults",
     "LICENSE_STATUS_NAMES": "pretrained",
+    "LayerError": "external",
     "SpecError": "model",
     "TEMPLATE_ARGS": "templates",
     "UNKNOWN_REASON_NAMES": "pretrained",
@@ -55,8 +58,10 @@ SOURCES = {
     "export_python": "export",
     "file_weights_info": "pretrained",
     "get_unit": "registry",
+    "has_layers": "layers",
     "hub_weights_info": "pretrained",
     "infer": "infer",
+    "layer_features": "layers",
     "list_examples": "spec",
     "load_example": "spec",
     "load_spec": "spec",
@@ -76,7 +81,7 @@ except metadata.PackageNotFoundError:
 
 __all__ = [
     "ARG_NAMES", "GraphModel", "KIND_NAMES", "LICENSE_STATUS_NAMES",
-    "SpecError", "TEMPLATE_ARGS", "UNKNOWN_REASON_NAMES",
+    "LayerError", "SpecError", "TEMPLATE_ARGS", "UNKNOWN_REASON_NAMES",
     "UNKNOWN_REASON_STEPS",
     "__version__",
     "adapt_example", "array_values", "build_model",
@@ -84,7 +89,8 @@ __all__ = [
     "default_spec", "describe_spec_units",
     "describe_units", "dump_spec", "embed_subgraph", "example_args",
     "export_python", "file_weights_info",
-    "get_unit", "hub_weights_info", "infer", "list_examples", "load_example",
+    "get_unit", "has_layers", "hub_weights_info", "infer", "layer_features",
+    "list_examples", "load_example",
     "load_spec", "measure_seen",
     "pretrained_info", "register_unit", "register_units_from",
     "save_hub_settings", "validate"
