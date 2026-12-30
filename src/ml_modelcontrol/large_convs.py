@@ -82,8 +82,12 @@ def needs_split(
     ----------
     large: bool
         Mac の CPU で, 並べる値が ROOM より多ければ True. 端に 0 でない値を足すか,
-        窓より広く足す層と, 形や型の合わない入力は, PyTorch にそのまま任せる
+        窓より広く足す層と, 形や型の合わない入力は, PyTorch にそのまま任せる. モデル
+        を書き出すとき (torch.export など) も分けない. 分け方は入力の件数で決まる
+        ので, 分けると, 書き出したモデルが書き出したときの件数しか受け取れない
     """
+    if torch.compiler.is_compiling():
+        return False
     if not SPLITS or value.device.type != "cpu" or (
         value.dim() != layer.weight.dim() or value.dtype != layer.weight.dtype
         or value.shape[1] != layer.in_channels

@@ -117,8 +117,10 @@ def test_split_convolution_is_the_same(
         output.abs().square().sum().backward()
         results.append((output.detach(), value.grad, layer.weight.grad))
         assert bool(always) is (size == room)
+    # 分けると足す順が変わり, 丸めの差が出る (CI の PC で一番大きい差は 1.0967e-05).
+    # 初めの基準の 1e-5 では狭いので, 2e-5 まで許す
     for before, after in zip(*results):
-        torch.testing.assert_close(after, before)
+        torch.testing.assert_close(after, before, rtol=1.3e-6, atol=2e-5)
     if room == 1:
         assert set(always) == {1} and len(always) == (
             shape[0] * results[0][0].shape[2]
@@ -174,3 +176,24 @@ def test_built_model_splits_and_exports_plain_layers(
     assert list(model.state_dict()) == ["nodes.conv.weight", "nodes.conv.bias"]
     code = export_python(spec)
     assert "nn.Conv3d(" in code and "large_convs" not in code
+
+
+def test_exported_convolution_takes_any_count(
+    always: list[int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    書き出すときは分けない. 書き出したモデルは, 書き出したときと違う件数も受け取り,
+    元の層と同じ値を返す
+    """
+    monkeypatch.setattr(large_convs, "ROOM", 1)
+    layer = make_layer("nn.Conv2d", {"kernel_size": 3, "padding": 1}).eval()
+    exported = torch.export.export(
+        layer, (torch.randn(2, 4, 8, 7),),
+        dynamic_shapes=({0: torch.export.Dim("count", min=1, max=16)},)
+    ).module()
+    assert not always
+    for count in (1, 5):
+        value = torch.randn(count, 4, 8, 7)
+        torch.testing.assert_close(exported(value), layer(value), rtol=1e-4,
+                                   atol=1e-4)
+    assert always
