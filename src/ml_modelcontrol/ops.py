@@ -232,15 +232,13 @@ class FeatureMean(nn.Module):
         学習済みのモデルの本体が出す特徴を平均し, 1 件ごとに 1 本のベクトルに
         する関数
 
-        モデルを替えても同じ定義で読めるように, 平均を取る次元を入力の次元の
-        数から決める. ViT などの 3 次元 (バッチ, 系列, 隠れ層) は系列で,
-        ResNet などの 4 次元 (バッチ, チャンネル, 高さ, 幅) は高さと幅で
-        平均を取る
+        平均を取る次元は入力の次元の数から決める. 3 次元は系列で, 4 次元は
+        高さと幅で平均を取る
 
         Parameters
         ----------
         input: Optional[torch.Tensor]
-            本体の出力 (3 次元か 4 次元. None はモデルがその出力を持たない)
+            本体の出力 (3 次元か 4 次元)
 
         Returns
         ----------
@@ -250,8 +248,7 @@ class FeatureMean(nn.Module):
         Raises
         ----------
         ValueError
-            入力が None の場合と, 3 次元でも 4 次元でもない場合 (どの次元が
-            特徴かを決められない)
+            入力が None の場合と, 3 次元でも 4 次元でもない場合
         """
         # 特徴を出さないモデル (MaskFormer など) の案内
         if input is None:
@@ -313,8 +310,7 @@ class CumSum(nn.Module):
         """
         決めた次元で前から順に足していく関数 (累積和)
 
-        負にならない差を足していき, 下がらない並びを作るときなどに使う
-        (分位点が交わらない出し方)
+        下がらない並びを作るときなどに使う
 
         Parameters
         ----------
@@ -451,8 +447,7 @@ class Positions(nn.Module):
         ValueError
             入力が 1 次元以下の場合
         """
-        # 位置の番号をバッチの数だけ並べたテンソル (後の層が書き換えても
-        # よいように連続したメモリ)
+        # 位置の番号をバッチの数だけ並べたテンソル (連続したメモリ)
         if input.dim() < 2:
             raise ValueError(
                 "2 次元以上 (バッチ, 長さ, ...) の入力を入れてください。"
@@ -478,8 +473,7 @@ class Equal(nn.Module):
         """
         値が決めた値に等しい所を True にする関数
 
-        詰め物の番号 (0) から, 注意で見ない位置の目印 (nn.MultiheadAttention
-        の key_padding_mask) を作るのに使う
+        注意で見ない位置の目印 (key_padding_mask) を作るのに使う
 
         Parameters
         ----------
@@ -534,8 +528,7 @@ class Sine(nn.Module):
         """
         入力を frequency 倍してから, 要素ごとに sin を取る関数
 
-        座標を受け取る全結合の層の活性化関数に使うと, 値が細かく上下する波や
-        模様も学べる. 何回微分しても滑らかなので, 微分方程式の課題にも使える
+        座標を受け取る層の活性化関数や, 微分方程式の課題に使う
 
         Parameters
         ----------
@@ -564,8 +557,7 @@ class Scale(nn.Module):
         """
         入力に決めた定数を掛ける関数
 
-        対数分散を半分にする (0.5) ときや, 類似度を温度で割る (1 / 温度)
-        ときに使う
+        対数分散を半分にするときや, 類似度を温度で割るときに使う
 
         Parameters
         ----------
@@ -599,9 +591,7 @@ class Rescale(nn.Module):
         """
         low から high の値を, -1 から 1 の値に直す関数
 
-        範囲の外の値も, 切らずに同じ割合で直す. 座標や時刻を受け取るモデルの
-        先頭に置くと, 出力を元の座標で微分できるまま, 学びやすい範囲で計算
-        できる
+        範囲の外の値も, 切らずに同じ割合で直す
 
         Parameters
         ----------
@@ -626,21 +616,17 @@ class Standardize(nn.Module):
         # 親クラスのコンストラクタを呼び出す
         super(Standardize, self).__init__()
 
-        # 逆に, 幅を掛けて平均を足すかを保存 (モデルの出口で, 答えを元の単位に戻
-        # すときに使う)
+        # 逆に, 幅を掛けて平均を足すかを保存
         self.inverse = inverse
 
-        # 列かチャンネルごとの平均と幅を, 値をそのまま返す 0 と 1 で用意. 学習はし
-        # ないが, 重みのファイルに残す. 推論でも途中からの再開でも, 学習のときと
-        # 同じ値で計算できる
+        # 列かチャンネルごとの平均と幅を 0 と 1 で用意 (学習のときと同じ値で
+        # 計算できるように重みのファイルに残す)
         shape = [] if size is None else [size, *[1] * trailing]
         self.trailing = trailing
         self.register_buffer("mean", torch.zeros(shape))
         self.register_buffer("scale", torch.ones(shape))
 
-        # 平均と幅を決めたか (fill で入れたか, 保存した重みから読んだか). 学習の前
-        # に測って入れる側は, 決めてあれば測り直さない. 学習した重みはそのときの
-        # 平均と幅でしか正しい値を出さない
+        # 平均と幅を決めたか (決めてあれば測り直さない)
         self.settled = False
 
     @torch.no_grad()
@@ -648,14 +634,12 @@ class Standardize(nn.Module):
         """
         平均と幅を入れる関数
 
-        学習の前に, 学習に使う値から計算して入れる. 重みを学習した後に入れると,
-        同じ重みでも出す値が変わる
+        学習の前に, 学習に使う値から計算して入れる
 
         Parameters
         ----------
         mean: torch.Tensor
-            引く平均 (列かチャンネルの数だけ並べる. 1 つの数にそろえる部品では数
-            1 つ). 複素数を受け取るときは, 向きが変わらないように 0
+            引く平均 (列かチャンネルの数だけ並べる)
         scale: torch.Tensor
             割る幅 (mean と同じ形)
 
@@ -703,8 +687,7 @@ class Standardize(nn.Module):
         """
         列かチャンネルごとに, 平均を引いて幅で割る関数
 
-        平均 0, 幅 1 のままなら, 値は 1 つも変わらない. 複素数は平均が 0 なら
-        大きさだけが変わり, 向きは変わらない. inverse なら, 幅を掛けて平均を足す
+        inverse なら, 幅を掛けて平均を足す
 
         Parameters
         ----------
@@ -731,9 +714,7 @@ class Standardize(nn.Module):
                     f"{list(input.shape)})。"
                 )
         if self.inverse:
-            # 層が半精度で計算した値も, 平均と幅の精度で返す. 半精度では 300 の近
-            # くの刻みが 0.25 (bfloat16 では 2) で, 近い答えが同じ値になるため. 平
-            # 均が 1 つの数だと, 掛けて足すだけでは半精度のままになる
+            # 半精度では近い答えが同じ値になるので, 平均と幅の精度で返す
             kind = torch.promote_types(input.dtype, self.scale.dtype)
             return input.to(kind) * self.scale + self.mean
         output = (input - self.mean) / self.scale
@@ -766,10 +747,8 @@ class ToRange(nn.Module):
                 "ください。"
             )
 
-        # 真ん中の値と, 半分の幅を保存. 学習はしないが, 重みのファイルに残す.
-        # 範囲を広げずに学習した重みや, 別の範囲で学習した重みは重みの名前と
-        # 形が同じなので, 残さないと黙って読めてしまい, 出力だけが何倍にも
-        # なる. ML-Found は方策の標準偏差に action_scale を掛ける
+        # 真ん中の値と半分の幅を保存 (別の範囲で学習した重みを黙って読まない
+        # ように重みのファイルに残す. ML-Found は action_scale を使う)
         center, scale = (bottom + top) / 2, (top - bottom) / 2
         if not listed:
             center, scale = center[0], scale[0]
@@ -780,16 +759,13 @@ class ToRange(nn.Module):
         """
         -1 から 1 の値を, low から high の値に広げる関数
 
-        -1 から 1 の外の値も, 切らずに同じ割合で広げる. モデルの最後に置くと,
-        出力の範囲が要素ごとに何桁も違っていても, 手前の層は -1 から 1 ほどの
-        値を出すだけで済む (例: 力と角度を一緒に出す方策). 片方でも端の無
-        い要素はそのまま返す (もう片方の端も使わない)
+        -1 から 1 の外の値も, 切らずに同じ割合で広げる. 片方でも端の無い
+        要素はそのまま返す
 
         Parameters
         ----------
         input: torch.Tensor
-            広げるテンソル. low と high に並びを書いたときは, 最後の次元が
-            その要素
+            広げるテンソル (low と high を並べたときは最後の次元がその要素)
 
         Returns
         ----------
@@ -828,9 +804,7 @@ class Chunk(nn.Module):
         """
         決めた次元を chunks 個に等分し, index 番目を取り出す関数
 
-        出力ポートは部品ごとに決まっているので, 分けた全てを返さず 1 つだけを
-        返す. VAE の符号化器の出力から平均 (index 0) と対数分散 (index 1)
-        を取り出すときなどに使う
+        分けた全てではなく 1 つだけを返す (VAE の平均と対数分散など)
 
         Parameters
         ----------
@@ -885,8 +859,7 @@ class CheckSize(nn.Module):
         高さ, 幅, 長さが multiple で割り切れるかを確かめ, 値はそのまま返す
         関数
 
-        縮めてから元の大きさに戻すモデルの先頭に置く. 割り切れないと, 戻した
-        値の大きさが入力と違ってしまう
+        縮めてから元の大きさに戻すモデルの先頭に置く
 
         Parameters
         ----------
@@ -961,8 +934,7 @@ class MatMul(nn.Module):
         """
         2 つの入力の行列の積を取る関数 (torch.matmul と同じ規則)
 
-        2 つの埋め込みの類似度の表 ((N, D) と (D, M) から (N, M)) などに
-        使う. 右の入力の転置は op.Transpose で行う
+        2 つの埋め込みの類似度の表などに使う (右の転置は op.Transpose)
 
         Parameters
         ----------
@@ -1020,10 +992,8 @@ class SinusoidalEmbedding(nn.Module):
         """
         時刻 (位置) の値を, 周期の違う cos と sin を並べた埋め込みにする関数
 
-        拡散モデルの時刻の埋め込みに使う. 前半が cos, 後半が sin で,
-        周波数は 1 から 1 / max_period に向けて等比で並べる (1 / max_period
-        は含まない). 出力は入力の型に依らず float32 (embedding_dim が奇数の
-        場合は最後に 0 を 1 列足す)
+        拡散モデルの時刻の埋め込みに使う. 前半が cos, 後半が sin で, 周波数は
+        1 から 1 / max_period に向けて等比で並べる
 
         Parameters
         ----------
@@ -1065,9 +1035,8 @@ class Reparameterize(nn.Module):
         """
         平均と対数分散から, 再パラメータ化で潜在変数を引く関数 (VAE)
 
-        z = mu + exp(logvar / 2) * eps (eps は標準正規分布の乱数) で,
-        勾配は mu と logvar に流れる. 評価の形 (eval()) では,
-        sample_in_eval が False なら乱数を引かずに mu を返す
+        z = mu + exp(logvar / 2) * eps で, 評価の形では sample_in_eval が
+        False なら mu を返す
 
         Parameters
         ----------
@@ -1107,15 +1076,13 @@ class PeriodicResize(nn.Module):
         """
         端がつながる格子の値を, 別の細かさの格子の値に線形補間で直す関数
 
-        i 番目の点は軸の長さを 1 としたときの i / 点の数 の位置にあるとみな
-        し, 最後の点の先は最初の点につなぐ. 学習と違う細かさの入力を, 学習の
+        最後の点の先は最初の点につなぐ. 学習と違う細かさの入力を, 学習の
         細かさに直すときに使う
 
         Parameters
         ----------
         input: torch.Tensor
-            (バッチ, チャンネル, 空間...) のテンソル. 空間の軸の数は size と同
-            じ
+            (バッチ, チャンネル, 空間...) のテンソル (軸の数は size と同じ)
 
         Returns
         ----------
@@ -1160,15 +1127,14 @@ class PeriodicResizeLike(nn.Module):
         端がつながる格子の値を, like と同じ細かさの格子の値に線形補間で直す
         関数
 
-        点の位置の決め方は op.PeriodicResize と同じ. 学習の細かさで計算した
-        値を, 受け取った入力の細かさに戻すときに使う
+        点の位置の決め方は op.PeriodicResize と同じ
 
         Parameters
         ----------
         input: torch.Tensor
             (バッチ, チャンネル, 空間...) のテンソル
         like: torch.Tensor
-            空間の大きさを合わせる相手 (値は使わない). 軸の数は input と同じ
+            空間の大きさを合わせる相手 (軸の数は input と同じ)
 
         Returns
         ----------

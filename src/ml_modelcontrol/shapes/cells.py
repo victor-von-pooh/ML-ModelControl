@@ -1,12 +1,9 @@
-# 3 つの軸を持つ配列 (モデルが出す立体や, 入力データの置き方を求めた密度の表など) から立
-# 体の表面を, 縦と横の 2 つの軸を持つ配列から平面の形の輪郭を取り出す部分
+# 3 つの軸を持つ配列から立体の表面を, 2 つの軸を持つ配列から平面の形の輪郭を取り
+# 出す部分
 #
-# 値は 1 マスの真ん中のものとみなし, 端のマスは外側の面まで同じ値が続くとみなす.
-# 立体では, 配列の軸を並びの順に x, y, z にする. 平面の形は画像として見たとき
-# と同じ向きになるように, 横を x, 縦を下からの y にする
-#
-# 座標の範囲を等間隔に分けた点の値が並ぶ配列 (座標から答えるモデルの値など) では,
-# 軸を並びの順に x, y, z にし, 範囲のとおりの座標の形を取り出す
+# 値は 1 マスの真ん中のものとみなす. 立体では配列の軸を並びの順に x, y, z にし,
+# 平面の形は横を x, 縦を下からの y にする. 座標の範囲を等間隔に分けた点の値が並
+# ぶ配列でも, 軸を並びの順に x, y, z にする
 from typing import NamedTuple, Optional, Sequence, Union
 
 import numpy as np
@@ -14,24 +11,22 @@ import numpy as np
 from ml_modelcontrol.shapes.outlines import Outline, outline_of
 from ml_modelcontrol.shapes.surfaces import Surface, surface_of
 
-# 取り出す形の種類 (立体の表面, 平面の形の輪郭) と, 種類ごとの配列の軸の数
+# 取り出す形の種類と, 種類ごとの配列の軸の数
 SURFACE, OUTLINE = "surface", "outline"
 SIZES = {SURFACE: 3, OUTLINE: 2}
 
-# 細い所のある配列で, 1 マスを分ける数と, 分けた後の軸 1 つの長さの上限. 1 マスか
-# 2 マスの棒は角が丸くなって大きく細るので, 間の値を比例で補ってから取り出す
+# 細い所のある配列で, 1 マスを分ける数と, 分けた後の軸 1 つの長さの上限 (細い棒
+# は角が丸くなって大きく細るため)
 FINER, MOST_CELLS = 3, 256
 
-# 取り出した形の体積と, 条件を満たすマスの体積の合計との差がこの割合を超えたら, 分け
-# て取り出し直す
+# 取り出した形と, 条件を満たすマスの体積の差がこの割合を超えたら, 分け直す
 UNEVEN = 0.05
 
-# 番号 (分類の結果など) の配列かを調べるときに, 軸ごとに選ぶマスの数
+# 番号の配列かを調べるときに, 軸ごとに選ぶマスの数
 PROBES = 4_096
 
-# 整数を番号とみなす, 値の幅の上限と, 隣も同じ値になる割合の下限. 桁の大きい値
-# (Pa で書いた応力など) も, 小数の桁が足りずに全て整数になるが, 幅は広く, 隣とは違
-# う値になる
+# 整数を番号とみなす, 値の幅の上限と, 隣も同じ値になる割合の下限 (桁の大きい値
+# も小数の桁が足りずに整数になるため)
 NARROW, LEAST_KEPT = 64, 0.5
 
 
@@ -48,8 +43,7 @@ class Cells:
         self, gaps: np.ndarray, relation: str,
         widths: Optional[Sequence[float]] = None
     ):
-        # 差の値 (条件を満たす側で負) を保存. 大きな配列でメモリを使い切らないよ
-        # うに, 途中の値も 32 bit で持つ
+        # 差の値 (条件を満たす側で負) を保存. 途中の値も 32 bit で持つ
         self.gaps = self.turned(np.asarray(gaps, dtype=np.float32))
         self.flat = self.gaps.ndim == SIZES[OUTLINE]
 
@@ -58,8 +52,7 @@ class Cells:
         self.widths = tuple(widths or (1,) * self.gaps.ndim)
         self.axes = self.places(1)
 
-        # 中の詰まった形か (不等号の式か). 番号どうしを == で比べる式 (分類の結果
-        # など) も, 等しいマスの集まりを中の詰まった形にする
+        # 中の詰まった形か. 番号どうしを == で比べる式も中の詰まった形にする
         self.alike = relation == "==" and is_numbered(
             self.gaps, *neighbors(self.gaps, PROBES)
         )
@@ -78,7 +71,7 @@ class Cells:
         Returns
         ----------
         gaps: np.ndarray
-            並べ直した値 (立体ならそのまま)
+            並べ直した値
         """
         gaps = gaps[::-1].T if gaps.ndim == SIZES[OUTLINE] else gaps
 
@@ -88,8 +81,7 @@ class Cells:
         """
         条件を満たすマスで必ず負になる値を返す関数
 
-        差が 0 のマスも条件を満たすが, 面を取り出す部分は負の値だけを中とみな
-        す
+        差が 0 のマスも条件を満たすが, 面を取り出す部分は負だけを中とみなす
 
         Parameters
         ----------
@@ -118,8 +110,8 @@ class Cells:
         """
         形が決まるかを, 面を取り出す前に返す関数
 
-        外側にも 1 マス分を足して取り出すので, 条件を満たすマスと満たさないマス
-        の両方があれば, 境目に必ず面ができる
+        外側にも 1 マス分を足すので, 満たすマスと満たさないマスの両方があれば,
+        境目に必ず面ができる
 
         Parameters
         ----------
@@ -147,7 +139,7 @@ class Cells:
         Returns
         ----------
         axes: list[np.ndarray]
-            端の面と, マスの真ん中から次の真ん中までを分けた点の座標
+            端の面と, マスの真ん中どうしの間を分けた点の座標
         """
         axes = [
             np.concatenate([[0], np.linspace(
@@ -162,8 +154,7 @@ class Cells:
         """
         格子の点ごとの値を返す関数
 
-        取り出した形の体積が, 条件を満たすマスの合計と違うときは, 1 マスを分けた
-        格子に替える
+        体積が条件を満たすマスの合計と違うときは, 1 マスを分けた格子に替える
 
         Parameters
         ----------
@@ -218,7 +209,7 @@ class Cells:
         Returns
         ----------
         share: float
-            割合 (面や線だけの式と, 条件を満たすマスが無いときは 1)
+            割合
         """
         size = self.filled()
         if not self.solid or not size:
@@ -247,7 +238,7 @@ class Cells:
 
 
 class Points(Cells):
-    # 座標の範囲を等間隔に分けた点での, 式の左右の差が並ぶ配列
+    # 座標の範囲を等間隔に分けた点での, 左右の差が並ぶ配列
     def __init__(
         self, gaps: np.ndarray, relation: str, spans: Sequence[Span]
     ):
@@ -281,7 +272,7 @@ class Points(Cells):
         Parameters
         ----------
         parts: int
-            1 マスを分ける数 (分けないので使わない)
+            1 マスを分ける数 (使わない)
 
         Returns
         ----------
@@ -319,7 +310,7 @@ class Points(Cells):
         Returns
         ----------
         size: float
-            合計 (範囲の端の点の周りは, 範囲の内側だけを数える)
+            合計
         """
         inside = (self.values < 0).astype(np.float64)
         for count in inside.shape[::-1]:
@@ -347,7 +338,7 @@ def neighbors(
     Returns
     ----------
     pairs: tuple[np.ndarray, np.ndarray]
-        選んだマスの値と, どれか 1 つの軸で次のマスの値
+        選んだマスの値と, 次のマスの値
     """
     draws = np.random.default_rng(0)
     first, second = [], []
@@ -364,7 +355,7 @@ def is_numbered(
     gaps: np.ndarray, first: np.ndarray, second: np.ndarray
 ) -> bool:
     """
-    比べる値の差が, 場所ごとに決まる番号 (分類の結果など) の差かを返す関数
+    比べる値の差が, 場所ごとに決まる番号の差かを返す関数
 
     Parameters
     ----------
@@ -378,14 +369,12 @@ def is_numbered(
     Returns
     ----------
     numbered: bool
-        全ての値が整数で, 値の幅が狭いか, 隣も同じ値なら True (値にならない所
-        があれば False)
+        全ての値が整数で, 値の幅が狭いか, 隣も同じ値なら True
     """
     if not (gaps == np.round(gaps)).all():
         return False
 
-    # 外側を 0 にした応力のように, 1 つの値だけが広く続くこともあるので, 割合は値
-    # の種類ごとに求めて平均する
+    # 1 つの値だけが広く続くこともあるので, 割合は値の種類ごとに平均する
     kinds = np.unique(first, return_inverse=True)[1]
     shares = np.bincount(kinds, first == second) / np.bincount(kinds)
     numbered = bool(np.ptp(gaps) <= NARROW or shares.mean() >= LEAST_KEPT)
@@ -412,7 +401,7 @@ def finer(values: np.ndarray, axis: int) -> np.ndarray:
     values = np.moveaxis(values, axis, 0)
     first, last = values[:-1], values[1:]
 
-    # 元の値はそのまま使う (隣が値にならないマスでも, 値が消えないように)
+    # 元の値はそのまま使う (隣が値にならないマスでも消えないように)
     parts = [first, *(first + (last - first) * part / FINER
                       for part in range(1, FINER))]
     joined = np.stack(parts, axis=1).reshape(-1, *values.shape[1:])

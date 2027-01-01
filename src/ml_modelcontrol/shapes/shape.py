@@ -1,5 +1,4 @@
-# 1 件の配列から取り出した立体か平面の形に, 大きさと, 使う前に知っておくことの文を
-# 添える部分. 文は推論の結果の画面に出る
+# 取り出した立体か平面の形に, 大きさと注意の文を添える部分 (文は画面に出る)
 from pathlib import Path
 from typing import Any, Mapping, NamedTuple, Union
 
@@ -14,11 +13,10 @@ from ml_modelcontrol.shapes.surfaces import Surface
 # 形の種類ごとの, 書くファイルの拡張子
 SUFFIXES = {SURFACE: ".stl", OUTLINE: ".dxf"}
 
-# 形を取り出せる配列の, 値の数の上限. 途中の計算に使うメモリが 2 GB ほどに収まる数
+# 形を取り出せる配列の, 値の数の上限 (メモリが 2 GB ほどに収まる数)
 MOST_VALUES = 64_000_000
 
-# 取り出した形の体積と, 条件を満たすマスの体積の合計との差が, この割合を超えたら伝
-# える
+# 取り出した形と, 条件を満たすマスの体積の差がこの割合を超えたら伝える
 TOLD = 0.1
 
 
@@ -72,12 +70,14 @@ def shape_of(values: np.ndarray, hint: Mapping[str, Any]) -> Shape:
     Parameters
     ----------
     values: np.ndarray
-        式の左右の差. 条件を満たす側で負になる. 立体なら 3 つ, 平面の形なら 2 つの
-        軸を持つ (先頭に長さ 1 のチャンネルの軸があってもよい)
+        式の左右の差 (条件を満たす側で負). 立体なら 3 つ, 平面の形なら 2 つの軸
     hint: Mapping[str, Any]
-        form (SURFACE か OUTLINE), relation (式の比べる記号. == か不等号), cell
-        (x, y, z の順の 1 マスの大きさ. 無ければ全て 1). 範囲を等間隔に分けた点の
-        値なら, cell の代わりに axes (配列の軸の順に, 座標の name, low, high)
+        次のキーを持つ辞書
+
+        - form: SURFACE か OUTLINE
+        - relation: 式の比べる記号 (== か不等号)
+        - cell: x, y, z の順の 1 マスの大きさ
+        - axes: 点の値なら, cell の代わりに書く座標の name, low, high
 
     Returns
     ----------
@@ -87,8 +87,7 @@ def shape_of(values: np.ndarray, hint: Mapping[str, Any]) -> Shape:
     Raises
     ----------
     ValueError
-        配列の軸の数が合わない場合, 大きすぎる場合, 形が決まらない場合 (文は画面
-        に出る)
+        配列の軸の数が合わない, 大きすぎる, 形が決まらない場合
     """
     # チャンネルの軸を除いて, 形の軸だけにそろえる
     values, count = np.asarray(values), SIZES[hint["form"]]
@@ -158,7 +157,7 @@ def spread_text(cells: Cells) -> str:
     Returns
     ----------
     text: str
-        文 (値になるマスが無ければ空)
+        文 (無ければ空)
     """
     held = cells.gaps[np.isfinite(cells.gaps)]
     if not len(held):
@@ -210,12 +209,12 @@ def size_text(found: Union[Surface, Outline], solid: bool) -> str:
     found: Union[Surface, Outline]
         取り出した面か輪郭
     solid: bool
-        中の詰まった形か (面や線だけの式でないか)
+        中の詰まった形か
 
     Returns
     ----------
     text: str
-        文. 閉じていない形では, 体積や面積を書かない
+        文
     """
     if isinstance(found, Outline):
         areas, (width, height) = found.areas(), found.sizes()
@@ -285,7 +284,7 @@ def spans_text(cells: Points) -> str:
     Returns
     ----------
     text: str
-        文. 座標の名前が x, y, z と違えば, 対応も書く
+        文
     """
     ranges = "、".join(
         f"{letter if span.name == letter else f'{letter} ({span.name})'} が "
@@ -383,8 +382,7 @@ def pieces_of(sizes: np.ndarray, flat: bool) -> list[str]:
     """
     いくつに分かれているかと, 中の空洞の数の文を返す関数
 
-    離れた塊があると, 1 つの部品として作れない. 図では, 小さい塊や中の空洞に気付け
-    ない
+    離れた塊があると, 1 つの部品として作れない
 
     Parameters
     ----------
@@ -396,7 +394,7 @@ def pieces_of(sizes: np.ndarray, flat: bool) -> list[str]:
     Returns
     ----------
     texts: list[str]
-        文 (1 つの塊で, 空洞が無ければ空)
+        文 (無ければ空)
     """
     texts, held = [], sizes[sizes > 0]
     part, amount = ("形", "面積") if flat else ("塊", "体積")

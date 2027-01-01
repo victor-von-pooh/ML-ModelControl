@@ -22,7 +22,7 @@ OFFLINE_VALUES = {
 
 @dataclass
 class ClassSource:
-    # ライブラリの名前 (入っているかの確認), クラスを集めるモジュール
+    # ライブラリの名前と, クラスを集めるモジュール
     package: str
     module: str
 
@@ -34,8 +34,7 @@ class ClassSource:
     # 書き出すコードでモジュールに付ける別名 (tv_ops など)
     alias: str
 
-    # 同じ頭の他のモジュールと名前が重なる場合に挟む名前 (enhance など.
-    # kornia.enhance.Normalize のようにする)
+    # 同じ頭の他のモジュールと名前が重なる場合に挟む名前 (enhance など)
     sub: str
 
     # ライブラリが無い場合も一覧に出す, よく使う部品
@@ -124,12 +123,12 @@ UNAVAILABLE_CLASSES = {
     )
 }
 
-# 部品ごとの, 学習済みの重みを読む引数の「読まない」値 (共通の名前以外)
+# 部品ごとの, 学習済みの重みを読む引数の「読まない」値
 CLASS_OFFLINE = {
     "monai.HoVerNet": {"pretrained_url": None}
 }
 
-# ライブラリごとの, 入れる方法の案内 (pip の任意の依存の名前)
+# ライブラリごとの, 入れる方法の案内
 EXTRAS = {
     "torchvision": "torchvision", "timm": "timm", "torchaudio": "torchaudio",
     "einops": "einops", "kornia": "kornia", "monai": "monai",
@@ -235,11 +234,11 @@ def import_quietly(name: str) -> tuple[Any, str]:
     Returns
     ----------
     module: Any
-        読み込んだモジュール, 読み込めない場合は None
+        読み込んだモジュール
     reason: str
-        読み込めない場合の理由, 読み込めた場合は空
+        読み込めない場合の理由
     """
-    # ライブラリが無い場合と, 読み込みで失敗した場合 (バージョンの食い違いなど)
+    # ライブラリが無い場合と, 読み込みで失敗した場合
     package = name.split(".")[0]
     if not has_module(package):
         extra = EXTRAS.get(package, package)
@@ -276,7 +275,7 @@ def skipped_class(name: str, cls: Any) -> bool:
     skipped: bool
         部品にしない場合は True
     """
-    # nn.Module のクラス以外, 抽象クラス, 土台と入れ物, 別名は除外
+    # nn.Module のクラス以外, 抽象クラス, 土台, 入れ物, 別名は除外
     skipped = (
         not inspect.isclass(cls) or not issubclass(cls, nn.Module)
         or name != cls.__name__ or name.startswith("_")
@@ -342,7 +341,7 @@ def register_class(
     source: str
         出どころ (ライブラリの名前)
     code_name: str
-        書き出すコードで作る式に使う名前 (tv_ops.DeformConv2d など)
+        書き出すコードで使う名前
     code_import: str
         書き出すコードの import の行
     notes: Optional[dict] = None
@@ -353,7 +352,7 @@ def register_class(
     spec: UnitSpec
         登録した部品
     """
-    # シグネチャから引数とポートを取り出し, 重みを読む引数を推定のために記録
+    # シグネチャから引数とポートを取り出し, 重みを読む引数を記録
     params, extra = params_from_init(cls)
     inputs, forward_params = ports_from_forward(cls)
     offline = {
@@ -371,16 +370,13 @@ def register_class(
     apply_notes(spec, notes or {})
     describe_params(spec, cls)
 
-    # Kornia の数の組の引数は, 型ヒントと違い数 1 つも受け取るものが多いので,
-    # 数も受け付ける (正しい値を確認でエラーにしないため)
+    # Kornia の数の組の引数は数 1 つも受け取るので, 数も受け付ける
     if source == "kornia":
         for param in spec.params:
             if param.types == ["list"]:
                 param.types = ["list", "float"]
 
-    # 関数やテンソルを引数に取るクラスと, 辞書の入力を取るクラス
-    # (異種グラフの層など) は今は対象外 (部品の引数は定義に部品と引数を
-    # 書く)
+    # 関数やテンソルを引数に取るクラスと, 辞書の入力を取るクラスは対象外
     if needs_module(cls):
         spec.available = False
         spec.reason = (
@@ -437,9 +433,7 @@ def load_class_source(item: ClassSource) -> None:
     """
     ライブラリのモジュールのクラスを集めて, 部品として登録する関数
 
-    ライブラリが無い場合は, よく使う部品を使えないものとして登録する.
-    同じ頭の名前が他のモジュールで登録済みの場合は, 頭の後ろにモジュール
-    の名前を挟む (kornia.enhance.Normalize など)
+    ライブラリが無い場合は, よく使う部品を使えないものとして登録する
 
     Parameters
     ----------
@@ -450,7 +444,7 @@ def load_class_source(item: ClassSource) -> None:
     ----------
     None
     """
-    # 読み込めない場合は, よく使う部品を理由付きで使えないものにして終了
+    # 読み込めない場合は, よく使う部品を使えないものにして終了
     module, reason = import_quietly(item.module)
     if module is None:
         for name in item.common:
@@ -462,8 +456,7 @@ def load_class_source(item: ClassSource) -> None:
                 )
         return
 
-    # 公開された名前のクラスを順に登録 (取り出せないクラスは除外)
-    # 同じ頭の他のモジュールで登録済みの名前は, モジュールの名前を挟む
+    # 公開された名前のクラスを順に登録 (登録済みの名前はモジュールの名前を挟む)
     parent, _, leaf = item.module.rpartition(".")
     code_import = (
         f"from {parent} import {leaf} as {item.alias}" if parent
@@ -545,8 +538,8 @@ def make_torchvision_builder(models: Any) -> Callable[..., nn.Module]:
         """
         モデルの名前と引数からモデルを作る関数
 
-        形の推定で加える weights_backbone=None は, その引数を持つモデル
-        (検出と領域分割のモデル) にだけ渡す
+        形の推定で加える weights_backbone=None は, その引数を持つモデルに
+        だけ渡す
 
         Parameters
         ----------
@@ -630,8 +623,7 @@ def make_torchvision_checker(
     models: Any
 ) -> Callable[[dict], list[tuple[str, str]]]:
     """
-    tv.Model の学習済みの重みとクラスの数の組み合わせを確かめる関数を作る
-    関数
+    tv.Model の重みとクラスの数の組み合わせを確かめる関数を作る関数
 
     Parameters
     ----------
@@ -655,9 +647,9 @@ def make_torchvision_checker(
         Returns
         ----------
         found: list[tuple[str, str]]
-            エラーの場所と説明の組 (エラーが無ければ空)
+            エラーの場所と説明の組
         """
-        # 重みの情報 (ネットワークを使わずに読める) のクラスの数と比較
+        # 重みの情報のクラスの数と比較
         name = params.get("name")
         weights = params.get("weights")
         classes = params.get("num_classes")
@@ -760,8 +752,7 @@ def load_library_units() -> None:
     """
     外部のライブラリの部品を登録簿に読み込む関数
 
-    torchvision, timm, torchaudio, einops, Kornia, MONAI,
-    segmentation_models_pytorch が対象
+    torchvision, timm, torchaudio, einops, Kornia, MONAI, smp が対象
 
     Parameters
     ----------
@@ -771,7 +762,7 @@ def load_library_units() -> None:
     ----------
     None
     """
-    # 名前で作るモデルを先に登録 (同じ名前のクラスでの上書きはなし)
+    # 名前で作るモデルを先に登録
     load_torchvision_models()
     load_timm_models()
     for item in CLASS_SOURCES:

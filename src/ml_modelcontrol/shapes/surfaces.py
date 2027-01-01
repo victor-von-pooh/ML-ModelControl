@@ -2,8 +2,7 @@
 # 負の側を中, ほかを外とみなす
 #
 # 面が通るマスごとに頂点を置き, 隣り合うマスの頂点を三角形でつなぐ (dual marching
-# cubes). マスを四面体に分ける方法より三角形が少なく, ファイルが小さい. 尖った角は
-# マス 1 つ分ほど丸くなる
+# cubes). 尖った角はマス 1 つ分ほど丸くなる
 import itertools
 from pathlib import Path
 from typing import Sequence, Union
@@ -17,8 +16,8 @@ EDGES = tuple(
     if corner[axis] == 0
 )
 
-# STL の始めの 80 バイトに書く名前と, 三角形 1 枚分の並び. 始めを solid にする
-# と, 文字で書いた STL とみなすソフトがある
+# STL の始めの 80 バイトに書く名前と, 三角形 1 枚分の並び (始めを solid にする
+# と, 文字で書いた STL とみなすソフトがあるため)
 HEADER = b"ML-ModelControl"
 RECORD = np.dtype([
     ("normal", "<f4", 3), ("corners", "<f4", (3, 3)), ("spare", "<u2")
@@ -28,8 +27,7 @@ RECORD = np.dtype([
 class Surface:
     # 三角形の集まりで表した面
     def __init__(self, points: np.ndarray, faces: np.ndarray):
-        # 頂点の座標 (頂点の数, 3) と, 三角形ごとの頂点の番号 (三角形の数, 3) を
-        # 保存. 番号は外から見て反時計回りに並ぶ
+        # 頂点の座標と, 三角形ごとの頂点の番号を保存 (外から見て反時計回り)
         self.points = points
         self.faces = faces
 
@@ -61,7 +59,7 @@ class Surface:
         Returns
         ----------
         normals: np.ndarray
-            (三角形の数, 3) の法線. 長さは三角形の面積の 2 倍
+            (三角形の数, 3) の法線 (長さは面積の 2 倍)
         """
         first, second, third = self.corners().transpose(1, 0, 2)
         normals = np.cross(second - first, third - first)
@@ -96,7 +94,7 @@ class Surface:
         Returns
         ----------
         volume: float
-            体積. 閉じていない面では意味を持たない
+            体積
         """
         volume = float((self.corners()[:, 0] * self.normals()).sum() / 6)
 
@@ -113,8 +111,7 @@ class Surface:
         Returns
         ----------
         volumes: np.ndarray
-            集まりごとの体積 (大きい順). 中の空洞を囲む面では負. 閉じていない面
-            では, 数だけが意味を持つ
+            集まりごとの体積 (大きい順. 中の空洞を囲む面では負)
         """
         # 三角形でつながる頂点の番号を, 集まりの中で一番小さいものにそろえる
         owners = np.arange(len(self.points))
@@ -137,8 +134,7 @@ class Surface:
         """
         面に穴が開いていないかを返す関数
 
-        どの辺も, 隣り合う三角形が逆の向きにたどっていれば, 穴が無く, 表裏もそ
-        ろっている
+        どの辺も隣り合う三角形が逆の向きにたどっていれば, 穴が無い
 
         Parameters
         ----------
@@ -193,17 +189,16 @@ def surface_of(
     Parameters
     ----------
     values: np.ndarray
-        格子の点ごとの値 (3 つの軸). 値にならない点 (nan) は外とみなす
+        格子の点ごとの値 (3 つの軸)
     axes: Sequence[np.ndarray]
         軸ごとの, 小さい順に並んだ座標
     solid: bool = False
-        中の詰まった立体とみなして, 格子の端で切れた所も面でふさぐか. False な
-        ら, 端で切れた所は開いたままにする
+        中の詰まった立体とみなして, 端で切れた所も面でふさぐか
 
     Returns
     ----------
     surface: Surface
-        取り出した面 (無ければ三角形が 0 枚)
+        取り出した面
 
     Raises
     ----------
@@ -219,7 +214,7 @@ def surface_of(
             f"(値は {list(values.shape)}、座標は {list(sizes)})。"
         )
 
-    # 端と同じ座標に外の点を足すと, 切れた所が端の平らな面でふさがる
+    # 端と同じ座標に外の点を足すと, 切れた所が平らな面でふさがる
     if solid:
         values = np.pad(values, 1, constant_values=np.inf)
         axes = [np.pad(axis, 1, mode="edge") for axis in axes]
@@ -256,8 +251,7 @@ def crossed_cells(inside: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     cells: np.ndarray
         (マスの数, 3) の, マスの始めの角の番号
     kinds: np.ndarray
-        マスごとの, どの角が中かを表す 1 から 254 の数 (n 番目の角が中なら 2 の
-        n 乗を足す)
+        マスごとの, どの角が中かを表す 1 から 254 の数
     """
     kinds = np.zeros([size - 1 for size in inside.shape], dtype=np.uint8)
     for number, corner in enumerate(CORNERS):
@@ -275,9 +269,8 @@ def sheets_of(kind: int) -> list[int]:
     """
     マスの 12 本の辺が, マスを通る何枚目の面と交わるかを返す関数
 
-    マスの 6 つの側面で, 面と交わる辺どうしをつないで分ける. 側面の 4 本の辺が
-    全て交わるときは, 中の角を挟む 2 本をつなぐ. 隣のマスも同じ決め方になるの
-    で, 2 つのマスの面は側面でそろう
+    マスの 6 つの側面で, 面と交わる辺どうしをつないで分ける. 4 本とも交わるとき
+    は, 中の角を挟む 2 本をつなぐ
 
     Parameters
     ----------
@@ -287,7 +280,7 @@ def sheets_of(kind: int) -> list[int]:
     Returns
     ----------
     sheets: list[int]
-        辺ごとの, 0 から数えた面の番号 (交わらない辺は -1)
+        辺ごとの面の番号 (交わらない辺は -1)
     """
     held = {corner for number, corner in enumerate(CORNERS)
             if kind >> number & 1}
@@ -320,8 +313,7 @@ def numbered(kinds: np.ndarray) -> np.ndarray:
     """
     マスを通る面ごとに頂点を 1 つ置き, 辺がつながる頂点の番号を返す関数
 
-    頂点をマスに 1 つだけにすると, 2 枚の面が通るマスで面どうしがくっつき, 薄い
-    所がつぶれる
+    頂点をマスに 1 つだけにすると, 2 枚の面が通るマスで薄い所がつぶれる
 
     Parameters
     ----------
@@ -373,15 +365,14 @@ def crossings(
         first = values[tuple(starts.T)]
         last = values[tuple(stops.T)]
 
-        # 値が 0 になる所を, 両端の値から比例で求める. 片方が値にならない辺で
-        # は分からないので, 真ん中とみなす
+        # 値が 0 になる所を両端から比例で求める (片方が nan なら真ん中)
         known = np.isfinite(first) & np.isfinite(last)
         shares = np.full(len(first), 0.5)
         shares[known] = first[known] / (first[known] - last[known])
         places = starts.astype(float)
         places[:, axis] += shares
 
-        # 1 本の辺が同じ頂点に 2 回つながることは無いので, そのまま足せる
+        # 1 本の辺が同じ頂点に 2 回つながることは無いので, そのまま足す
         total[numbers[hits]] += places
         counts[numbers[hits]] += 1
     places = total / counts
@@ -407,14 +398,14 @@ def joined_faces(
     Returns
     ----------
     faces: np.ndarray
-        (三角形の数, 3) の頂点の番号. 中から外への向きを表にする
+        (三角形の数, 3) の頂点の番号 (中から外への向きが表)
     """
-    # 全てのマスの分を持つので, 番号は 32 bit にしてメモリを減らす
+    # 全てのマスの分を持つので, 番号は 32 bit にする
     rows = np.full([size - 1 for size in inside.shape], -1, dtype=np.int32)
     rows[tuple(cells.T)] = np.arange(len(cells))
     steps, faces = np.eye(3, dtype=int), []
     for axis in range(3):
-        # 値が中と外で替わる辺. 格子の端の辺は周りのマスが 4 つ無いので除く
+        # 値が中と外で替わる辺 (端の辺は周りのマスが 4 つ無いので除く)
         near = np.moveaxis(inside, axis, 0)
         changed = np.zeros_like(near)
         changed[:-1, 1:-1, 1:-1] = (near[:-1] != near[1:])[:, 1:-1, 1:-1]

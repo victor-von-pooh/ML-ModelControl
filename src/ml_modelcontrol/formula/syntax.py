@@ -1,7 +1,5 @@
 # 小さくするもの, 満たす式, 測る値を 1 行の式で書くときの, 書き方の決まり.
-# 計算はしないので PyTorch を読まない (問題の設定の画面が, 書いた式を
-# その場で確かめるため). 計算は compute.py. 式は構文木で読み, Python の
-# コードとしては実行しない (書いた式から任意の処理を動かせないように)
+# 計算は compute.py. 式は構文木で読み, Python のコードとしては実行しない
 import ast
 import keyword
 import re
@@ -13,8 +11,7 @@ MAX_LENGTH = 2000
 MAX_NODES = 800
 MAX_DEPTH = 40
 
-# 重ねた微分と at の回数の上限 (微分は 1 回重ねるごとに, 計算の時間とメモリが
-# 数倍になるため)
+# 重ねた微分と at の回数の上限 (重ねるごとに時間とメモリが数倍になるため)
 MAX_NESTED = 6
 
 # 書ける数の大きさの上限 (小数にできない大きさの整数を断るため)
@@ -23,8 +20,7 @@ MAX_NUMBER = 1e300
 # いつでも使える数の名前
 CONSTANTS = ("pi",)
 
-# 軸をまとめる関数に, 名前を付けて書く引数. keepdim=True はまとめた軸を
-# 長さ 1 で残す
+# 軸をまとめる関数に, 名前を付けて書く引数
 KEEPING = ("dim", "keepdim")
 
 # 名前を付けて書く整数の引数の, 一番小さい値 (dim は後ろからも数えるので除く)
@@ -47,13 +43,12 @@ REPLACEMENTS = (
     ("π", "pi"), ("　", " ")
 )
 
-# 値や大きさを [ ] で囲まずに並べる関数と, 並べ始める引数の場所. 囲むと 1 つの
-# 値になり, cat([a, b], dim=1) は何もつながずに進んでしまう
+# 値や大きさを [ ] で囲まずに並べる関数と, 並べ始める引数の場所
 SPREAD = {"cat": 0, "stack": 0, "zeros": 0, "ones": 0, "normal": 0,
           "uniform": 0, "reshape": 1, "randint": 1}
 
-# 関数の表. args は並べて書く引数の数の下限と上限 (上限が None なら
-# いくつでも), options は名前を付けて書く引数, label は画面に出す説明
+# 関数の表. args は並べて書く引数の数の下限と上限, options は名前を付けて
+# 書く引数, label は画面に出す説明
 FUNCTIONS = {
     # 微分と, 場所を決めた値
     "d": {"args": (2, None), "options": (),
@@ -330,8 +325,7 @@ FUNCTIONS = {
                       "の軸から引く。勾配は流れない"},
 }
 
-# NumPy や PyTorch などでよく使われる名前で, 上の関数に無いものと, 同じ値になる
-# 書き方. 書いた人に, 名前の後ろに続けて伝える
+# 上の関数に無い, よく使われる名前と, 同じ値になる書き方
 OTHER_NAMES = {name: text for names, text in (
     # 作る
     ("full", "((3, 2), 0.5) は 0.5 * ones(3, 2)"),
@@ -476,9 +470,8 @@ class FormulaError(ValueError):
 
 
 class List(ast.Call):
-    # [2, 0] と書いた値. stack(2, 0) の呼び出しとして計算する. ast.unparse は
-    # クラスの名前で書き方を選び, elts の中身を並べるので, この名前なら, 画面に
-    # 出す文と分けた式も [2, 0] に戻る
+    # [2, 0] と書いた値. stack(2, 0) の呼び出しとして計算する (ast.unparse が
+    # この名前なら [2, 0] に戻すため)
     @property
     def elts(self) -> list[ast.expr]:
         """
@@ -582,8 +575,8 @@ def listed_sizes(node: ast.AST) -> list[Optional[int]]:
     Returns
     ----------
     sizes: list[Optional[int]]
-        例: [[1, 0], [0, 1]] は [2, 2]. 1 つの数は空. 名前や計算の値を並べたと
-        きはその先の軸が分からないので, 終わりに None が付く
+        例: [[1, 0], [0, 1]] は [2, 2]. 1 つの数は空. 先の軸が分からない
+        ときは終わりに None が付く
     """
     sizes: list[Optional[int]] = []
     while isinstance(node, List):
@@ -636,8 +629,7 @@ def clean_text(text: str) -> str:
     for old, new in REPLACEMENTS:
         cleaned = cleaned.replace(old, new)
 
-    # 満たす式の「=」は「==」と同じ意味 (at(u, t=0) のような, 関数の括弧の
-    # 中は除く)
+    # 満たす式の「=」は「==」と同じ意味 (関数の括弧の中は除く)
     cleaned = equal_signs(cleaned.strip())
 
     return cleaned
@@ -682,8 +674,7 @@ def normal_name(name: str) -> str:
     """
     名前を, 構文木に出てくる字の形にそろえる関数
 
-    式を読むと, 名前の中の「µ」(キーボードの記号) や全角の英字は, 見た目の同じ
-    別の字に変わる. 付けた名前と比べる前に, 同じ形にそろえる
+    式を読むと「µ」や全角の英字は別の字に変わるので, 比べる前にそろえる
 
     Parameters
     ----------
@@ -713,8 +704,7 @@ def parse_formula(
     models: Iterable[str] = ()
         関数のように u(x, t) と呼べるモデルの名前
     mixed: bool = False
-        条件を 0 か 1 の値として計算に混ぜてよいか. 小さくする式では, 満たす
-        条件の書き間違いと見分けられないので断る
+        条件を 0 か 1 の値として計算に混ぜてよいか
 
     Returns
     ----------
@@ -822,8 +812,7 @@ def check_conditions(tree: ast.expr) -> None:
     """
     条件に掛けた数が, 分けて取り出せる重みだけであることを確かめる関数
 
-    関数で囲まずに計算に混ぜた条件は, 0 か 1 の値になる. 破った量が分からず,
-    勾配も無いので, 満たすように学習できない
+    関数で囲まずに計算に混ぜた条件は, 勾配が無いので学習できない
 
     Parameters
     ----------
@@ -1042,8 +1031,7 @@ def check_call(node: ast.Call, models: tuple = ()) -> None:
             + f"変数 {name} に掛けるなら {name} * (…) と書いてください。"
         )
 
-    # [ ] か ( ) で囲んだ, つなぐ値と大きさ. cat([0, 0], x) の [0, 0] は値で,
-    # cat([a, b], 1) の 1 は軸の番号
+    # [ ] か ( ) で囲んだ, つなぐ値と大きさ
     start = SPREAD.get(name, len(node.args))
     listed, *others = node.args[start:] or [None]
     axes = [ast.keyword(arg="dim", value=item) for item in others
@@ -1266,8 +1254,7 @@ def formula_names(tree: ast.expr) -> list[str]:
     Returns
     ----------
     names: list[str]
-        重なりの無い名前 (関数といつでも使える数の名前は除く. at で値を
-        決める座標は含む). 字の形は normal_name でそろえたもの
+        重なりの無い名前 (関数といつでも使える数の名前は除く)
     """
     called = {id(node.func) for node in ast.walk(tree)
               if isinstance(node, ast.Call)}
@@ -1296,11 +1283,11 @@ def formula_error(
     names: Iterable[str]
         使える変数の名前
     coordinates: Iterable[str] = ()
-        使える名前のうち, 微分と at で使える名前 (座標と, 求める変数)
+        微分と at で使える名前
     models: Iterable[str] = ()
         関数のように呼べるモデルの名前
     mixed: bool = False
-        条件を 0 か 1 の値として計算に混ぜてよいか (parse_formula と同じ)
+        条件を 0 か 1 の値として計算に混ぜてよいか
 
     Returns
     ----------

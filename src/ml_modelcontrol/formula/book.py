@@ -1,5 +1,5 @@
-# 途中の量と繰り返しの式, それぞれの式が使う名前. 計算はしないので PyTorch を
-# 読まない (問題の設定の画面が, 書いた式をその場で確かめるため)
+# 途中の量と繰り返しの式, それぞれの式が使う名前. 式をその場で確かめる画面の
+# ために, 計算はせず PyTorch も読まない
 import ast
 from typing import Iterable, Mapping, Optional
 
@@ -13,7 +13,7 @@ LOOP_ADVICE = "前の値を使って進めたいときは、繰り返しとし�
 # 繰り返しの中で使う, 今の回数 (0 から) の名前
 STEP = "step"
 
-# 学習の進み具合の名前. 学習の間に 0 から 1 に進み, 検証とテストでは 1
+# 学習の進み具合の名前 (学習の間に 0 から 1 に進み, 検証とテストでは 1)
 PROGRESS = "progress"
 
 
@@ -39,9 +39,7 @@ class Book:
         loops: Optional[Mapping[str, Mapping]] = None,
         trees: Iterable[ast.expr] = (), advice: str = LOOP_ADVICE
     ):
-        # モデルを括弧なしで書いたときに渡す名前と, 名前を付けて渡すときの
-        # モデルの引数の名前を保存 (別の行のモデルを呼ぶ行は, 書かなければ
-        # 元の行と同じ)
+        # モデルに渡す名前と, 名前を付けて渡すときの引数の名前を保存
         given = {name: (item or {}).get("inputs") or (
             (models or {}).get((item or {}).get("of")) or {}
         ).get("inputs") or () for name, item in (models or {}).items()}
@@ -66,11 +64,10 @@ class Book:
         self.owners = {state: loop for loop in self.loops.values()
                        for state in loop.starts}
 
-        # 自分自身に戻る式の直し方 (1 歩前の値の残し方が, 使う側で違うため)
+        # 自分自身に戻る式の直し方 (使う側で違うため)
         self.advice = advice
 
-        # d で微分する名前 (値を作るときに, 微分できるようにする) と, 乱数を
-        # 引く式があるかを保存
+        # d で微分する名前と, 乱数を引く式があるかを保存
         every = [
             *self.rows.values(), *trees,
             *(item for loop in self.loops.values()
@@ -79,7 +76,7 @@ class Book:
         self.slopes = slope_names(every)
         self.random = draws_any(every)
 
-        # 名前ごとに, 計算に要る名前を調べた結果の入れ物を用意
+        # 名前ごとに, 計算に必要な名前を調べた結果の入れ物を用意
         self.found: dict = {}
 
     def __contains__(self, name: str) -> bool:
@@ -106,7 +103,7 @@ class Book:
         self, name: str, held: frozenset = frozenset(), path: tuple = ()
     ) -> frozenset:
         """
-        名前の値を計算するのに要る全ての名前を, たどって返す関数
+        名前の値を計算するのに必要な全ての名前を, たどって返す関数
 
         Parameters
         ----------
@@ -115,12 +112,12 @@ class Book:
         held: frozenset = frozenset()
             値が決まっているので, その先をたどらない名前
         path: tuple = ()
-            ここまでにたどった名前と, そのときに値が決まっていた名前
+            ここまでにたどった名前と, 値が決まっていた名前
 
         Returns
         ----------
         names: frozenset
-            要る名前 (自分も含む)
+            必要な名前 (自分も含む)
 
         Raises
         ----------
@@ -132,8 +129,7 @@ class Book:
         if (name, held) in self.found:
             return self.found[name, held]
         loop = self.owners.get(name)
-        # 繰り返しの中では状態の値が決まっているので, 同じ途中の量に戻って
-        # も, 決まっている名前が違えば自分自身には戻っていない
+        # 繰り返しの中では, 決まっている名前が違えば自分自身には戻っていない
         key = (name if loop is None else loop, held)
         if key in path:
             raise FormulaError(
@@ -166,11 +162,10 @@ class Book:
 
     def step_uses(self, name: str, tree: ast.expr) -> tuple[list, list]:
         """
-        式が繰り返しの状態を使う所を, 歩の番号を選ぶ所と, 選ばない所に分ける
-        関数
+        式が繰り返しの状態を使う所を, 歩の番号を選ぶ所と選ばない所に分ける関数
 
-        繰り返しの中で計算する途中の量は, いつも 1 歩分の値を使うので, その式
-        の中の添字は歩の番号とみなさない
+        繰り返しの中の途中の量は 1 歩分の値を使うので, その式の中の添字は歩の
+        番号とみなさない
 
         Parameters
         ----------
@@ -182,9 +177,7 @@ class Book:
         Returns
         ----------
         uses: tuple[list, list]
-            歩の番号を選ぶ所と, 選ばない所のリスト. 要素は (w[-1] のような番号
-            を選ぶ式か, 番号を選ばずに使う名前, それを使う tree の中の書き方)
-            の組
+            歩の番号を選ぶ所と, 選ばない所のリスト
         """
         loop = self.owners[name]
         states = frozenset([*loop.starts, STEP])
@@ -193,8 +186,7 @@ class Book:
                   for found in self.reach(child, states)}
         every = frozenset([*self.owners, STEP])
 
-        # 式と, それを囲む歩の番号の式 (無ければ空) と, たどり始めた tree の
-        # 中の書き方 (tree の中なら空) を, 順にたどる
+        # 式と, 囲む歩の番号の式と, たどり始めた書き方を, 順にたどる
         picked, plain, seen = [], [], set()
         waiting = [(tree, "", "")]
         while waiting:
@@ -239,8 +231,7 @@ class Book:
         Returns
         ----------
         parts: list[tuple]
-            式と, それを囲む歩の番号の式. 別の繰り返しの状態に付けた番号はそ
-            の繰り返しの歩を選ぶので, 囲む式から除く
+            式と, それを囲む歩の番号の式
         """
         if name in self.rows:
             parts = [(self.rows[name], pick)]
@@ -262,9 +253,8 @@ class Book:
         """
         繰り返しの外の添字が, 状態の歩の番号を選ぶかを返す関数
 
-        繰り返しの外では, 状態を使う値にも 1 つ目の軸に歩が並ぶ. 状態の名前に
-        付けた w[-1] のほか, (2 * w)[-1] や, w から計算した z に付けた z[-1]
-        も, 歩の番号を選ぶ
+        繰り返しの外では, 状態を使う値にも 1 つ目の軸に歩が並ぶ. w[-1] のほか,
+        (2 * w)[-1] や z[-1] も歩の番号を選ぶ
 
         Parameters
         ----------
@@ -290,8 +280,7 @@ class Book:
         ):
             return False
 
-        # 別の繰り返しの状態に付けた添字は, その繰り返しの歩の番号なので, 状
-        # 態の先はたどらない
+        # 別の繰り返しの状態に付けた添字は, その繰り返しの歩の番号
         states = frozenset([*self.owners, STEP])
         picks = any(name in self.reach(child, states)
                     for child in formula_names(tree.value))

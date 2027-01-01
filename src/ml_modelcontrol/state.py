@@ -23,8 +23,8 @@ REPORT_KEYS = 50
 SKIP_NEW_SUFFIXES = ("num_batches_tracked",)
 
 
-# 読んでよいディレクトリ (定義のディレクトリのほか. パスの区切りで並べる)
-# と, 重みのファイルの大きさの上限 (バイト) の環境変数
+# 読んでよいディレクトリ (パスの区切りで並べる) と, 重みのファイルの大きさの
+# 上限の環境変数
 DIRS_ENV = "ML_MODELCONTROL_WEIGHTS_DIRS"
 MAX_BYTES_ENV = "ML_MODELCONTROL_WEIGHTS_MAX_BYTES"
 
@@ -34,8 +34,7 @@ DEFAULT_MAX_BYTES = 4 * 1024 ** 3
 
 @dataclass
 class LoadContext:
-    # 相対のパスの元のディレクトリ (読んでよいディレクトリでもある),
-    # ライセンスの読み込みでのネットワークの使用の有無, 他に読んでよい
+    # 相対のパスの元のディレクトリ, ネットワークを使うか, 他に読んでよい
     # ディレクトリ, 重みのファイルの大きさの上限
     base_dir: Path
     fetch: bool = True
@@ -83,8 +82,7 @@ def make_context(
     return context
 
 
-# 組み立てで外部の重みを読む設定 (build_model の中だけで設定. None なら
-# 読まない. 形の推定は読まない)
+# 組み立てで外部の重みを読む設定 (None なら読まない)
 LOAD_CONTEXT: contextvars.ContextVar[Optional[LoadContext]] = (
     contextvars.ContextVar("LOAD_CONTEXT", default=None)
 )
@@ -126,8 +124,7 @@ def shifted_number(number: Optional[str], offset: int) -> Optional[str]:
     Returns
     ----------
     text: Optional[str]
-        足した数の文字, 番号でない場合と負になる場合は None (その付け替えは
-        当たらないものとする)
+        足した数の文字, 番号でない場合と負になる場合は None
     """
     # 数字だけのグループを数として足し, 07 のような 0 の詰め方は幅を保持
     if number is None or not number.isdigit():
@@ -158,8 +155,7 @@ def apply_rule(key: str, rule: dict) -> Optional[str]:
     Returns
     ----------
     renamed: Optional[str]
-        付け替えたキー, 当たらない場合は None (offset で番号が負になる
-        場合も当たらないものとする)
+        付け替えたキー, 当たらない場合は None
     """
     # 前置きは先頭が同じキー, 正規表現は先頭から当たるキー
     if "from" in rule:
@@ -222,8 +218,8 @@ def pick_state(loaded: Any, state_key: Any) -> dict:
     loaded: Any
         ファイルから読んだ値
     state_key: Any
-        入れ物の辞書から取り出すキー (. で区切った文字か, . を含むキーの
-        ためのリスト), None ならそのまま
+        入れ物の辞書から取り出すキー (. で区切った文字かリスト).
+        None ならそのまま
 
     Returns
     ----------
@@ -233,8 +229,7 @@ def pick_state(loaded: Any, state_key: Any) -> dict:
     Raises
     ----------
     ValueError
-        キーが無い場合, 辞書でない場合, 中に辞書がある場合 (入れ物のまま
-        で, state_key の書き忘れ)
+        キーが無い場合, 辞書でない場合, 中に辞書がある場合
     """
     # 入れ物の辞書を順にたどり (文字は . で区切る)
     parts = state_key.split(".") if isinstance(state_key, str) else list(
@@ -358,7 +353,7 @@ def check_size(path: Path, written: str, context: LoadContext) -> None:
     ValueError
         ファイルが無い場合と, 上限を超える場合
     """
-    # 読む前に stat で大きさを確認 (エラーメッセージに手元の絶対のパスは出さない)
+    # 読む前に stat で大きさを確認 (絶対のパスはエラーに出さない)
     if not path.is_file():
         raise ValueError(f"重みのファイル {written} がありません。")
     size = path.stat().st_size
@@ -391,9 +386,8 @@ def torch_load(path: Path, written: str) -> Any:
     ValueError
         テンソル以外の値 (任意のコードを動かせる値) を含む場合
     """
-    # 大きなファイルはメモリに写さず (mmap. 古い形のファイルは写して) 読み,
-    # weights_only で読めないものは日本語のエラー (weights_only を外す案内は
-    # しない)
+    # 大きなファイルは mmap で読む. weights_only で読めないものは日本語のエラー
+    # にし, weights_only を外す案内はしない (任意のコードが動く道を開くため)
     try:
         try:
             loaded = torch.load(
@@ -441,8 +435,7 @@ def read_file(
     ValueError
         ファイルが無い場合, 大きすぎる場合, 読めない場合
     """
-    # safetensors はキーと形だけを先に読み (テンソルは読めるものだけを後で),
-    # それ以外は任意のコードを動かさない読み方
+    # safetensors はキーと形だけを先に読み, ほかはコードを動かさない読み方
     check_size(path, written, context)
     if path.suffix != ".safetensors":
         loaded = torch_load(path, written)
@@ -546,8 +539,7 @@ def read_source(
     weights: dict
         ノードの weights の定義
     context: LoadContext
-        相対のパスの元のディレクトリ, 読んでよいディレクトリ, 大きさの
-        上限, ネットワークの設定
+        読み込みの設定
 
     Returns
     ----------
@@ -556,18 +548,14 @@ def read_source(
     source: str
         出どころの説明
     license_info: Optional[dict]
-        ライセンスの情報 (ファイルは使う人が license に書いたライセンス,
-        書いていなければ出どころが分からないものとしての情報. 学習済みの
-        重みを読まない部品は None)
+        ライセンスの情報 (学習済みの重みを読まない部品は None)
 
     Raises
     ----------
     ValueError
-        ファイルが無い場合, 読んでよいディレクトリの外の場合, 読めない
-        場合, 部品が使えない場合
+        ファイルが無い場合, 読めない場合, 部品が使えない場合
     """
-    # ファイル (相対のパスは元のディレクトリから. 読んでよい所だけ.
-    # ライセンスは使う人が書いたもの, 無ければ配布元が分からないもの)
+    # ファイル (読んでよい所だけ. ライセンスは使う人が書いたもの)
     license_info: Optional[dict] = None
     state_key = weights.get("state_key")
     if "path" in weights:
@@ -660,11 +648,9 @@ def load_node_weights(
     weights: dict
         ノードの weights の定義
     context: LoadContext
-        相対のパスの元のディレクトリ, 読んでよいディレクトリ, 大きさの
-        上限, ネットワークの設定
+        読み込みの設定
     shared: Optional[set[str]] = None
-        パラメータごとの共有で, 共有の元から受け取るパラメータの名前 (読む
-        対象から除く)
+        共有の元から受け取るパラメータの名前 (読む対象から除く)
 
     Returns
     ----------
@@ -677,8 +663,7 @@ def load_node_weights(
     ValueError
         1 つも読めない場合と, strict で形の違う重みか新しい重みがある場合
     """
-    # 出どころから読んで付け替え, ノードのキー (共有で受け取るものを除く)
-    # と比較
+    # 出どころから読んで付け替え, ノードのキーと比較
     weights_file, source, license_info = read_source(weights, context)
     origins = remap_keys(
         list(weights_file.shapes), list(weights.get("remap") or [])
@@ -698,8 +683,7 @@ def load_node_weights(
         [key, shape, target[key]] for key, shape in shapes.items()
         if key in target and shape != target[key]
     ]
-    # 共有したパラメータ (同じ物の別のキー) は, どれかが読めれば新しい
-    # 重みに数えない (共有した重みはファイルに 1 回だけ保存されることが多い)
+    # 共有したパラメータは, どれかが読めれば新しい重みに数えない
     aliases: dict[int, list[str]] = {}
     for key, tensor in module.state_dict(keep_vars=True).items():
         aliases.setdefault(id(tensor), []).append(key)

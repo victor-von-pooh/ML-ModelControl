@@ -5,8 +5,7 @@ def end_sentence(text: str) -> str:
     Parameters
     ----------
     text: str
-        文. 末尾の空白と改行, 「。」, 1 つの「.」は取り除く.
-        「?」「!」「？」「！」で終わる文と, 末尾の「...」は残す
+        文 (末尾の空白と改行, 「。」, 1 つの「.」は取り除く)
 
     Returns
     ----------
@@ -18,7 +17,7 @@ def end_sentence(text: str) -> str:
     if sentence.endswith(("?", "!", "？", "！")):
         return sentence
 
-    # 「。」と 1 つの「.」を外して「。」を付ける (「...」は省略なので残す)
+    # 「。」と 1 つの「.」を外して「。」を付ける (「...」は残す)
     sentence = sentence.rstrip("。")
     if sentence.endswith(".") and not sentence.endswith("..."):
         sentence = sentence[:-1]

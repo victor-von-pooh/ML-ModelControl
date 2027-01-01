@@ -1,6 +1,5 @@
 # 式が名前を引く所. 渡した値, モデル, 途中の量, 繰り返しを 1 つの名前の表で
-# 扱う. 途中の量は使うときに 1 回だけ計算し, at と繰り返しで値を替えたとき
-# は替えた名前に依る量だけを計算し直す
+# 扱う
 import ast
 import inspect
 import math
@@ -41,8 +40,7 @@ class ShapeChange(RowError):
             f"({shape_text(before)} から {shape_text(following[name])})。"
         )
 
-        # 始めの値を広げて進め直せるように, 状態の名前と, 進めた後の全ての状
-        # 態の形を保存
+        # 状態の名前と, 進めた後の全ての状態の形を保存
         self.name = name
         self.shapes = {key: value.shape for key, value in following.items()}
 
@@ -92,12 +90,10 @@ class Scope:
         self.generator = generator
         self.device = device_of(values.values()) if device is None else device
 
-        # 解けない方程式の答えを, エラーにせず NaN にするかを保存 (いくつもの候
-        # 補を試す所では, 方程式が解けない候補だけを避ける)
+        # 解けない方程式の答えを, エラーにせず NaN にするかを保存
         self.skips = skips
 
-        # 渡した値 (座標, 変数, データ, 決まっている値) を保存
-        # (名前の字は式を読んだときと同じ形にそろえる)
+        # 渡した値を保存 (名前の字は式を読んだときと同じ形にそろえる)
         self.values = {}
         for name, value in values.items():
             name = normal_name(name)
@@ -107,8 +103,7 @@ class Scope:
         self.parent = parent
         self.changed = frozenset(changed)
 
-        # 計算した途中の量の入れ物と, 計算できないときに添える案内 (at が点の
-        # 数を替えたときだけ) を用意
+        # 計算した途中の量の入れ物と, 計算できないときに添える案内を用意
         self.kept: dict = {}
         self.note = ""
 
@@ -245,8 +240,7 @@ class Scope:
         """
         名前を付けたモデルの出力を取り出す関数
 
-        定義の出力と同じ名前ならその出力を, 定義に付けられない日本語などの名前
-        なら, 名前を並べた順の出力を選ぶ. 2 つの名前が同じ出力になるときは断る
+        定義の出力と同じ名前ならその出力を, ほかは並べた順の出力を選ぶ
 
         Parameters
         ----------
@@ -273,15 +267,13 @@ class Scope:
         elif name in value.names:
             order = value.names.index(name)
         elif value.names and name.isascii():
-            # 定義の名前には英数字しか使えないので, 日本語の名前は必ず定義と違う.
-            # それは書いた順で選び, 英数字の書き間違いだけを断る
+            # 日本語の名前は書いた順で選び, 英数字の書き間違いだけを断る
             raise FormulaError(
                 f"モデル {model} に {name} という出力がありません。使える"
                 f"名前: {'、'.join(value.names)}。"
             )
         elif set(value.names[order:order + 1]) & set(written):
-            # 同じ順番の出力を, 定義と同じ名前でも選んでいる. このまま選ぶと, 2 つ
-            # の名前が同じ出力になり, 使わない出力が残る
+            # 2 つの名前が同じ出力になるので断る
             raise FormulaError(
                 f"モデル {model} の {name} がどの出力か決められません。"
                 f"{order + 1} 番目の出力は名前の {value.names[order]} で選ん"
@@ -304,8 +296,7 @@ class Scope:
         name: str
             モデルの名前
         inputs: list
-            渡す値 (数は, ほかの値と同じ件数に広げる. 数だけなら, 1 件の
-            1 列の値にする)
+            渡す値 (数はほかの値と同じ件数に広げる)
 
         Returns
         ----------
@@ -336,7 +327,6 @@ class Scope:
             return self.passed(name, inputs)
 
         # 並べた点は 1 点を 1 行にして計算し, 出力も同じ並びに戻す
-        # (u(観測点) = 観測値 のように, 並べた値とそのまま比べられるように)
         value = self.passed(name, [inputs[0][:, None]])
         value = (
             Outputs(map(listed, value), value.names)
@@ -351,8 +341,7 @@ class Scope:
         """
         1 つの数を広げる形を, 渡す値の順に返す関数
 
-        画像と一緒に渡した時刻のように, ほかの値と軸の数が違うことがあるので,
-        モデルの定義に書いた形を使う
+        ほかの値と軸の数が違うことがあるので, 定義に書いた形を使う
 
         Parameters
         ----------
@@ -366,8 +355,7 @@ class Scope:
         Returns
         ----------
         sizes: list[Sequence[int]]
-            広げる形 (定義から決まらなければ, 合わせる値の最後の軸を 1 にした
-            形)
+            広げる形 (定義から決まらなければ, 最後の軸を 1 にした形)
         """
         if place is None:
             return [()] * len(inputs)
@@ -379,8 +367,7 @@ class Scope:
         if len(names) != len(inputs) or not wanted[place]:
             return [usual] * len(inputs)
 
-        # 1 件の形の前に残る軸が, 件数の軸. 2 つ以上の値を受け取る所を 1 つの数
-        # で埋めて渡すことはしない (書き間違いに気付けなくなるため)
+        # 1 件の形の前に残る軸が件数の軸 (2 つ以上の値は 1 つの数で埋めない)
         rows = sample.shape[:max(sample.ndim - len(wanted[place]), 0)]
         sizes = [
             (*rows, *size) if rows and set(size) == {1} else usual
@@ -436,8 +423,7 @@ class Scope:
         ShapeError
             数, 並び, 整数をそのまま渡して, モデルが受け取る値と合わない場合
         """
-        # 引数の名前を書いたモデルと, ML-ModelControl のモデル (定義の入力の
-        # 名前で受け取る) には, 名前を付けて渡す
+        # 引数の名前を書いたモデルには, 名前を付けて渡す
         network = self.networks[name]
         names = self.book.takes.get(name) or (
             getattr(network, "input_names", None)
@@ -461,8 +447,7 @@ class Scope:
                 raise
             raise ShapeError(advice) from error
         if isinstance(value, Mapping):
-            # 学習済みのモデルは, 式で使えないもの (生成のために残した途中の
-            # 計算など) も一緒に返すので除く
+            # 式で使えない出力を除く
             value = {key: widened(item) for key, item in value.items()
                      if isinstance(item, torch.Tensor)}
             value = Outputs(value.values(), value)
@@ -485,8 +470,8 @@ class Scope:
         name: str
             normal, uniform, randint, noise, uniform_noise, pick のどれか
         inputs: list
-            noise と uniform_noise なら形をまねる値, pick なら logits, ほかは
-            並べる数 (randint は始めに上限)
+            noise と uniform_noise は形をまねる値, pick は logits, ほかは
+            並べる数
 
         Returns
         ----------
@@ -496,8 +481,7 @@ class Scope:
         Raises
         ----------
         FormulaError
-            並べる数が正の整数でないか, 多すぎる場合と, pick の logits から
-            確率を計算できない場合
+            並べる数が使えない場合と, pick の確率を計算できない場合
         """
         if name == "pick":
             return self.picked(tensor_of(inputs[0]))
@@ -585,8 +569,7 @@ class Scope:
         Raises
         ----------
         FormulaError
-            モデルの名前の場合と, 繰り返しの状態を 1 歩分の値と全ての歩の値の
-            どちらに替えるのかを決められない場合
+            モデルの名前の場合と, 替える値を決められない場合
         """
         changed, single = {}, set()
         for name, value in places.items():
@@ -614,8 +597,7 @@ class Scope:
             if name == STEP or changed[name].ndim < self[name].ndim
         }, tree)
 
-        # ほかの値から計算した場所を渡したときは, 動かす値を全てつなぎ直す.
-        # at(d(u, x), t=x) が, t を通さない x だけの微分になるように
+        # ほかの値から計算した場所を渡したときは, 動かす値を全てつなぎ直す
         if any(isinstance(value, torch.Tensor) and value.grad_fn is not None
                for value in changed.values()):
             for name, value in {**self.counted(), **self.values}.items():
@@ -659,8 +641,7 @@ class Scope:
         Raises
         ----------
         FormulaError
-            1 歩分の値か全ての歩の値かを決められない場合 (どちらかに決めると,
-            歩の数だけ倍になった合計などが, 止まらずに答えになるため)
+            1 歩分の値か全ての歩の値かを決められない場合
         """
         picked, plain = self.book.step_uses(name, tree)
         given, row = tensor_of(value), self[name].shape[1:]
@@ -671,8 +652,7 @@ class Scope:
                 f" {name}[-1] のように、番号を 1 つ書いて選んでください。"
             )
         if picked and plain and (given.numel() == 1 or given.shape == row):
-            # 式に書いた名前で伝える (同じ途中の量の中に両方があれば, その中の
-            # 名前)
+            # 式に書いた名前で伝える
             pick, use = next(
                 ((left[1], right[1]) for left in picked for right in plain
                  if left[1] != right[1]), (picked[0][0], plain[0][0])
@@ -765,8 +745,7 @@ class Scope:
         scope: Scope
             残りの値は今の Scope から引くもの
         """
-        # 乱数の引き方を替えた Scope でも, 同じ引き方のまま値を替えられるように,
-        # 自分と同じクラスで作る
+        # 同じ引き方のまま値を替えられるように, 自分と同じクラスで作る
         scope = type(self)(
             {**self.values, **changed}, self.book, self.networks,
             self.generator, self.device, self, changed, self.skips
@@ -800,10 +779,8 @@ class Scope:
             ).to(self.device) for name, tree in loop.starts.items()
         }
 
-        # 1 つの数で始めた状態の形は, 一緒に進む状態を通して 2 回目から後にも
-        # 変わる. 変わったら, 始めの値をその形に広げて初めから進める. 形は 1
-        # 回進めるごとに隣の状態に伝わるので, 状態の数だけやり直しても決まら
-        # なければ, 進むたびに形が変わる式とみなす
+        # 形が変わったら, 始めの値をその形に広げて初めから進める (状態の数
+        # だけやり直しても決まらなければ, 形が変わる式とみなす)
         current, first = starts, None
         for retry in range(len(starts) + 1):
             try:
@@ -839,8 +816,7 @@ class Scope:
         current: dict
             状態の名前から始めの値
         widens: bool
-            1 つの数で始めた状態の形が 1 回目で変わったときに, 始めの値だけを
-            後から広げるか (広げなければ, 形が変わったとみなす)
+            1 つの数で始めた状態の形を, 後から広げるか
 
         Returns
         ----------
@@ -945,8 +921,7 @@ def widened(value: Any) -> Any:
     """
     モデルが半精度で出した値を, float32 に直す関数
 
-    半精度のまま長い文の対数尤度を合計すると, 丸めで数が 2 や 4 おきに飛び, 2
-    つの合計の差を使う式 (好みの学習など) が動かなくなるため
+    半精度のまま合計すると, 丸めで数が飛び, 差を使う式が動かなくなるため
 
     Parameters
     ----------
@@ -1135,8 +1110,7 @@ def is_listed(value: torch.Tensor, like: Optional[torch.Tensor]) -> bool:
     """
     1 列の値だけを受け取るモデルに, 点の並びを渡したかを返す関数
 
-    1 件に 2 つ以上の数を受け取るモデルでは, 並びが 1 件分の数を表すので, 受け
-    取る値が 1 列だと分かるモデルだけを対象にする
+    受け取る値が 1 列だと分かるモデルだけを対象にする
 
     Parameters
     ----------
@@ -1279,13 +1253,11 @@ def placed(
     name: str
         座標の名前
     value: Any
-        渡した値. 1 つの数か 1 点の位置なら, 全ての点に使う. 点の並びなら,
-        元の座標と点の数が違ってもよい (観測した場所での値を求めるため)
+        渡した値 (1 つの数, 1 点の位置, 点の並びのどれか)
     old: torch.Tensor
         元の座標 (繰り返しの状態なら, 全ての歩の値)
     single: bool = False
-        繰り返しの状態を, 1 歩分の値として使う式か (True なら, 1 歩分の値を全
-        ての歩の数だけ並べない)
+        繰り返しの状態を, 1 歩分の値として使う式か
 
     Returns
     ----------

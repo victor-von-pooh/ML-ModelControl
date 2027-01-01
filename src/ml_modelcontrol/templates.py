@@ -5,10 +5,8 @@ from typing import Any, Optional
 
 from ml_modelcontrol.spec import load_example
 
-# テンプレートごとの, データに合わせて書き換える引数の名前と, 書き換える場所. 場所は
-# (種類, 名前, 鍵, 倍率) で, 種類 input は入力の shape の鍵番目の軸, param は
-# ノードの引数, shape はノードの引数 shape の鍵番目の要素, item はノードの引数
-# の並びの 1 つの要素で, 鍵が (引数, 番号) (値 × 倍率を書く)
+# テンプレートごとの, データに合わせて書き換える引数の名前と, 書き換える場所.
+# 場所は (種類, 名前, 鍵, 倍率) で, 種類は input, param, shape, item のどれか
 TEMPLATE_ARGS: dict[str, dict[str, list[tuple[str, str, Any, int]]]] = {
     "vae": {
         "features": [("input", "x", 1, 1), ("param", "enc1", "in_features", 1),
@@ -167,8 +165,7 @@ TEMPLATE_ARGS: dict[str, dict[str, list[tuple[str, str, Any, int]]]] = {
 }
 
 
-# テンプレートの書き換える引数 (TEMPLATE_ARGS の引数の名前の全て) の日本語の名前.
-# 画面と問題の設定の段階の文は写さずにここから読む
+# テンプレートの書き換える引数の日本語の名前
 ARG_NAMES: dict[str, str] = {
     "features": "学習に使う列の数",
     "latent": "潜在の幅",
@@ -196,8 +193,7 @@ ARG_NAMES: dict[str, str] = {
 }
 
 
-# 決まった値だけを書ける引数の, 書ける値 (画像を縮める例の倍率は全体で
-# 1/4 と 1/8 だけ)
+# 決まった値だけを書ける引数の, 書ける値
 ARG_CHOICES: dict[str, tuple[int, ...]] = {"last_stride": (1, 2)}
 
 
@@ -218,8 +214,7 @@ COMPLEX_ARRAYS = ("wave_to_wave_2d", "wave_to_wave_1d")
 VALUE_AXES: dict[str, int] = {"field_to_value_2d": 2, "field_to_value_1d": 1}
 
 
-# 数値の配列のテンプレートの, 入力の空間の軸ごとの一番小さい大きさ. 1/2 に 2 回
-# 縮めるので, これより小さいと縮めた格子に点が残らない
+# 数値の配列のテンプレートの, 入力の空間の軸ごとの一番小さい大きさ
 MIN_ARRAY_SIZE = 4
 
 
@@ -264,16 +259,14 @@ def adapt_example(name: str, values: dict[str, Any]) -> dict:
     """
     テンプレートの, データに合わせて書き換える引数を渡した値にした定義を返す関数
 
-    関わるノードの引数と入力の shape を全てそろえて書き換えるので, 使う側は
-    ノードの名前を知らなくてよい
+    関わるノードの引数と入力の shape を全てそろえて書き換える
 
     Parameters
     ----------
     name: str
         テンプレートの名前 (TEMPLATE_ARGS にある同梱の例)
     values: dict[str, Any]
-        引数の名前ごとの値 (1 以上の整数. NumPy の整数も可. 書かない引数は
-        同梱の例のまま)
+        引数の名前ごとの値 (1 以上の整数. 書かない引数は同梱の例のまま)
 
     Returns
     ----------
@@ -285,8 +278,7 @@ def adapt_example(name: str, values: dict[str, Any]) -> dict:
     KeyError
         書き換えられるテンプレートでない場合
     ValueError
-        知らない引数の名前, 1 以上の整数でない値と, ARG_CHOICES に無い値の
-        場合
+        知らない引数の名前と, 書けない値の場合
     """
     # 名前と値の確認 (真偽値と小数は断る)
     places = template_places(name)
@@ -326,37 +318,32 @@ def array_values(
     """
     数値の配列のテンプレートの, 入力と正解の形に合わせた引数の値を求める関数
 
-    返した値はそのまま adapt_example に渡せる. 形から値を求める計算は
-    ここだけに置き, 使う側は写さない. 定義の入力の shape のうち, 高さ, 幅,
-    長さは入力の例の値で, モデルの計算には使わないので, 引数には含めない
+    返した値はそのまま adapt_example に渡せる
 
     Parameters
     ----------
     name: str
         テンプレートの名前 (ARRAY_AXES か VALUE_AXES にある同梱の例)
     input_shape: Sequence[int]
-        入力の 1 件の形. (チャンネル, 空間...) の順で, バッチの軸は除く
+        入力の 1 件の形 (チャンネル, 空間...)
     target_shape: Optional[Sequence[int]] = None
-        正解の 1 件の形 (並びは入力と同じ. 正解の配列の無いデータセットは
-        None)
+        正解の 1 件の形 (無いデータセットは None)
     outputs: Optional[int] = None
-        1 件に出す数の個数 (クラスの数, 値の数か分位点の数. VALUE_AXES の
-        テンプレートだけが使う)
+        1 件に出す数の個数 (VALUE_AXES のテンプレートだけが使う)
 
     Returns
     ----------
     values: dict[str, int]
-        引数の名前ごとの値 (チャンネルの数は channels_in と channels_out,
-        正解の大きさは空間が 2 次元なら height と width, 1 次元なら length.
-        VALUE_AXES のテンプレートは channels_in と outputs)
+        引数の名前ごとの値 (channels_in, channels_out と, 正解の大きさの
+        height と width か length. VALUE_AXES では channels_in と outputs)
 
     Raises
     ----------
     KeyError
         数値の配列のテンプレートでない場合
     ValueError
-        テンプレートが要る正解の形か出力の数が無い場合, 形を読めない場合, 空間の軸の
-        数がテンプレートと違う場合と, 入力が小さすぎる場合
+        要る正解の形か出力の数が無い場合, 形を読めない場合, 空間の軸の数が
+        違う場合と, 入力が小さすぎる場合
     """
     # テンプレートの確認と, 形の読み取り
     if name in VALUE_AXES:
@@ -381,7 +368,7 @@ def array_values(
     given = read_array_shape(input_shape, "入力")
     wanted = read_array_shape(target_shape, "正解")
 
-    # 空間の軸の数と, 縮められる大きさかの確認 (複素数のテンプレートは縮めない)
+    # 空間の軸の数と, 縮められる大きさかの確認
     check_array_axes(name, len(given) - 1, len(wanted) - 1)
     if name not in COMPLEX_ARRAYS:
         check_array_size(name, given[1:])
@@ -406,7 +393,7 @@ def single_values(
     name: str
         テンプレートの名前 (VALUE_AXES にある同梱の例)
     input_shape: Sequence[int]
-        入力の 1 件の形. (チャンネル, 空間...) の順で, バッチの軸は除く
+        入力の 1 件の形 (チャンネル, 空間...)
     outputs: Optional[int]
         1 件に出す数の個数
 
@@ -478,7 +465,7 @@ def axes_message(name: str, given: int, axes: dict[str, int]) -> str:
     given: int
         入力の空間の軸の数
     axes: dict[str, int]
-        替える先に選べるテンプレートごとの, 空間の軸の数 (選んだテンプレートも含む)
+        選べるテンプレートごとの, 空間の軸の数
 
     Returns
     ----------
@@ -557,8 +544,7 @@ def read_array_shape(shape: Sequence[int], label: str) -> tuple[int, ...]:
     Raises
     ----------
     ValueError
-        並びでない形 (None など), 空の形, 1 以上の整数でない大きさの場合
-        (バッチの軸の None も含む)
+        並びでない形, 空の形と, 1 以上の整数でない大きさの場合
     """
     # 真偽値と小数は断る. 並びでない形は空の形と同じ扱い
     listed = isinstance(shape, Iterable)

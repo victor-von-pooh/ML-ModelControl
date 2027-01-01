@@ -1,9 +1,5 @@
 # 定義から組み立てたモデルを計算し, 重みを持つ部品ごとの, 1 件に 1 つの特徴を取り
-# 出す
-#
-# 学習したモデルのどこまで情報が残っているかを調べるときに使う. 公開のモデルの部品
-# と, 同じ形の層を重ねた部品は中の層ごとに取り出す. モデルの計算は 1 回だが, 中
-# の層ごとに取り出す部品と式のモデルは, 中の値を集めるためにもう 1 回計算する
+# 出す. 公開のモデルの部品と, 同じ形の層を重ねた部品は中の層ごとに取り出す
 import copy
 from dataclasses import dataclass, field
 from itertools import chain
@@ -40,8 +36,7 @@ CHANNEL_LAST = (
     nn.RNNCellBase, *SEQUENCES, nn.LayerNorm, nn.RMSNorm
 )
 
-# 画像の特徴を, 1 番目の軸にも最後の軸にも置く, timm と torchvision の部品の名前に
-# 入る語
+# 画像の特徴を 1 番目の軸にも最後の軸にも置く部品の, 名前に入る語
 EITHER_NAMES = ("Norm", "Mlp", "PatchEmbed")
 
 # 同じ形の層を重ねた部品
@@ -60,8 +55,7 @@ NO_COPY = "中の層の写しを作れないので、層ごとの値を取り出
 
 @dataclass
 class ModelLayers:
-    # 部品の名前と中の層の番号 (部品の出口なら None) から, (件数, 特徴) の値. 計算
-    # の順
+    # 部品の名前と中の層の番号から, (件数, 特徴) の値 (計算の順)
     found: dict[tuple[str, Optional[int]], torch.Tensor] = field(
         default_factory=dict
     )
@@ -72,8 +66,7 @@ class ModelLayers:
 
 
 class Tail(NamedTuple):
-    # ある値が続きになる, 重みを持つ部品の名前と番号, 部品, 取り出したときの形と, 何
-    # 番目に計算した部品か
+    # 続きになる部品の名前と番号, 部品, 取り出したときの形, 計算した順番
     key: tuple[str, Optional[int]]
     module: nn.Module
     shape: torch.Size
@@ -103,8 +96,7 @@ def layer_widths(module: nn.Module) -> list[tuple[int, bool]]:
         )]
         width = next((one for one in values if isinstance(one, int)), None)
 
-        # 最後の軸の大きさをそろえる層は, 入力や, 分けた一部の値に使うこともある. 部
-        # 品がその層だけか, 前の層が出す数と同じときだけ, 部品の出す数とみなす
+        # 部品がその層だけか, 前の層が出す数と同じときだけ, 出す数とみなす
         shape = getattr(inner, "normalized_shape", None)
         if width is None and isinstance(shape, tuple) and len(shape) == 1 and (
             inner is module or (widths and widths[-1][0] == shape[0])
@@ -156,18 +148,15 @@ def feature_axis(module: nn.Module, value: torch.Tensor) -> Optional[int]:
         # timm と torchvision の画像の部品
         return 1
 
-    # ほかの部品は最後の重みの層が出す特徴の数と同じ大きさの軸. 画像の値は高さ
-    # や幅が特徴の数とたまたま同じことがあるので, 最後にも置ける部品のほかは, 1 番
-    # 目の軸だけを見る. 最後の重みの層で特徴が 1 番目に並ばない部品では, 高さのほう
-    # がたまたま同じこともあるので, 最後の軸も合えば決めない
+    # ほかの部品は最後の重みの層が出す特徴の数と同じ大きさの軸 (高さや幅が
+    # たまたま同じことがあるので, 2 つ合えば決めない)
     widths = layer_widths(module)
     width, first = widths[-1] if widths else (None, False)
     places = (1, last) if either or value.ndim == 3 or not first else (1,)
     fits = [place for place in places if value.shape[place] == width]
     axis = fits[0] if len(fits) == 1 else None
 
-    # 最後の軸だけが合っても, 1 番目の軸が畳み込みの特徴の数と同じなら決めない. 最
-    # 後に書いた層が, 畳み込みの値にかける数を作るだけの部品では, 最後の軸は幅
+    # 最後の軸だけが合っても, 1 番目が畳み込みの特徴の数と同じなら決めない
     channels = [width for width, first in widths if first]
     if axis == last and channels and value.shape[1] == channels[-1]:
         axis = None
@@ -210,8 +199,8 @@ def weights_of(spread: Spread, places: list[int]) -> Any:
     Returns
     ----------
     weights: Any
-        使う位置が 1 の (件数, 位置, ...) のテンソル. 全ての位置を使うなら None.
-        余白があるのに, どの位置が余白かが分からなければ理由
+        使う位置が 1 の (件数, 位置, ...) のテンソル. 全ての位置を使うなら
+        None, 余白の位置が分からなければ理由
 
     Raises
     ----------
@@ -284,8 +273,7 @@ def summed(
         if axis is None or axis == place:
             return None, NO_AXIS
 
-        # 余白を除いた, 位置の軸の平均. 半分の精度のまま足すと, 長い件で上限を超え
-        # る
+        # 余白を除いた, 位置の軸の平均 (半分の精度では上限を超えるため)
         places = [one for one in range(value.ndim) if one not in (place, axis)]
         weights = weights_of(spread, places)
         if isinstance(weights, str):
@@ -360,8 +348,7 @@ def stacked_values(
     except Exception:
         return None
 
-    # 速い計算は余白を除いた形で層に渡すので, 値を並べられない. 目印のある層と,
-    # この設定の部品では使われない
+    # 速い計算は余白を除いた形で層に渡すので, 値を並べられない
     copied.use_nested_tensor = False
     for layer in copied.layers:
         layer.register_forward_hook(
@@ -374,8 +361,7 @@ def stacked_values(
 
 class Collector:
     def __init__(self, count: int, waits: int):
-        # 値の軸を追うものと, 余白のマスクを受け取る, まだ計算していない部品の数を
-        # 保存. 残っている間は, 前の値の余白も見つかることがあるので, 平均を待つ
+        # 値の軸を追うものと, 余白のマスクを受け取る部品の残りの数を保存
         self.axes = AxisMap(count)
         self.waits = waits
         # 続きをたどる部品の数
@@ -472,8 +458,7 @@ class Walker:
             place = self.place_of(target)
             self.uses[place] = self.uses.get(place, 0) + 1
 
-        # 入力かノードとポートの名前から, 値の軸ごとの並びと, その値が続きになる部
-        # 品
+        # 入力やポートの名前から, 値の軸ごとの並びと, 続きになる部品
         self.spreads: dict[tuple[str, Optional[str]], Spread] = {}
         self.tails: dict[tuple[str, Optional[str]], Tail] = {}
 
@@ -813,8 +798,7 @@ class Walker:
         形を変えない部品なら, 手前の重みを持つ部品の特徴を, この部品の後の値に取り
         替える関数
 
-        畳み込みの直後の値は入力の足し算なので, 平均すると波や模様の情報が消える.
-        近道と足し合わせる部品なら, 足した後の値が次へ渡る
+        畳み込みの直後の値は, 平均すると波や模様の情報が消えるため
 
         Parameters
         ----------
@@ -843,8 +827,7 @@ class Walker:
                                self.spreads[place])
             self.tails[place] = tail
         elif not sources and any(True for _ in module.parameters()):
-            # 手前に重みを持つ部品の無い正規化など. 手前の値がほかでも使われるときは,
-            # 手前の部品と同じ情報を持つだけなので, 別の部品としては並べない
+            # 手前に重みを持つ部品の無い正規化など
             self.keep(name, None, module, value)
 
 
@@ -853,35 +836,30 @@ def model_layers(model: nn.Module, *args: Any, **kwargs: Any) -> ModelLayers:
     定義から組み立てたモデルから, 重みを持つ部品ごとの, 1 件に 1 つの特徴を返す関
     数
 
-    値は続く正規化, 活性化関数, 近道の足し算の後で取り出し, 位置 (時刻や画素) で
-    平均する. 余白のマスクを受け取る部品のあるモデルでは, マスクと同じ並びの位置の
-    余白を除く. 途中で長さが変わって, どの位置が余白かが分からなくなった値は取り出
-    さない. 手前の部品の値を整えるだけの正規化は, 別の部品としては並べない. 評価の
-    状態で計算し, 重みも学習の状態も変えない. 使う人が付けた目印
-    (hook) はもう 1 回計算する部品では 2 回動く
+    - 値は続く正規化, 活性化関数, 近道の足し算の後で取り出す
+    - 位置 (時刻や画素) で平均し, マスクと同じ並びの余白は除く
+    - 評価の状態で計算し, 重みも学習の状態も変えない
 
     Parameters
     ----------
     model: nn.Module
         build_model で組み立てたモデル
     *args: Any
-        定義の順の入力の値. 先頭が件の軸で, 件数は定義の順で最初の入力から決める
+        定義の順の入力の値 (先頭が件の軸)
     **kwargs: Any
         名前を付けた入力の値
 
     Returns
     ----------
     layers: ModelLayers
-        found は部品の名前 (部分モデルと式の中のモデルは名前を . でつなぐ) と中の
-        層の番号から, (件数, 特徴) の値. 公開のモデルの番号は部品の引数 layer と同
-        じで, 選んだ層まで. nn.TransformerEncoder と nn.TransformerDecoder の番号は
-        1 から. skipped は取り出せなかった部品の, 同じ形の名前と番号から理由
+        found は部品の名前 (入れ子は . でつなぐ) と中の層の番号から,
+        (件数, 特徴) の値. skipped は取り出せなかった部品の名前と番号から理由
 
     Raises
     ----------
     ValueError
-        build_model で組み立てたモデルでない場合, 件数の分からない場合と, 全ての位
-        置が余白の件がある場合
+        組み立てたモデルでない場合, 件数の分からない場合と, 全ての位置が
+        余白の件がある場合
     TypeError
         入力の名前か数が, 定義と違う場合
     """
@@ -992,8 +970,7 @@ def graph_layers(
     values = graph.bind_inputs(args, kwargs)
     first = graph.input_counts[graph.input_names[0]]
     for name, value in values.items():
-        # 定義の形で先頭の大きさが最初の入力と違うもの (位置の番号など) には, 件は
-        # 並ばない (形を書いていない入力には, 並ぶとみなす)
+        # 先頭の大きさが最初の入力と違うものには, 件は並ばない
         size = graph.input_counts[name]
         walker.spreads[name, None] = walker.axes.given(
             value, None in (first, size) or first == size

@@ -20,8 +20,8 @@ class Fixed(nn.Module):
         self.numbers = {name: item["value"] for name, item in items.items()
                         if "value" in item}
 
-        # 重みのファイルから読む値の入れ物を用意 (train や type のような, 部品
-        # の属性と重なる名前も使えるように, register_buffer を通さない)
+        # 重みのファイルから読む値の入れ物を用意 (部品の属性と重なる名前も使
+        # えるように, register_buffer を通さない)
         for name, item in items.items():
             if name not in self.numbers:
                 self._buffers[name] = torch.zeros(
@@ -51,8 +51,7 @@ class FormulaModel(nn.Module):
         # 親クラスのコンストラクタを呼び出す
         super(FormulaModel, self).__init__()
 
-        # 定義と, 名前ごとのモデル, 決まった値を保存. state_dict の名前は,
-        # models.<モデルの名前>.… と fixed.<値の名前> になる
+        # 定義と, 名前ごとのモデル, 決まった値を保存
         self.spec = spec
         self.models = nn.ModuleDict(models)
         self.fixed = Fixed(spec.get("fixed") or {})
@@ -94,7 +93,7 @@ class FormulaModel(nn.Module):
         Raises
         ----------
         TypeError
-            入力の数か名前が合わない場合と, 定義の型に直せない値の場合
+            入力の数か名前が合わない, 定義の型に直せない値の場合
         """
         values = {**dict(zip(self.input_names, args)), **kwargs}
         if len(args) + len(kwargs) != len(self.input_names) or (
@@ -129,9 +128,9 @@ class FormulaModel(nn.Module):
         *args: Any
             定義の順の入力の値
         generator: Optional[torch.Generator] = None
-            式の中の乱数の生成器 (cpu. None なら今の乱数の状態から引く)
+            式の中の乱数の生成器 (None なら今の乱数の状態から引く)
         count: Optional[int] = None
-            並べる件の数 (式が「件数」を使うときは必ず渡す)
+            並べる件の数
         **kwargs: Any
             名前を付けた入力の値
 
@@ -143,7 +142,7 @@ class FormulaModel(nn.Module):
         Raises
         ----------
         TypeError
-            入力の数か名前が合わない場合と, 件数を渡していない場合
+            入力の数か名前が合わない, 件数を渡していない場合
         """
         # 入力の名前が generator か count なら, 渡した値を入力として使う
         for name, value in (("generator", generator), ("count", count)):
@@ -161,8 +160,7 @@ class FormulaModel(nn.Module):
             *values.values(), *self.parameters(), *self.buffers()
         ] if isinstance(value, torch.Tensor)), None)
 
-        # 式の中の微分は外で勾配を切っていても計算 (外で切っていれば, 式の値
-        # の勾配は残さない)
+        # 式の中の微分は外で勾配を切っていても計算
         tracked = torch.is_grad_enabled()
         sloped = bool(self.book.slopes)
         with torch.inference_mode(False), torch.set_grad_enabled(
@@ -201,7 +199,7 @@ class Complexes:
         model: nn.Module
             モデル
         args: tuple
-            定義の順の入力の値 (式からは名前を付けて渡すので空)
+            定義の順の入力の値 (式からは空)
         kwargs: dict
             名前を付けた入力の値
 

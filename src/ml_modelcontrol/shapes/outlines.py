@@ -10,7 +10,7 @@ ROOM = 0.05
 
 
 class Line(NamedTuple):
-    # 折れ線 1 本の, (点の数, 2) の座標と, 終わりの点から始めの点につながるか
+    # 折れ線 1 本の座標 (点の数, 2) と, 終わりから始めにつながるか
     points: np.ndarray
     closed: bool
 
@@ -18,7 +18,7 @@ class Line(NamedTuple):
 class Outline:
     # 折れ線の集まりで表した輪郭
     def __init__(self, lines: Sequence[Line]):
-        # 線を保存. 中を囲む線は左回り, 穴の線は右回り
+        # 線を保存 (中を囲む線は左回り, 穴の線は右回り)
         self.lines = list(lines)
 
     def is_closed(self) -> bool:
@@ -49,7 +49,7 @@ class Outline:
         Returns
         ----------
         areas: np.ndarray
-            線ごとの面積 (大きい順). 穴の線では負
+            線ごとの面積 (大きい順. 穴の線では負)
         """
         areas = []
         for line in self.lines:
@@ -105,8 +105,8 @@ class Outline:
         """
         線を DXF のファイルに書く関数
 
-        どの CAD や加工機でも開けるように, 一番古い書き方 (R12) の折れ線にする.
-        この書き方には単位を書く所が無いので, 1 が 1 mm であることは注釈に書く
+        どの CAD でも開けるように, 一番古い書き方 (R12) の折れ線にする. 単位を
+        書く所が無いので, 1 が 1 mm であることは注釈に書く
 
         Parameters
         ----------
@@ -171,7 +171,7 @@ def outline_of(
     Parameters
     ----------
     values: np.ndarray
-        格子の点ごとの値. 中で負, 外で正になる
+        格子の点ごとの値 (中で負, 外で正)
     axes: Sequence[np.ndarray]
         軸ごとの, 格子の座標
     solid: bool = False
@@ -182,8 +182,7 @@ def outline_of(
     outline: Outline
         取り出した輪郭
     """
-    # 値にならない点と無限大の点との間は比例で決められないので, 境目がほぼ真ん中
-    # に来る大きさの値にする
+    # 値にならない点と無限大の点の間は, 境目が真ん中に来る大きさの値にする
     held = np.abs(values[np.isfinite(values)])
     usual = float(np.median(held)) if len(held) else 1.0
     values = np.nan_to_num(np.asarray(values, dtype=float), nan=usual or 1.0,
@@ -206,13 +205,12 @@ def thinned(points: np.ndarray, room: float) -> Line:
     """
     まっすぐ並ぶ点を間引いた線を返す関数
 
-    残す点を結ぶ線から一番遠い点を, 許すずれに収まるまで足していく (Douglas と
-    Peucker の方法)
+    残す点を結ぶ線から一番遠い点を, 許すずれに収まるまで足していく
 
     Parameters
     ----------
     points: np.ndarray
-        (点の数, 2) の座標. 閉じた線では, 始めと終わりが同じ点
+        (点の数, 2) の座標 (閉じた線では始めと終わりが同じ点)
     room: float
         許すずれ
 

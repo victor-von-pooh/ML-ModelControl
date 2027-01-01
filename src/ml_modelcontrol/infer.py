@@ -150,8 +150,6 @@ def describe_error(error: Exception) -> str:
     ノードの計算のエラーメッセージを作る関数
 
     部分モデルのノードのエラーには, 中のどのノードで起きたかを添える
-    (組み立てたモデルがエラーに付けた注記のうち, 最後の 1 つ (外のノード
-    自身のもの) を除いたもの. 注記は Python 3.11 以上)
 
     Parameters
     ----------
@@ -241,13 +239,8 @@ def shape_hint(
     """
     計算に失敗したノードの, よくある形と型の食い違いの直し方を返す関数
 
-    最初のポートに入力された値の次元と引数 (in_features, in_channels など) の
-    食い違いと, 番号を受け取る部品に小数が入った場合などを日本語で示す.
-    前のノードの出力の最後の次元が 1 のときは, 前のノードを直す案内を先に
-    出す. 途中の平均などで特徴が 1 個につぶれたつなぎ方で引数を 1 にすると,
-    エラーが消え, 特徴のほとんどを捨てたまま学習できてしまうため. 1 変数の
-    時系列のように元から 1 個のものとは形だけで区別できないので, 引数を 1 に
-    する場合も書く
+    入力された値の次元と引数 (in_features, in_channels など) の食い違いと,
+    番号を受け取る部品に小数が入った場合などを示す
 
     Parameters
     ----------
@@ -295,8 +288,7 @@ def shape_hint(
         hints.append(
             f"入力が {dtype} です。小数 (float32) の値を入力してください。"
         )
-    # 複素数を受け取らない部品 (op.Max 以外の演算の部品は, 複素数のまま計算
-    # できるので除外)
+    # 複素数を受け取らない部品
     elif dtype.startswith("complex") and unit == "op.Max":
         hints.append(
             f"入力が {dtype} (複素数) です。複素数には大小が無いので、op.Max "
@@ -326,8 +318,7 @@ def shape_hint(
                 "ありません。"
             )
         elif shape[axis] != value:
-            # 定義の入力の幅が 1 の場合 (列が 1 つの表など) と, チャンネルが
-            # 1 の画像は, 引数を 1 にするのが正しい直し方
+            # 幅が 1 の入力では, 引数を 1 にするのが正しい直し方
             single = (
                 shape[axis] == 1 and axis in (-1, len(shape) - 1)
                 and targets[0][0] in spec["nodes"]
@@ -400,14 +391,10 @@ def infer(
     """
     入力の例をモデルに通し, ノードごとの出力の形とパラメータ数を求める関数
 
-    cpu で eval() と勾配なしで, ノードを 1 つずつ計算する. 失敗したノードは
-    エラーメッセージを, その先のノードは計算できないことを返す. 定義に
-    エラーがあっても止めず, エラーのあるノードとその先のノードだけを除いて
-    計算する. ただし, 形 (shape) の無い入力がある場合と, 出力のエラーを
-    除く定義全体のエラー (入力の形の書き方など) がある場合は計算せず,
-    nodes は空になる.
-    学習済みの重みは読まない (重みを読む引数を, 読まない値に置き換えて
-    作る)
+    - cpu で eval() と勾配なしで, ノードを 1 つずつ計算する
+    - 定義にエラーがあっても, エラーのあるノードとその先だけを除いて計算する
+    - 形 (shape) の無い入力や定義全体のエラーがあると, nodes は空になる
+    - 学習済みの重みは読まない
 
     Parameters
     ----------
@@ -416,36 +403,35 @@ def infer(
     max_params: int = MAX_PARAMS
         計算する前に確かめるパラメータ数の上限. 超える場合は計算しない
     max_input_elements: int = MAX_INPUT_ELEMENTS
-        入力の例の要素数の上限. 超える場合は計算しない (大きすぎる形で
-        メモリを使い切らないため)
+        入力の例の要素数の上限. 超える場合は計算しない
 
     Returns
     ----------
     result: dict
-        ok (全て計算できたか), issues (定義のエラーと注意), nodes (ノードごとの
-        status, outputs, params, trainable, error), outputs (モデルの出力の
-        形), params, trainable (全体), estimated_only (上限を超えて計算
-        しなかったか). ノードの status は ok, error, skipped (前のノードの
-        エラーで計算しなかった) のどれかで, error と skipped では error に
-        理由の文が入る. 全体の params は組み立てられたノードの合計で,
-        計算に失敗したノードの分も入る
+        次のキーを持つ辞書
+
+        - ok: 全て計算できたか
+        - issues: 定義のエラーと注意
+        - nodes: ノードごとの status, outputs, params, trainable, error
+        - outputs: モデルの出力の形
+        - params, trainable: 全体のパラメータ数
+        - estimated_only: 上限を超えて計算しなかったか
+
+        ノードの status は ok, error, skipped のどれかで, error と skipped
+        では error に理由の文が入る
 
     Raises
     ----------
     ValueError
-        定義のファイルを読めない場合 (load_spec と同じ) と, 式でつないだモデル
-        の定義の場合
+        定義のファイルを読めない場合と, 式でつないだ定義の場合
     OSError
         定義のファイルが無い場合など
     """
-    # 定義のエラーがある場合と, 形の無い入力がある場合は計算なし
-    # 学習済みの重みを読む部品は読まない値で作成 (形は同じで, 大きな重みの
-    # 取得と読み込みを避けるため)
-    # (部分モデルの中のノードも)
+    # 定義のエラーか形の無い入力があれば計算なし. 学習済みの重みを読む部品は
+    # 読まない値で作成
     spec = load_spec(spec)
     refuse_formula(spec, "ノードごとの形を求められません")
-    # 引数の組み合わせのエラー (学習済みの重みとクラスの数など) は, 重みを
-    # 読まない値に置き換える前の定義で確かめる
+    # 引数の組み合わせのエラーは, 置き換える前の定義で確かめる
     combinations = [
         issue for issue in analyze(spec).issues
         if issue.code == "invalid_combination"
@@ -464,9 +450,7 @@ def infer(
                 node["params"] = {**(node.get("params") or {}), **offline}
     analysis = analyze(spec)
     analysis.issues.extend(combinations)
-    # outputs が無いか辞書でない定義は, no_outputs のエラーを出させた後で
-    # 空の辞書に置き換え (出力を書く前でもノードの形を求めるため. spec は
-    # load_spec の写しなので書き換えてよい)
+    # outputs が無い定義は, エラーを出させた後で空の辞書に置き換え
     if not isinstance(spec.get("outputs"), dict):
         spec["outputs"] = {}
     result: dict = {
@@ -474,11 +458,8 @@ def infer(
         "nodes": {}, "outputs": {}, "params": None, "trainable": None,
         "estimated_only": False
     }
-    # 組み立ての途中でも形を確かめられるように, エラーのあるノードとその先
-    # だけを除いて計算 (全体の ok は False のまま). 出力が無いことと出力の
-    # 入力元のエラー以外の, ノードに付かないエラー (入力の形の書き方など) が
-    # ある場合は計算しない. 部分モデルの中のエラーはそれを使うノードのエラー
-    # (使えない部品) になるので止めない
+    # エラーのあるノードとその先だけを除いて計算. ノードに付かないエラーが
+    # ある場合は計算しない
     blocking = [
         issue for issue in analysis.issues
         if issue.severity == "error" and issue.node is None
@@ -487,8 +468,7 @@ def infer(
             ("outputs", "subgraphs")
         )
     ]
-    # no_shape は inputs が辞書のときしか求められないので, blocking を先に
-    # 確認 (inputs が無いか辞書でない定義は, no_inputs のエラーでここで返る)
+    # no_shape は inputs が辞書のときしか求められないので, blocking が先
     if blocking:
         return result
     no_shape = [
@@ -524,11 +504,8 @@ def infer(
             )))
             return result
 
-    # 先にパラメータ数を数え, 上限を超える場合は計算なし
-    # 数えられない場合 (meta デバイスで作れない部品) は注意を加えて計算
-    # 重みを作らずに (meta デバイスで) 組み立てられる部分のパラメータ数を
-    # 数え, それだけで上限を超える場合は計算なし. meta デバイスで作れない
-    # 部品 (作るときに値を読むものなど) は数えずに注意を加える
+    # 先にパラメータ数を数え, 上限を超える場合は計算なし (meta デバイスで
+    # 作れない部品は数えずに注意を加える)
     counted = dict(bad)
     try:
         with torch.device("meta"):
@@ -547,9 +524,8 @@ def infer(
             "せずに計算します。"
         )))
 
-    # cpu で組み立て, 入力の例をノードごとに計算
-    # 部品を作れないノード (引数の組み合わせのエラーなど) は, そのノードの
-    # エラーにして除き, 組み立て直し
+    # cpu で組み立て, 入力の例をノードごとに計算 (部品を作れないノードは
+    # そのノードのエラーにして除く)
     with torch.device("cpu"), torch.random.fork_rng(devices=[]):
         torch.manual_seed(0)
         model, usable, skipped = build_usable(spec, analysis, bad)
@@ -583,8 +559,7 @@ def infer(
     if not analysis.ok or bad or skipped:
         result["ok"] = False
 
-    # 読み込むまで確かめられない注意 (Hugging Face のモデルの名前) は,
-    # 読み込んで計算できたノードでは除く
+    # 読み込むまで確かめられない注意は, 計算できたノードでは除く
     computed = {
         name for name, entry in result["nodes"].items()
         if entry["status"] == "ok"

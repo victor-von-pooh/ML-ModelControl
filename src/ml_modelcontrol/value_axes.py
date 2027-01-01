@@ -1,8 +1,5 @@
 # モデルの中の値の軸ごとに, 件が並ぶか, 特徴が並ぶか, 位置 (時刻や画素) が並ぶかと,
-# どの値と同じ位置の並びかを追う
-#
-# 大きさだけで見分けると, 件数と長さや, 長さと特徴の数がたまたま同じときに取り違え
-# る. 余白のマスクも, 同じ並びの値にだけ使えるように, ここで結び付ける
+# どの値と同じ位置の並びかを追う (大きさだけで見分けると取り違えるため)
 import hashlib
 from dataclasses import dataclass, field
 from itertools import chain
@@ -40,9 +37,7 @@ PASSING = (
     nn.FeatureAlphaDropout, nn.Identity, ops.Scale, ops.Detach
 )
 
-# timm と torchvision の, 上の 3 つと同じ働きの部品のクラスの名前 (入っていない環境
-# でも動くように, 名前で見分ける). 正規化は名前に Norm があり, 畳み込みや全結合も
-# 計算する部品の名前でないもの
+# timm と torchvision の, 上の 3 つと同じ働きの部品のクラスの名前
 OTHER_PACKAGES = ("timm", "torchvision")
 OTHER_NAMES = (
     "DropPath", "StochasticDepth", "LayerScale", "LayerScale2d", "GELU",
@@ -51,8 +46,7 @@ OTHER_NAMES = (
 )
 MIXING_NAMES = ("Conv", "Mlp", "Head")
 
-# 位置ごとの特徴を最後に置いたまま計算する, timm と torchvision の部品のクラスの名
-# 前
+# 位置ごとの特徴を最後に置いたまま計算する部品のクラスの名前
 OTHER_SEQUENCES = (
     "Attention", "AttentionRope", "DiffAttention", "Mlp", "GluMlp", "SwiGLU",
     "MLP"
@@ -95,8 +89,7 @@ SEQUENCES = {
 # 件の軸を 2 番目に置く設定 (batch_first) を持つ部品
 ORDERED = (nn.RNNBase, nn.MultiheadAttention, nn.Transformer)
 
-# 余白のマスクを渡すポートと, そのマスクが表す値のポート (先に見つかったもの). 名前
-# に padding のあるポートは余白が 1, ほかは使う位置が 1
+# 余白のマスクを渡すポートと, そのマスクが表す値のポート
 MASK_PORTS = {
     "src_key_padding_mask": ("src",), "tgt_key_padding_mask": ("tgt",),
     "memory_key_padding_mask": ("memory",), "key_padding_mask": ("key",),
@@ -107,12 +100,10 @@ MASK_PORTS = {
 
 @dataclass(eq=False)
 class Line:
-    # 軸に沿った 1 つの並び. sources はこの並びを計算した元の並びと, 同じ位置どうし
-    # が対応するかとの組
+    # 軸に沿った 1 つの並び. sources は元の並びと, 位置が対応するかの組
     sources: list[tuple["Line", bool]] = field(default_factory=list)
-    # この並びか, この並びから計算した先の並びに付いたマスク. マスクの中身の印 (余白
-    # の位置が分からなければ None) と, 付いた並びとこの並びの同じ位置どうしが対応す
-    # るかから
+    # この並びか, 先の並びに付いたマスク. マスクの中身の印と, 位置が対応するか
+    # から
     marks: dict[tuple[Optional[tuple], bool], "Marked"] = field(
         default_factory=dict
     )
@@ -123,8 +114,7 @@ class Line:
 
 
 class Marked(NamedTuple):
-    # 使う位置が 1 のマスク (件数, 位置. 余白の位置が分からなければ None) と, それが
-    # 付いた並び
+    # 使う位置が 1 のマスク (件数, 位置) と, それが付いた並び
     mask: Optional[torch.Tensor]
     lines: set[Line]
 
@@ -190,8 +180,7 @@ def attach(line: Line, mask: Optional[torch.Tensor]) -> None:
     """
     並びに, 余白のマスクを付ける関数
 
-    余白を調べるたびに先の並びを全てたどると, 深いモデルで遅くなるので, 付けたとき
-    に, 元の並びの全てに書いておく
+    調べるたびに先の並びをたどると遅くなるので, 元の並びに書いておく
 
     Parameters
     ----------
@@ -219,13 +208,8 @@ def padding_of(line: Line) -> tuple[Optional[torch.Tensor], bool]:
     """
     並びの, 余白のマスクを返す関数
 
-    元の並びのどれかに余白があれば, この並びにもある. 後の部品で初めてマスクが渡さ
-    れることもあるので, 元の並びのそれぞれから計算した先のマスクも見る. 先で合流し
-    た別の並びにだけ付いたマスクは, この並びには関係しない.
-
-    位置の分かるマスクが 1 つあっても, 位置の分からない余白が別の元の並びから合流し
-    ていれば, 分からないとする. 分かる方だけで平均すると, もう一方の余白が値に混ざ
-    るため
+    元の並びのどれかに余白があれば, この並びにもある. 位置の分からない余白が
+    合流していれば, 分からないとする
 
     Parameters
     ----------
@@ -235,11 +219,9 @@ def padding_of(line: Line) -> tuple[Optional[torch.Tensor], bool]:
     Returns
     ----------
     padding: tuple[Optional[torch.Tensor], bool]
-        使う位置が 1 のマスク (件数, 位置. 余白が無ければ None) と, 余白の位置が分
-        かるか
+        使う位置が 1 のマスク (件数, 位置) と, 余白の位置が分かるか
     """
-    # 位置の分かるマスクと, 位置の分からない余白のある元の並び. hidden は元の並び
-    # から分かれた別の並びに付いたマスクでしか, 余白があると分からないもの
+    # 位置の分かるマスクと, 位置の分からない余白のある元の並び
     masks: dict[tuple, Optional[torch.Tensor]] = {}
     vague: list[tuple[Line, Optional[tuple]]] = []
     hidden: list[tuple[Line, Optional[tuple]]] = []
@@ -259,9 +241,8 @@ def padding_of(line: Line) -> tuple[Optional[torch.Tensor], bool]:
         padding = (None, not masks and not unknown)
         return padding
 
-    # 位置の分からない余白も, それより後で, この並びと位置の対応する元か先の並びにマ
-    # スクが付いていれば, そのマスクの位置にある. 件数と長さが同じなのに中身の違う
-    # マスクなら, 別の並びの余白
+    # 位置の分からない余白も, 位置の対応する並びにマスクが付いていれば, その
+    # マスクの位置にある
     (chosen, mask), = masks.items()
     linked = {origin for origin, same in origins if same}
     if (chosen, True) in line.marks:
@@ -386,8 +367,7 @@ def axis_origins(
     Returns
     ----------
     origins: Optional[list[Optional[int]]]
-        出力の軸ごとの, 入力の軸の番号 (新しく作った特徴の軸は None). 分からない部
-        品なら None
+        出力の軸ごとの, 入力の軸の番号. 分からない部品なら None
     """
     whole: list[Optional[int]] = list(range(ndim))
     if is_finishing(module) or isinstance(module, (*SAME_ORDER, *POOLINGS)):
@@ -536,8 +516,7 @@ class AxisMap:
         Returns
         ----------
         spread: Spread
-            出力の並び. 分けも合わせもしなかった軸は元の並びのまま. 合わせた軸を同
-            じ大きさに分け直したら, 合わせる前の並びに戻る
+            出力の並び. 分けも合わせもしなかった軸は元の並びのまま
         """
         lines: list[Line] = []
         old = list(zip(spread.lines, spread.sizes))
@@ -614,9 +593,7 @@ class AxisMap:
             spread = Spread(tuple(lines), sizes)
             return spread
 
-        # 件の軸の候補. 先頭以外にあった値や, (件数 × 位置) などに並べ直した後で元に
-        # 戻した値は件数と同じ大きさの軸が前の 2 つのうち 1 つだけのときに限る.
-        # 3 番目より後にあった値は, 出力でもそこにありそうなので決めない
+        # 件の軸の候補 (3 番目より後にあった値は決めない)
         places = {one.lines.index(self.items) for one in spreads
                   if self.items in one.lines}
         fits = [place for place in (0, 1) if sizes[place:place + 1] == (
@@ -653,8 +630,7 @@ class AxisMap:
         value: Any
             出力の値
         main: bool = True
-            最初の出力か. ほかの出力 (注意の重みなど) は決まりのあるものだけを追
-            う
+            最初の出力か
 
         Returns
         ----------

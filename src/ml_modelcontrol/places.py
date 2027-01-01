@@ -1,6 +1,5 @@
-# モデルに渡す場所を, 小分けにして計算する部分. 写真の全ての画素のように場所が
-# 多いと, 途中の層の値がメモリに載らない. 全ての層が 1 か所ごとに計算するモデル
-# なら, 分けて計算しても答えが変わらない
+# モデルに渡す場所を, 小分けにして計算する部分. 全ての層が 1 か所ごとに計算する
+# モデルなら, 分けても答えが変わらない
 from typing import Any, Callable, Sequence
 
 import torch
@@ -9,12 +8,10 @@ from torch import nn
 from ml_modelcontrol import ops
 from ml_modelcontrol.model import GraphModel
 
-# 1 回に計算する層 1 つ分の値の大きさ (バイト). CPU でも mps でも, 分けずに計算
-# するより遅くならなかった大きさ. 値がこれより小さければ分けない
+# 1 回に計算する層 1 つ分の値の大きさ (バイト). 値がこれより小さければ分けない
 LAYER_BYTES = 16 * 2 ** 20
 
-# 要素ごとに計算する部品. Dropout は評価の形なら値を変えない. 乱数を引く部品
-# (RReLU, op.Reparameterize など) は入れない
+# 要素ごとに計算する部品 (乱数を引く部品は, 分けると値が変わるので入れない)
 ELEMENTWISE = (
     nn.CELU, nn.Dropout, nn.ELU, nn.GELU, nn.Hardshrink, nn.Hardsigmoid,
     nn.Hardswish, nn.Hardtanh, nn.Identity, nn.LeakyReLU, nn.LogSigmoid,
@@ -24,7 +21,7 @@ ELEMENTWISE = (
     ops.Sine
 )
 
-# 最後の軸だけを使う部品 (op.ToRange の両端は, 1 つの数か最後の軸の並び)
+# 最後の軸だけを使う部品
 LAST_AXIS = (nn.Linear, ops.ToRange)
 
 # dim に書いた軸だけを使う部品
@@ -36,16 +33,14 @@ def is_placewise(module: nn.Module, ndim: int) -> bool:
     """
     最後の軸のほかは 1 か所ごとに計算する部品かを返す関数
 
-    ここに無い部品と, 引数によって軸が変わるのに最後の軸だと分からない部品は,
-    場所どうしで計算するとみなす. 自分で書いた部品は名前が同じでも種類が違うの
-    で入らない
+    ここに無い部品は, 場所どうしで計算するとみなす
 
     Parameters
     ----------
     module: nn.Module
         部品か, 部品をつないだモデル
     ndim: int
-        渡す値の軸の数 (どの部品も軸の数を変えないので, 途中の値でも同じ)
+        渡す値の軸の数
 
     Returns
     ----------
@@ -109,8 +104,7 @@ def portion_size(network: nn.Module, inputs: Sequence[torch.Tensor]) -> int:
     if lead.numel() <= size:
         return 0
 
-    # 学習の形では Dropout が乱数を引く. hook が付いていれば, 途中の値を読む所が
-    # あるので, 値を分けない
+    # 学習の形では乱数を引き, hook が付いていれば途中の値を読むので分けない
     if any(
         module.training or module._forward_hooks or module._forward_pre_hooks
         for module in modules
@@ -139,14 +133,13 @@ def in_portions(
     Returns
     ----------
     value: Any
-        モデルの出力 (分けずに計算したときと同じ形)
+        モデルの出力
     """
     size = portion_size(network, inputs)
     if not size:
         return call(inputs)
 
-    # 部品が見る軸の数が変わらないように, 場所の並びを最後から 2 番目の軸にまと
-    # める
+    # 部品が見る軸の数が変わらないように, 場所を最後から 2 番目の軸にまとめる
     lead = inputs[0].shape[:-1]
     front = [1] * (len(lead) - 1)
     portions = [

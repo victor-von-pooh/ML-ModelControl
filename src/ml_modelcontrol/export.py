@@ -50,16 +50,13 @@ def path_code(base: str, path: list, keyed: bool) -> str:
     path: list
         番号か名前の並び
     keyed: bool
-        名前を常に辞書のキーとして取り出せる値か (Hugging Face の出力.
-        無いキーは None)
+        名前を常に辞書のキーとして取り出せる値か
 
     Returns
     ----------
     code: str
-        lstm[1][0], bert.get('pooler_output'),
-        _pick(_pick(stats, 'max'), 'indices') のような式. 型の分からない値の
-        名前は組み立てたモデルと同じく辞書ならキー, それ以外は属性で
-        取り出す _pick を使う
+        lstm[1][0], bert.get('pooler_output') のような式. 型の分からない値は
+        _pick で取り出す
     """
     code = base
     for step in path:
@@ -87,7 +84,6 @@ PICK_CODE = [
 
 
 # このライブラリの部品のクラスを読み込む行と, そのクラスのモジュール
-# (単独で動くコードではクラスの定義を書き写して置き換える)
 OWN_IMPORTS = {
     "from ml_modelcontrol import ops": "ml_modelcontrol.ops",
     "from ml_modelcontrol import complex_units": (
@@ -127,9 +123,7 @@ def export_python(
     書き出す関数
 
     部品は self.nodes (nn.ModuleDict) に持つので, state_dict のキーは
-    build_model で組み立てたモデルと同じになる. 書き出すのは forward だけで,
-    GraphModel の compute は無い. 自作の部品は登録したクラスのモジュール
-    から import する行を書く
+    build_model で組み立てたモデルと同じになる
 
     Parameters
     ----------
@@ -140,10 +134,8 @@ def export_python(
     path: Optional[Union[str, Path]] = None
         保存先, None の場合は保存しない
     standalone: bool = True
-        このライブラリを入れなくても動くコードにするか. 演算 (op.Add など)
-        と Hugging Face の部品のクラスの定義をコードに書き写す. False の
-        場合は ml_modelcontrol から読み込む. 外部のライブラリ (PyTorch
-        Geometric, timm など) の部品は, どちらでもそのライブラリから読み込む
+        このライブラリを入れなくても動くコードにするか (部品のクラスの定義を
+        書き写す)
 
     Returns
     ----------
@@ -155,10 +147,8 @@ def export_python(
     SpecError
         定義にエラーがある場合
     ValueError
-        定義のファイルを読めない場合 (load_spec と同じ) と, 書き出せない
-        場合. 書き出せないのは関数の中か実行したスクリプトで定義した
-        自作の部品がある場合, 書き出すコードの中で名前が重なる場合, 式でつない
-        だモデルの定義の場合など
+        定義のファイルを読めない場合と, 書き出せない場合 (名前が重なる,
+        式でつないだ定義など)
     OSError
         定義のファイルが無い場合など
     """
@@ -188,7 +178,6 @@ def export_python(
             )
 
     # 読み込むモジュールと, 名前の重なりの確認
-    # (同じ名前の別のクラスはクラスをまたいでも確認)
     imports = ["from torch import nn"]
     imported: dict[str, str] = {"nn": "torch.nn"}
     for _, graph, graph_analysis in graphs:
@@ -325,10 +314,8 @@ def copy_own_classes(
     """
     このライブラリの部品の読み込みをクラスの定義の書き写しに置き換える関数
 
-    書き写すクラスが呼ぶ同じモジュールの関数も, クラスの前に書き写す. 使う名前
-    (torch, Any, Optional, Union, importlib) の import を中身から決めて
-    加える. クラスの中身を読めない環境 (ソースの無いインストール) では,
-    書き写さずに読み込む行を残して注意を出す
+    書き写すクラスが呼ぶ関数も, クラスの前に書き写す. クラスの中身を読めない
+    環境では, 読み込む行を残して注意を出す
 
     Parameters
     ----------
@@ -342,8 +329,7 @@ def copy_own_classes(
     Returns
     ----------
     imports: list[str]
-        このライブラリの読み込みを除き, 書き写したクラスが使う行を加えた
-        読み込む行 (標準ライブラリ, torch, その他の順)
+        書き写したクラスが使う行を加えた読み込む行
     copied: list[str]
         書き写した関数とクラスの定義 (使う順)
     renames: dict[str, str]
@@ -395,8 +381,7 @@ def copy_own_classes(
                 "クラスの名前と重なります。名前を変えるか、"
                 "standalone=False で書き出してください。"
             )
-        # クラスが使うこのライブラリの関数とクラス (何度使っても 1 回だけ) と,
-        # そのクラス
+        # クラスが使う関数とクラス (何度使っても 1 回だけ)
         helpers = helper_sources(module, source)
         for helper, text in helpers.items():
             if text not in copied:
@@ -457,8 +442,7 @@ def helper_sources(module: ModuleType, source: str) -> dict[str, str]:
     helpers: dict[str, str]
         名前ごとのコード (見つけた関数やクラスの中で使うものも含む)
     """
-    # クラスから始めて, 見つけたものの中もたどる (同じものは 1 回だけ). 別のモ
-    # ジュールから読み込んだものは, その定義があるモジュールの名前でたどる
+    # クラスから始めて, 見つけたものの中もたどる (同じものは 1 回だけ)
     helpers: dict[str, str] = {}
     pending = [(module, source)]
     while pending:
@@ -502,8 +486,7 @@ def class_code(
     lines: list[str]
         クラスの定義の行
     """
-    # 引数に渡す部品を作る行 (中の部品から), ノードの部品を作る行と,
-    # forward の行
+    # 引数に渡す部品, ノードの部品, forward の行
     lines = [
         f"class {class_name}(nn.Module):",
         "    def __init__(self):",
@@ -671,8 +654,7 @@ def check_names(
     """
     書き出すコードで名前が重ならないことを確かめる関数
 
-    入力とノードの名前, クラスの名前が, 読み込むモジュールやクラスの名前と
-    重なる場合と, 同じ名前の別のクラスを読み込む場合はエラーにする
+    名前が読み込むモジュールやクラスの名前と重なる場合はエラーにする
 
     Parameters
     ----------
@@ -683,8 +665,7 @@ def check_names(
     class_names: list[str]
         書き出す全てのクラスの名前 (部分モデルと本体)
     imported: Optional[dict[str, str]] = None
-        読み込む名前ごとの import の行 (書き出す全てのクラスで共有し,
-        その場で書き加える). None の場合はこの定義だけで確認
+        読み込む名前ごとの import の行 (その場で書き加える)
 
     Returns
     ----------
@@ -792,9 +773,9 @@ def part_code(
     Returns
     ----------
     var: str
-        作った部品の変数の名前 (_part0 のような, 他の名前と重ならない名前)
+        作った部品の変数の名前 (_part0 など)
     """
-    # 中の部品を先に作り, この部品を作る行を足す (深さは確認で上限の内)
+    # 中の部品を先に作り, この部品を作る行を足す
     if depth > MAX_UNIT_DEPTH:
         raise ValueError(
             f"引数の部品の入れ子が深すぎます ({MAX_UNIT_DEPTH} 段まで)。"
@@ -836,8 +817,7 @@ def wrap_call(
     ----------
     lines: list[str]
         1 行に収まればその 1 行, 収まらなければ引数を次の行から詰めて並べ,
-        最後に閉じかっこの行を置いた行の並び. head と 1 つの引数が幅より
-        長い場合 (とても長いノードの名前など) は, その行だけ幅を超える
+        最後に閉じかっこの行を置いた行の並び
     """
     # 1 行に収まる場合と, 引数が無い場合はそのまま
     line = head + ", ".join(args) + tail

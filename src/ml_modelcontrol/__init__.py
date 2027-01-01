@@ -4,8 +4,7 @@ from importlib.util import find_spec
 from types import ModuleType
 from typing import TYPE_CHECKING, Any
 
-# 型の検査と IDE が定義に飛べるように, 公開の名前を読む (動かすときは
-# 読まない)
+# 型の検査と IDE が定義に飛べるように, 公開の名前を読む
 if TYPE_CHECKING:
     from ml_modelcontrol.custom import register_units_from
     from ml_modelcontrol.defaults import KIND_NAMES, default_spec
@@ -32,8 +31,7 @@ if TYPE_CHECKING:
     from ml_modelcontrol.units import register_unit
     from ml_modelcontrol.validate import describe_spec_units, validate
 
-# 公開の名前と, その名前を持つモジュール. 読むのは初めて使うとき (定義を
-# 書くだけの画面が, PyTorch を読まずに default_spec を使えるように)
+# 公開の名前と, その名前を持つモジュール (読むのは初めて使うとき)
 SOURCES = {
     "ARG_NAMES": "templates",
     "GraphModel": "model",
@@ -108,8 +106,7 @@ class Package(ModuleType):
         """
         パッケージの属性を書く関数
 
-        infer と validate は, 関数とモジュールの名前が同じ. Python は
-        モジュールを読むとパッケージの同じ名前の属性に置くので, 置かせると
+        infer と validate は関数とモジュールの名前が同じなので, 置かせると
         from ml_modelcontrol import validate がモジュールを返してしまう
 
         Parameters
@@ -133,7 +130,6 @@ class Package(ModuleType):
         パッケージの属性を消す関数
 
         消した公開の名前を __getattr__ が読み直さないように, 一覧からも消す
-        (使う側のテストが, 名前の無い古いバージョンを装うのに使う)
 
         Parameters
         ----------

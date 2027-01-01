@@ -1,7 +1,6 @@
-# 公開のモデル (Hugging Face) の部品を, 配布元に届かない PC でも組み立てられるよ
-# うにする部分. 部品は学習した重みを後から読むときも, 層の数や前処理の決まりを
-# 配布元の設定のファイルから読む. そのファイルを定義の隣に写しておき, 組み立てる
-# ときに先に見る
+# 公開のモデル (Hugging Face) の部品を, 配布元に届かない PC でも組み立てられる
+# ようにする部分. 配布元の設定のファイルを定義の隣に写しておき, 組み立てるとき
+# に先に見る
 import contextvars
 import importlib
 import json
@@ -20,15 +19,13 @@ PLACE, INDEX = "hub_settings", "index.json"
 # 一覧の形のバージョン
 INDEX_FORMAT_VERSION = 1
 
-# 写すファイル. config.json はどの部品も読む. 残りは画像と音の値の直し方と,
-# 文 1 つを 1 つの数の並びにまとめる方法で, 配布元にあるときだけ写す
+# 写すファイル (config.json 以外は, 配布元にあるときだけ写す)
 CONFIG = "config.json"
 FILES = (CONFIG, "preprocessor_config.json", "processor_config.json",
          "modules.json", "1_Pooling/config.json")
 
-# 学習済みの重みを読んでも読まなくても, 同じ計算の部品になるライブラリ.
-# torchvision には, 重みを読むときだけ入力の直し方が変わるモデル (Inception な
-# ど) があるので入れない
+# 学習済みの重みを読んでも読まなくても, 同じ計算の部品になるライブラリ
+# (torchvision は, 重みを読むときだけ入力の直し方が変わるモデルがあるので除く)
 WEIGHT_FREE = (
     "transformers", "diffusers", "timm", "segmentation_models_pytorch"
 )
@@ -36,13 +33,12 @@ WEIGHT_FREE = (
 
 @dataclass
 class HubReading:
-    # 写した設定の置き場所 (分からなければ None) と, 配布元の学習済みの重みを読
-    # むか
+    # 写した設定の置き場所と, 配布元の学習済みの重みを読むか
     place: Optional[Path] = None
     pretrained: bool = True
 
 
-# 組み立てで配布元から何を読むか (build_model の中だけで設定)
+# 組み立てで配布元から何を読むか
 HUB_READING: contextvars.ContextVar[HubReading] = contextvars.ContextVar(
     "HUB_READING", default=HubReading()
 )
@@ -54,15 +50,14 @@ def save_hub_settings(
     """
     定義が使う公開のモデルの設定のファイルを, 定義の隣に写す関数
 
-    ネットワークは使わない. 一度組み立てた定義なら, 要るファイルは手元の保存場所
-    にある. 前に写したものは残し, 同じモデルは写し直す
+    ネットワークは使わない. 前に写したものは残し, 同じモデルは写し直す
 
     Parameters
     ----------
     spec: Mapping[str, Any]
-        モデルの定義 (式でつないだモデルの定義も渡せる)
+        モデルの定義
     directory: Union[str, Path]
-        定義を置くディレクトリ. この中の hub_settings に写す
+        定義を置くディレクトリ (この中の hub_settings に写す)
 
     Returns
     ----------
@@ -162,7 +157,7 @@ def hub_name(
     Returns
     ----------
     name: Optional[tuple[str, str]]
-        名前とリビジョン (設定を配布元から読む部品でなければ None)
+        名前とリビジョン (配布元から読む部品でなければ None)
     """
     names = {param.name for param in unit.params}
     written = params.get("model_name")
@@ -187,7 +182,7 @@ def kept_files(model_name: str, revision: str) -> dict[str, Path]:
     Returns
     ----------
     found: dict[str, Path]
-        ファイルの名前から場所 (手元に無いものは除く)
+        ファイルの名前から場所
     """
     folder = Path(model_name).expanduser()
     if folder.is_dir():
@@ -199,7 +194,7 @@ def kept_files(model_name: str, revision: str) -> dict[str, Path]:
         for name in FILES
     }
 
-    # 配布元に無いと分かっているファイルは, 文字でない印が返る
+    # 配布元に無いファイルは, 文字でない印が返る
     found = {name: Path(path) for name, path in places.items()
              if isinstance(path, str)}
 
@@ -218,7 +213,7 @@ def commit_of(path: Path) -> Optional[str]:
     Returns
     ----------
     commit: Optional[str]
-        ハッシュ (保存場所の中のファイルでなければ None)
+        ハッシュ (保存場所の外なら None)
     """
     folder = path.parent
     commit = folder.name if folder.parent.name == "snapshots" else None
@@ -238,9 +233,7 @@ def read_index(place: Path) -> list[dict]:
     Returns
     ----------
     rows: list[dict]
-        モデルの名前 (model_name), 定義に書いてあったリビジョン (revision), 写し
-        たファイルのコミット (commit), フォルダの名前 (folder). 写していなければ
-        空
+        model_name, revision, commit, folder を持つ行 (無ければ空)
 
     Raises
     ----------
@@ -275,7 +268,7 @@ def find_row(
     model_name: str
         モデルの名前
     revision: str
-        リビジョン. 定義に書いてあった名前でも, コミットのハッシュでもよい
+        リビジョン (コミットのハッシュでもよい)
 
     Returns
     ----------

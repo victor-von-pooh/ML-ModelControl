@@ -42,8 +42,7 @@ class SpecError(ValueError):
 
 class NodeBuildError(ValueError):
     def __init__(self, node: str, error: Exception, model: str = ""):
-        # 公開のモデルの読み込みの失敗 (申請制, 名前の間違い, 通信の失敗) は,
-        # 外部のライブラリの文の代わりに, 理由と次にすることの文
+        # 公開のモデルの読み込みの失敗は, 理由と次にすることの文に置き換え
         gated = gated_error(error)
         reading = gated or hub_read_error(error, model)
         detail = error_text(error) if reading is None else str(reading)
@@ -58,8 +57,7 @@ class NodeBuildError(ValueError):
         self.error = error
         self.gated = gated
 
-        # 原因としてつなぐエラー (学習のコードは原因の文を見せるので, 直した文
-        # があればそれを先に置き, 新しく直したときは元のエラーをその原因にする)
+        # 原因としてつなぐエラー (直した文があればそれを先に置く)
         self.origin: Exception = reading or error
         if reading is not None and all(
             reading is not one for one in linked_errors(error)
@@ -96,14 +94,13 @@ def to_arg(value: Any, depth: int = 0) -> Any:
     value: Any
         定義に書いた値
     depth: int = 0
-        引数の部品の入れ子の深さ (確かめていない値で限りなくたどらない
-        ように, 上限を超えたら止める)
+        引数の部品の入れ子の深さ (上限を超えたら止める)
 
     Returns
     ----------
     arg: Any
-        リストはタプルに (kernel_size などの組), 部品の引数 (unit と
-        params の辞書) は作った部品に, それ以外はそのまま
+        リストはタプル, 部品の引数 (unit と params の辞書) は作った部品,
+        それ以外はそのまま
     """
     # 確認済みの定義で辞書の値は, 部品の引数だけ
     if depth > MAX_UNIT_DEPTH:
@@ -135,23 +132,20 @@ def follow_path(value: Any, path: list, lenient: bool = False) -> Any:
     path: list
         番号 (タプルの要素) か名前 (属性かキー) の並び
     lenient: bool = False
-        辞書に無いキーを None にするか (Hugging Face の出力はモデルによって
-        pooler_output などを持たないため). False なら KeyError
+        辞書に無いキーを None にするか. False なら KeyError
 
     Returns
     ----------
     item: Any
         取り出した値
     """
-    # 番号は要素, 名前は辞書ならキー (無いキーは None. Hugging Face の出力は
-    # モデルによって pooler_output などを持たない), それ以外は属性
+    # 番号は要素, 名前は辞書ならキー, それ以外は属性
     item = value
     for step in path:
         if isinstance(step, int):
             item = item[step]
         elif isinstance(item, dict):
-            # 辞書に無いキーでも同じ名前の属性があれば属性 (Hugging Face の
-            # ModelOutput は値が None の項目をキーに持たない)
+            # ModelOutput は値が None の項目をキーに持たないので属性も見る
             if step in item:
                 item = item[step]
             elif hasattr(item, step):
@@ -184,9 +178,7 @@ def last_uses(
     Returns
     ----------
     finished: dict[str, list[str]]
-        ノードの名前から, 値を最後に使うのがそのノードになるノードの名前
-        (どこでも使わない値は, 計算したノード自身に入る). モデルの出力になる
-        ノードはどこにも入らない
+        ノードの名前から, そのノードを計算したら要らなくなる値のノードの名前
     """
     last = {name: name for name in order}
     for name in order:
@@ -229,8 +221,7 @@ class GraphModel(nn.Module):
         # 計算の順, 入力と出力の名前, 入力元, ポートの順, 設定の値を保存
         self.order = list(analysis.order)
         self.input_names = [str(name) for name in spec["inputs"]]
-        # 入力の 1 件の形 (定義の形から件数の軸を除いたもの. 式の計算は 1 つの
-        # 数をこの形に広げて渡す)
+        # 入力の 1 件の形 (定義の形から件数の軸を除いたもの)
         self.input_shapes = {
             str(name): tuple((item or {}).get("shape") or ())[1:]
             for name, item in spec["inputs"].items()
@@ -275,8 +266,7 @@ class GraphModel(nn.Module):
             for name in self.order
         }
 
-        # パラメータの状態 (バージョン 2. 外部の重み, 零初期化, 凍結, 共有, 評価の
-        # 形) の適用
+        # パラメータの状態 (バージョン 2) の適用
         self.eval_nodes: list[str] = []
         self.weights_report: list[dict] = []
         self.apply_state(spec["nodes"])
@@ -299,8 +289,7 @@ class GraphModel(nn.Module):
         Raises
         ----------
         NodeBuildError
-            外部の重みを読めない場合, パラメータの名前が無い場合, 共有の
-            形が違う場合
+            外部の重みを読めない場合と, 共有のパラメータが合わない場合
         """
         # ノードごとの外部の重み (build_model の中だけ), 零初期化, 凍結
         context = LOAD_CONTEXT.get()
@@ -355,10 +344,8 @@ class GraphModel(nn.Module):
         """
         保存した重みをこのモデルに読む関数 (load_state_dict が呼ぶ)
 
-        op.Standardize の無いモデルで学習した重みには, 平均と幅が無い. 値をそのま
-        ま渡して学習した重みなので, 平均 0 と幅 1 に戻して使い, そのことを伝える.
-        このモデルの重みが 1 つも無ければ (ほかのモデルの重みだけを読むときは),
-        今の値を変えない
+        op.Standardize の無いモデルで学習した重みには平均と幅が無いので,
+        平均 0 と幅 1 を足して読み, そのことを伝える
 
         Parameters
         ----------
@@ -402,8 +389,8 @@ class GraphModel(nn.Module):
         name: str
             共有するノードの名前
         share: Any
-            元のノードの名前 (ノード全体) か, パラメータの名前と
-            <ノード>.<パラメータの名前> の辞書
+            元のノードの名前か, パラメータの名前と <ノード>.<パラメータ>
+            の辞書
 
         Returns
         ----------
@@ -412,8 +399,7 @@ class GraphModel(nn.Module):
         Raises
         ----------
         ValueError
-            元のノードを作れなかった場合 (形の推定でエラーのあるノード) と,
-            パラメータが無いか形が違う場合
+            元のノードを作れなかった場合と, パラメータが無いか形が違う場合
         """
         # ノード全体は部品の入れ替え, パラメータごとは属性の入れ替え
         if isinstance(share, str):
@@ -500,10 +486,9 @@ class GraphModel(nn.Module):
         Parameters
         ----------
         values: dict[str, Any]
-            入力とノードの戻り値 (compute では, 渡したポートの値も
-            「ノード:ポート」のキーで持つ)
+            入力とノードの戻り値
         target: tuple
-            名前と出力ポートの名前 (ポートの名前が無い場合は None)
+            名前と出力ポートの名前 (無い場合は None)
 
         Returns
         ----------
@@ -511,7 +496,6 @@ class GraphModel(nn.Module):
             入力元の値
         """
         # 入力はそのまま, ノードはポートの取り出し方で取り出し
-        # (compute でポートの値を渡した場合はその値)
         name, port = target
         paths = self.paths.get(name)
         port_name = None
@@ -542,8 +526,7 @@ class GraphModel(nn.Module):
         """
         1 つのノードの部品に渡す値を集める関数
 
-        *args より前のポートと位置だけのポートは位置で, 可変の数のポートは位置で並べ,
-        それ以外のポートと呼び出すときの設定の値はキーワードで渡す
+        位置のポートは位置で, それ以外のポートと設定の値はキーワードで渡す
 
         Parameters
         ----------
@@ -557,9 +540,7 @@ class GraphModel(nn.Module):
         given: tuple[list, dict[str, Any]]
             位置で渡す値と, 名前を付けて渡す値
         """
-        # ポートごとの入力元の値を集めて呼び出し
-        # 位置で渡すポート (*args より前) は省略しても None を置き, 可変の数のポートは
-        # 位置で並べ, それ以外はキーワードで受け渡し
+        # ポートごとの入力元の値の収集 (省略した位置のポートは None)
         connections = self.connections[name]
         args: list[Any] = []
         kwargs: dict[str, Any] = dict(self.forward_params[name])
@@ -650,16 +631,14 @@ class GraphModel(nn.Module):
         """
         ノードを順に計算し, 使い終わったノードの値をその場で捨てる関数
 
-        全ての層の値を最後まで持つと, 層の数に比例したメモリが要る. 逆伝播に
-        要る値は autograd が別に持つので, 学習の間に捨てても勾配は変わらない
+        逆伝播に要る値は autograd が別に持つので, 捨てても勾配は変わらない
 
         Parameters
         ----------
         names: list[str]
             計算するノードの名前 (計算の順)
         values: dict[str, Any]
-            入力の値. 計算したノードの戻り値を, その場で書き加える (残るのは,
-            モデルの出力になるノードと, 後で使うノードの戻り値だけ)
+            入力の値. 計算したノードの戻り値をその場で書き加える
 
         Returns
         ----------
@@ -725,13 +704,12 @@ class GraphModel(nn.Module):
         Parameters
         ----------
         ref: str
-            「入力の名前」「ノードの名前」(最初の出力ポート) か
-            「ノードの名前:ポートの名前」
+            「入力の名前」「ノードの名前」か「ノード:ポート」
 
         Returns
         ----------
         key: str
-            入力の名前か「ノードの名前:ポートの名前」
+            入力の名前か「ノード:ポート」
 
         Raises
         ----------
@@ -768,7 +746,7 @@ class GraphModel(nn.Module):
         outputs: list[str]
             求める出力の名前 (定義の出力にあるもの)
         given: set[str]
-            値を渡した入力の名前と「ノード:ポート」(port_key で直したもの)
+            値を渡した入力の名前と「ノード:ポート」
 
         Returns
         ----------
@@ -828,19 +806,15 @@ class GraphModel(nn.Module):
         """
         渡した値から, 求める出力に要るノードだけを計算する関数
 
-        値は入力だけでなく途中のノードの出力ポートにも渡せ (定義の入力元と
-        同じく「ノード」か「ノード:ポート」), その値だけから求まるノードは
-        計算しない. 重みはこのモデルのものをそのまま使う (復号器だけを
-        呼ぶ, 品物の塔だけを呼ぶなど)
+        値は途中のノードの出力ポートにも渡せる. 渡した値より前のノードは
+        計算しない
 
         Parameters
         ----------
         values: dict[str, Any]
-            入力の名前, ノードの名前 (最初の出力ポート) か「ノード:ポート」ごとの
-            値
+            入力の名前, ノードの名前か「ノード:ポート」ごとの値
         outputs: Optional[Union[str, list[str]]] = None
-            求める出力の名前 (1 つなら文字, 複数ならリスト), None なら
-            全ての出力
+            求める出力の名前. None なら全ての出力
 
         Returns
         ----------
@@ -896,59 +870,44 @@ def build_model(
     """
     モデルの定義から nn.Module を組み立てる関数
 
-    外部の重み (ノードの weights) を読んだ場合の報告は, 組み立てたモデルの
-    weights_report に入る. 報告はノードごとの辞書のリストで, 読めた重み
-    (loaded), 形の違う重み (mismatched), ファイルに無い重み (new),
-    使わなかった重み (unused) の数と, ライセンスの情報 (license.
-    pretrained_info と同じ形) を持つ
+    外部の重み (ノードの weights) を読んだ報告は, 組み立てたモデルの
+    weights_report に入る. ノードごとの辞書のリストで, loaded, mismatched,
+    new, unused の数と license を持つ
 
     Parameters
     ----------
     spec: Union[str, Path, dict]
         モデルの定義, またはその YAML か JSON のファイルのパス
     seed: Optional[int] = None
-        重みの初期値の乱数の種, None の場合は今の乱数の状態のまま
+        重みの初期値の乱数の種. None なら今の乱数の状態のまま
     load_weights: bool = True
-        外部の重みを読むか (学習した重みを後から load_state_dict で読む
-        場合は False). 部品の引数で読む学習済みの重み (pretrained: true
-        など) は, False でも組み立てのときに読む (読まないなら pretrained も
-        False にする)
+        ノードの weights の外部の重みを読むか
     base_dir: Optional[Union[str, Path]] = None
-        外部の重みの相対のパスの元のディレクトリ, None の場合は定義の
-        ファイルのディレクトリ (辞書で渡した場合は今のディレクトリ)
+        外部の重みの相対のパスの元のディレクトリ. None なら定義の
+        ファイルのディレクトリ
     fetch: bool = True
         外部の重みのライセンスを読むのにネットワークを使うか
     weights_dirs: Optional[list] = None
         外部の重みを読んでよいディレクトリ (base_dir と, 環境変数
         ML_MODELCONTROL_WEIGHTS_DIRS のものに加える)
     pretrained: bool = True
-        部品の引数 (pretrained: true など) で頼まれた, 配布元の学習済みの重
-        みを読むか. 全ての重みを後から load_state_dict で読む場合は, False
-        にすると読まずに形だけを組み立てる (重みの有る無しで計算が変わるこ
-        とのある torchvision の部品は, False でも読む). 重みを読まない公開
-        のモデルの設定は base_dir の hub_settings (save_hub_settings で写
-        したもの) を先に見る
+        部品の引数 (pretrained: true など) の学習済みの重みを読むか
 
     Returns
     ----------
     model: Union[GraphModel, "FormulaModel"]
-        組み立てたモデル. 式でつないだモデルの定義 (formula があるもの) なら
+        組み立てたモデル. 式でつないだ定義 (formula があるもの) なら
         FormulaModel
 
     Raises
     ----------
     SpecError
-        定義にエラーがある場合 (issues に, validate と同じ形のエラーと注意
-        の一覧が入る)
+        定義にエラーがある場合 (issues に validate と同じ一覧が入る)
     NodeBuildError
-        部品を作れない場合, 外部の重みを読めない場合, パラメータの名前が
-        無い場合, 共有の形が違う場合. 外部の重みは読んでよいディレクトリ
-        の外にあるもの, テンソル以外の値を含むもの, 大きさが上限を超える
-        ものを読まない. 上限は既定で 4 GiB で, 環境変数
-        ML_MODELCONTROL_WEIGHTS_MAX_BYTES で変えられる
+        部品を作れない場合と, 外部の重みを読めない場合
     ValueError
-        定義のファイルを読めない場合 (load_spec と同じ) と, load_weights が
-        True で環境変数 ML_MODELCONTROL_WEIGHTS_MAX_BYTES が整数でない場合
+        定義のファイルを読めない場合と, 環境変数
+        ML_MODELCONTROL_WEIGHTS_MAX_BYTES が整数でない場合
     OSError
         定義のファイルが無い場合など
     """
@@ -974,8 +933,7 @@ def build_model(
             )
         })
 
-    # 外部の重みを読む設定 (相対のパスの元は定義のファイルのディレクトリ) と, 公
-    # 開のモデルの配布元から何を読むか
+    # 外部の重みを読む設定と, 公開のモデルの配布元から何を読むか
     context = None
     if load_weights:
         context = make_context(Path(base_dir or "."), fetch, weights_dirs)
