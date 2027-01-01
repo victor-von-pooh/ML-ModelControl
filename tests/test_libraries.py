@@ -1228,7 +1228,7 @@ def test_huggingface_legacy_weights(
             "AutoModelForSeq2SeqLM", "org/old", local_files_only=True
         )
 
-    # ネットワークを使ってよいときは, 今の main から作ったボットの PR を
+    # ネットワークを使ってよいときは今の main から作ったボットの PR を
     # Hub で探す (他の利用者の PR と, 古い main から作った PR は使わない)
     class Pull:
         def __init__(self, author: str, number: int) -> None:
@@ -1278,7 +1278,7 @@ def test_huggingface_legacy_weights(
         def list_repo_commits(self, *args: Any, **kwargs: Any) -> list:
             raise ConnectionError("no route")
 
-    # Hub につながらないときは, キャッシュの 1 つだけの変換した重みを使う
+    # Hub につながらないときはキャッシュの 1 つだけの変換した重みを使う
     monkeypatch.setattr(hub, "HfApi", Broken)
     model = HuggingFaceModel("AutoModelForSeq2SeqLM", "org/old")
     assert model.weights_file == str(

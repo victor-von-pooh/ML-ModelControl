@@ -701,7 +701,7 @@ def test_infer_errors() -> None:
     spec["nodes"]["act"] = {"unit": "sub.block", "inputs": "norm"}
     assert "実数だけ" not in infer(spec)["nodes"]["act"]["error"]
 
-    # 大小の無い複素数の最大値は, 大きさに直す案内
+    # 大小の無い複素数の最大値は大きさに直す案内
     spec = copy.deepcopy(CHAIN)
     spec["nodes"]["act"] = {
         "unit": "op.Max", "params": {"dim": 1}, "inputs": "norm"

@@ -739,7 +739,7 @@ def test_derivatives_that_would_be_wrong_are_refused() -> None:
         with pytest.raises(FormulaError, match="1 件に 1 つの値だけ"):
             Formula(f"sum({text})").value(scope)
 
-    # 1 つの数と 1 件に 1 つの値は, 複数の列を持つ座標で微分できる
+    # 1 つの数と 1 件に 1 つの値は複数の列を持つ座標で微分できる
     place = torch.rand(4, 3, requires_grad=True)
     for energy in ("sum(p^2)", "sum(p^2, dim=1)"):
         assert value_of(f"mse(d({energy}, p), 2 * p)", p=place).item() == 0
@@ -1160,7 +1160,7 @@ def test_number_is_passed_with_pictures(
     assert torch.allclose(given, picture + 0.25)
     assert torch.equal(given, counted)
 
-    # 次の値は, 2 倍に時刻を足したもの. 時刻は 0, 0.25, 0.5, 0.75
+    # 次の値は2 倍に時刻を足したもの. 時刻は 0, 0.25, 0.5, 0.75
     assert torch.allclose(last, 16 * picture + 2.75)
 
 

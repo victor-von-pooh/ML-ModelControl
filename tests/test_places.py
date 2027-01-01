@@ -188,7 +188,7 @@ def test_two_inputs_and_outputs() -> None:
     assert all(torch.allclose(value[key], whole[key], atol=1e-6)
                for key in whole)
 
-    # 並びの違う値は, 件ごとの値を全ての場所に広げて使うかもしれないので分けない
+    # 並びの違う値は件ごとの値を全ての場所に広げて使うかもしれないので分けない
     with torch.no_grad():
         assert places.portion_size(model, [x, t]) == 10
         assert places.portion_size(model, [x, t[:, :1]]) == 0

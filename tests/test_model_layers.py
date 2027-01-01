@@ -51,7 +51,7 @@ def built(inputs: dict, nodes: dict, output: str, **more: Any) -> nn.Module:
 
 def test_value_is_after_activation() -> None:
     """
-    畳み込みの値は, 続く正規化と活性化関数の後の, 位置の平均になることを確かめる
+    畳み込みの値は続く正規化と活性化関数の後の, 位置の平均になることを確かめる
     関数. 畳み込みの直後の平均は入力の平均から決まり, 波の細かさが分からない
 
     Parameters
@@ -91,7 +91,7 @@ def test_value_is_after_activation() -> None:
 
 def test_shortcuts_are_added() -> None:
     """
-    近道のある部分モデルの部品の値は, 足した後の値になり, 名前は . でつながること
+    近道のある部分モデルの部品の値は足した後の値になり, 名前は . でつながること
     を確かめる関数
 
     Parameters
@@ -120,7 +120,7 @@ def test_shortcuts_are_added() -> None:
 
 def test_shared_value_is_kept() -> None:
     """
-    2 か所で使われる値は, 片方の活性化関数の後で取り替えず, その部品の値のまま取り
+    2 か所で使われる値は片方の活性化関数の後で取り替えず, その部品の値のまま取り
     出すことを確かめる関数
 
     Parameters
@@ -208,7 +208,7 @@ def test_stacked_layers_are_numbered(first: bool) -> None:
 def test_items_in_second_axis() -> None:
     """
     系列を先頭に置く LSTM の値を件ごとに平均することと, その後の部品で件の軸を決
-    められないときは, 違う軸で平均せずに理由を返すことを確かめる関数
+    められないときは違う軸で平均せずに理由を返すことを確かめる関数
 
     Parameters
     ----------
@@ -249,7 +249,7 @@ def test_items_in_second_axis() -> None:
         torch.testing.assert_close(result.found["fc", None],
                                    model.nodes["fc"](hidden).mean(dim=0))
 
-    # 件の軸を系列として計算する部品の値は, 件が混ざっている
+    # 件の軸を系列として計算する部品の値は件が混ざっている
     result = model_layers(model, x)
     assert result.skipped["lstm", None] == NOT_ITEMS
 
@@ -651,7 +651,7 @@ def test_axis_of_image_parts(
 
 def test_long_half_values_are_averaged() -> None:
     """
-    半分の精度の値は, 足した途中で上限を超えないように, 精度を上げてから平均する
+    半分の精度の値は足した途中で上限を超えないように, 精度を上げてから平均する
     ことを確かめる関数
 
     Parameters
@@ -730,7 +730,7 @@ def test_inputs_without_shape_are_items(known: str) -> None:
 
 def test_frames_go_back_to_items() -> None:
     """
-    コマごとに計算するために件とコマの軸を合わせた値は, 理由を付けて除き, 元の並
+    コマごとに計算するために件とコマの軸を合わせた値は理由を付けて除き, 元の並
     びに戻した後の部品は取り出すことを確かめる関数
 
     Parameters
@@ -831,7 +831,7 @@ def test_stack_that_cannot_be_copied(
     monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    重ねた層の写しを作れないときは, 中の層だけを理由を付けて除くことを確かめる関
+    重ねた層の写しを作れないときは中の層だけを理由を付けて除くことを確かめる関
     数
 
     Parameters
@@ -959,7 +959,7 @@ def test_last_layer_of_stack_is_its_output(
             key: id(value) for key, value in before[name].items()
         }, name
     with torch.no_grad():
-        # 余白の位置の値は速い計算だと 0 になるので, 余白も平均する頭の値は, 普
+        # 余白の位置の値は速い計算だと 0 になるので, 余白も平均する頭の値は普
         # 段の計算と同じときだけ合う
         torch.testing.assert_close(result.found["head", None], model(ids))
         nodes, used = model.nodes, (ids != 0)[..., None].float()
@@ -975,7 +975,7 @@ def test_last_layer_of_stack_is_its_output(
 
 def test_value_is_followed_out_of_blocks() -> None:
     """
-    部分モデルの出口の値は, 外側の正規化と活性化関数の後で取り出し, 部分モデルに
+    部分モデルの出口の値は外側の正規化と活性化関数の後で取り出し, 部分モデルに
     入ってすぐの活性化関数も手前の部品の続きにすることを確かめる関数
 
     Parameters
@@ -1015,7 +1015,7 @@ def test_value_is_followed_out_of_blocks() -> None:
 
 def test_value_used_twice_around_blocks() -> None:
     """
-    部分モデルの外と中のどちらかで 2 か所に渡る値は, 片方の活性化関数の後の値に取
+    部分モデルの外と中のどちらかで 2 か所に渡る値は片方の活性化関数の後の値に取
     り替えないことを確かめる関数
 
     Parameters
@@ -1106,7 +1106,7 @@ def test_only_taken_value_is_followed(port: str) -> None:
     value = torch.relu(value) if port == "output" else value
     torch.testing.assert_close(found, value.mean(dim=1))
 
-    # 広げて足した後の値は, 足す前の部品の値ではない
+    # 広げて足した後の値は足す前の部品の値ではない
     model = built({"x": ([4, 1, 3], "float32"), "y": ([4, 5, 6], "float32")},
                   {
         "fc": ("nn.Linear", {"in_features": 3, "out_features": 6}, "x"),
@@ -1120,7 +1120,7 @@ def test_only_taken_value_is_followed(port: str) -> None:
 
 def test_nearest_part_takes_the_sum() -> None:
     """
-    2 つの部品の値を足した値は, 計算の順で後の部品の値になることを確かめる関数
+    2 つの部品の値を足した値は計算の順で後の部品の値になることを確かめる関数
 
     Parameters
     ----------
@@ -1148,7 +1148,7 @@ def test_nearest_part_takes_the_sum() -> None:
 def test_norm_without_owner_is_kept() -> None:
     """
     手前に重みを持つ部品の無い正規化は自分の部品として並ぶことを確かめる関数.
-    手前の部品の値がほかにも使われるときは, 正規化を別の部品としては並べない
+    手前の部品の値がほかにも使われるときは正規化を別の部品としては並べない
 
     Parameters
     ----------

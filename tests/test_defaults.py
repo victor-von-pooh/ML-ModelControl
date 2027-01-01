@@ -699,7 +699,7 @@ def test_many_channels_widen(inputs: dict, outputs: dict, fine: int) -> None:
     # 畳み込みで読まない値の数は段の幅を変えない
     ({"x": {"shape": [1, 32, 32]}, "z": {"shape": [768]}},
      {"out": {"shape": [1, 32, 32]}}, [16, 32, 64, 64, 64, 32, 16]),
-    # 近くの点だけを見る形と, 端がつながる形は, 初めから全ての段が width
+    # 近くの点だけを見る形と, 端がつながる形は初めから全ての段が width
     ({"x": {"shape": [768, 40], "kind": "wave", "near": 1}},
      {"out": {"shape": [768, 40], "kind": "wave"}}, [64] * 3),
     ({"x": {"shape": [768, 40], "kind": "wave", "periodic": True}},

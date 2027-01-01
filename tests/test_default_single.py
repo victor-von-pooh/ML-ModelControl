@@ -133,7 +133,7 @@ def test_inside_is_the_same(kind: str, extra: dict) -> None:
 @pytest.mark.parametrize("kind", PLAIN)
 def test_numbers_reach_the_same_levels(kind: str) -> None:
     """
-    一緒に受け取った数は, 軸を省いても, 省かずに書いたときと同じ段に届く
+    一緒に受け取った数は軸を省いても, 省かずに書いたときと同じ段に届く
     """
     told = []
     for shape in (with_axis(kind), PLAIN[kind]):

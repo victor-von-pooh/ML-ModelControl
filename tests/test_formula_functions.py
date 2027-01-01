@@ -1604,7 +1604,7 @@ def test_rays_return_to_their_pixels() -> None:
 
 def test_unknown_place_is_not_a_number() -> None:
     """
-    NaN の場所の値は, 別の場所の値にせず NaN のままにすることを確かめる関数
+    NaN の場所の値は別の場所の値にせず NaN のままにすることを確かめる関数
 
     Parameters
     ----------
@@ -1727,7 +1727,7 @@ def test_units_do_not_stop_equations() -> None:
     # 前の軸で並べた行列は1 つでも解けなければ断る
     with pytest.raises(FormulaError, match="条件数"):
         value_at("solve(stack(m, 0 * m), v)", values)
-    # 欠損の値は, 行列の形のせいにしない
+    # 欠損の値は行列の形のせいにしない
     assert value_at("solve(m / (0 * m), v)", values).isnan().all()
 
 

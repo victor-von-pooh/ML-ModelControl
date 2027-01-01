@@ -199,7 +199,7 @@ def test_reason(
 
 def test_offline_setting(monkeypatch: pytest.MonkeyPatch) -> None:
     """
-    ネットワークを使わない設定のときは, ネットワークの確認ではなく設定を案内
+    ネットワークを使わない設定のときはネットワークの確認ではなく設定を案内
     することと, 関係の無いエラーは直さないことを確かめる関数
 
     Parameters

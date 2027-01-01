@@ -750,7 +750,7 @@ def test_timm_pretrained_cfg(fake_hub: FakeHub) -> None:
     assert info["unknown_reason"] == "overridden"
     assert ("org/apache", "main") not in fake_hub.calls
 
-    # 重みの設定の上書きは, 読めたライセンスに依らず確かめていないもの
+    # 重みの設定の上書きは読めたライセンスに依らず確かめていないもの
     info = pretrained_info("timm.Model", {
         "model_name": "resnet50", "pretrained": True,
         "pretrained_cfg_overlay": {"hf_hub_id": "org/apache"}

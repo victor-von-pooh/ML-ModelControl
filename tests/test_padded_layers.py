@@ -373,7 +373,7 @@ def test_two_masked_texts_are_added() -> None:
 
 def test_shortened_text_joins_a_masked_text() -> None:
     """
-    余白のある文を短くしてから, 別の余白のある文に足した値は, 残った余白の位置が分
+    余白のある文を短くしてから, 別の余白のある文に足した値は残った余白の位置が分
     からないので取り出さず, 足す前の値は取り出すことを確かめる関数
 
     Parameters

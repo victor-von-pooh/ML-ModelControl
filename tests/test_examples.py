@@ -1000,7 +1000,7 @@ def test_field_to_value_example() -> None:
     ----------
     None
     """
-    # 2 チャンネルの場. 値は, 1 つ目の山の横の位置と 2 つ目の山の高さの和
+    # 2 チャンネルの場. 値は1 つ目の山の横の位置と 2 つ目の山の高さの和
     generator = torch.Generator().manual_seed(0)
     place, height = torch.rand(2, 160, generator=generator)
     points = (torch.arange(16) + 0.5) / 16
