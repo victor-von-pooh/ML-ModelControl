@@ -14,10 +14,8 @@ from ml_modelcontrol.libraries import import_quietly
 from ml_modelcontrol.registry import UnitSpec, get_unit
 
 # ライセンスの識別子 (Hugging Face の license の書き方. 小文字) ごとの分類.
-# commercial は許諾の広い (商用で使えて再配布もできる. 表示の義務は残る)
-# もの, noncommercial は商用で使えないもの. 表に無いもの (other, llama
-# などの独自の条件, openrail などの利用の制限つき, GPL, cc-by-nd, cc-by-sa
-# などの条件の確認が要るもの) は全て unknown で, 確認を促す警告
+# commercial は商用で使えて再配布もできるもの, noncommercial は商用で使えない
+# もの. 表に無いものは全て unknown で, 確認を促す警告
 LICENSE_TABLE = {
     "apache-2.0": "commercial",
     "mit": "commercial",
@@ -50,23 +48,20 @@ NONCOMMERCIAL_PREFIXES = ("cc-by-nc",)
 # (fair-noncommercial-research-license など)
 NONCOMMERCIAL_WORDS = ("noncommercial", "non-commercial")
 
-# 読む重みを名前とバージョン (と下の timm の pretrained_cfg の名前) 以外で変える
-# 引数. 書いてあれば配布元の情報と読む重みが合うか分からないので unknown
-# (timm の重みの設定の上書きと手元のファイル, MONAI の重みの URL など)
+# 読む重みを名前とバージョン以外で変える引数. 書いてあれば配布元の情報と読む
+# 重みが合うか分からないので unknown
 WEIGHT_OVERRIDE_PARAMS = (
     "pretrained_cfg_overlay", "checkpoint_path", "pretrained_url",
     "weights_url", "pretrained_path"
 )
 
-# 手元のパスと, 保存場所の名前の形でない名前の説明 (サーバーにディレクトリが
-# あるかを文で分からせないように 1 つにまとめる)
+# 手元のパスと, 保存場所の名前の形でない名前の説明 (1 つにまとめる)
 LOCAL_SOURCE = (
     "読めなかった (手元のパスか、Hugging Face のリポジトリの名前の形でない。"
     "配布元の情報が無い)"
 )
 
-# ライセンスの識別子の頭ごとの表示の義務 (長い頭を先に見る. 無いものは
-# 配布元の条件を原文で確かめる)
+# ライセンスの識別子の頭ごとの表示の義務 (長い頭を先に見る)
 ATTRIBUTION_TABLE = (
     ("apache-2.0", (
         "ライセンスの文と著作権の表示を添え、NOTICE のファイルがあれば"
@@ -115,8 +110,7 @@ USER_BASIS_TEXT = (
     "使う人の記載による分類で、配布元の記載とは照合していない。"
 )
 
-# 重みの大きさを読むファイル (ライブラリが読む順. 分けたファイルは全ての
-# 合計)
+# 重みの大きさを読むファイル (ライブラリが読む順)
 WEIGHT_FILES = (
     re.compile(r"model\.safetensors"),
     re.compile(r"model-\d+-of-\d+\.safetensors"),
@@ -124,7 +118,7 @@ WEIGHT_FILES = (
     re.compile(r"pytorch_model-\d+-of-\d+\.bin")
 )
 
-# 覚えるファイルの大きさの拡張子 (保存場所の全てのファイルは覚えない)
+# 大きさを数えるファイルの拡張子 (保存場所の全てのファイルは数えない)
 WEIGHT_SUFFIXES = (".safetensors", ".bin", ".pth", ".pt", ".ckpt", ".npz")
 
 # 分類の厳しさの順 (複数のライセンスを持つ重みは最も厳しいもの)
@@ -141,8 +135,8 @@ LICENSE_STATUS_NAMES = {
     "unknown": "商用で使えるか分からない"
 }
 
-# 「商用で使えるか分からない」の理由の印ごとの, 画面に出す理由. 分類の名前と
-# 同じく 1 か所にだけ置き, ML-Provide などはここから読む
+# 「商用で使えるか分からない」の理由の印ごとの, 画面に出す理由. 1 か所にだけ
+# 置き, ML-Provide などはここから読む
 UNKNOWN_REASON_NAMES = {
     "not_read": "配布元からライセンスを読めなかった",
     "not_written": "配布元がライセンスを書いていない",
@@ -177,23 +171,19 @@ UNKNOWN_REASON_STEPS = {
     "local_file": "ファイルの入手元を調べ、元の重みのライセンスを確認する。"
 }
 
-# torchvision のモデルの文書のページ (モデルを作る関数の名前ごと. 末尾に
-# 「<モジュール>.<関数の名前>.html」を付ける)
+# torchvision のモデルの文書のページ (モデルを作る関数の名前ごと)
 TORCHVISION_DOCS = (
     "https://docs.pytorch.org/vision/stable/models/generated/"
 )
 
-# 覚えた Hugging Face の結果を読み直さない秒数 (読めた結果は 1 日,
-# 読めなかった結果はつながった後に読み直せるように 10 分)
+# キャッシュを読み直さない秒数 (読めた結果は 1 日, 読めなかった結果は 10 分)
 CACHE_SECONDS = 24 * 60 * 60
 FAILURE_CACHE_SECONDS = 10 * 60
 
-# 覚える結果の数の上限 (画面から打ちかけの名前が来ても増え続けないように,
-# 超えたら古いものから消す)
+# キャッシュの数の上限 (超えたら古いものから消す)
 CACHE_LIMIT = 512
 
-# Hugging Face の API を待つ秒数 (つなぐ, 読むなどのソケットの操作ごとの
-# 上限で, 全体の上限ではない)
+# Hugging Face の API を待つ秒数 (操作ごとの上限で, 全体の上限ではない)
 FETCH_TIMEOUT = 10.0
 
 # 保存場所の URL, 保存場所の名前, バージョン, トークンの hash ごとの Hugging Face の
@@ -250,9 +240,9 @@ class GatedWeightsError(ValueError):
         )
 
 
-# Hugging Face のモデルを読めなかった理由ごとの, huggingface_hub と通信の
-# ライブラリのエラーのクラスの名前と, transformers と diffusers の文 (小文字).
-# 上から順に見る (つながりには, 後の理由のエラーも入ることがあるため)
+# Hugging Face のモデルを読めなかった理由ごとの, huggingface_hub と通信のライ
+# ブラリのエラーのクラスの名前と, transformers と diffusers の文 (小文字). 上か
+# ら順に見る
 UNREAD_SIGNS = (
     ("bad_form", ("HFValidationError",), "repo id must be in the form"),
     ("no_revision", ("RevisionNotFoundError",), "not a valid git identifier"),
@@ -360,7 +350,7 @@ def hub_read_error(error: BaseException, name: str) -> Optional[HubReadError]:
     と次にすることを添えたエラーに直す関数
 
     申請制の重みのエラーは gated_error が扱う (GatedRepoError は
-    RepositoryNotFoundError の子なので, 先に gated_error を見る)
+    RepositoryNotFoundError の子なので, 先に見る)
 
     Parameters
     ----------
@@ -372,9 +362,8 @@ def hub_read_error(error: BaseException, name: str) -> Optional[HubReadError]:
     Returns
     ----------
     unread: Optional[HubReadError]
-        名前の形が違う (bad_form), 見つからない (not_found), リビジョンが無
-        い (no_revision), 接続できない (unreachable), ネットワークを使わない
-        設定 (offline) のどれかの理由を持つエラー. それ以外は None
+        bad_form (名前の形が違う), not_found, no_revision, unreachable,
+        offline のどれかの理由を持つエラー. それ以外は None
     """
     # 部分モデルの中で直したエラーは, モデルの名前を持つのでそのまま使う
     errors = linked_errors(error)
@@ -416,9 +405,8 @@ def gated_error(error: BaseException) -> Optional[GatedWeightsError]:
         申請制の重みのエラーなら理由 (no_token, invalid_token, not_granted)
         と保存場所の名前を持つエラー, それ以外は None
     """
-    # 原因のエラーをたどり, huggingface_hub の GatedRepoError か,
-    # transformers の申請制の文を探す (保存場所が無いか非公開のエラーメッセージにも
-    # gated repo の語はあるので, 語だけでは見分けない)
+    # 原因のエラーをたどり, huggingface_hub の GatedRepoError か, transformers
+    # の申請制の文を探す (gated repo の語だけでは見分けない)
     found: Optional[BaseException] = None
     for item in linked_errors(error):
         if isinstance(item, GatedWeightsError):
@@ -431,9 +419,8 @@ def gated_error(error: BaseException) -> Optional[GatedWeightsError]:
     if found is None:
         return None
 
-    # 応答の番号 (401 はトークンが無いか無効, 403 は申請が通っていない) と
-    # トークンの有無で理由を決定 (包み直したエラーは番号も保存場所の名前も持た
-    # ないので, 原因のエラーから読む)
+    # 応答の番号 (401 と 403) とトークンの有無で理由を決定. 包み直したエラー
+    # は番号を持たないので, 原因のエラーから読む
     behind = linked_errors(found)
     status = next(
         (one.response.status_code for one in behind
@@ -449,8 +436,7 @@ def gated_error(error: BaseException) -> Optional[GatedWeightsError]:
     else:
         reason = "not_granted"
 
-    # 保存場所の名前はエラーの repo_id (huggingface_hub が持つ場合) か, エラーの
-    # 文の URL から (API とファイルの URL のどちらも)
+    # 保存場所の名前はエラーの repo_id か, エラーの文の URL から
     hub_id = next(
         (one.repo_id for one in behind
          if isinstance(getattr(one, "repo_id", None), str)), None
@@ -529,8 +515,7 @@ def valid_hub_id(hub_id: str) -> bool:
     Returns
     ----------
     valid: bool
-        組織の名前/モデルの名前 (か名前だけ) の形で, . と .. でない場合は
-        True (API の別の道を読まないため)
+        組織の名前/モデルの名前 (か名前だけ) の形なら True
     """
     parts = hub_id.split("/")
     valid = bool(HUB_ID_PATTERN.fullmatch(hub_id)) and all(
@@ -616,11 +601,9 @@ def fetch_hub_metadata(hub_id: str, revision: str) -> dict:
     Returns
     ----------
     metadata: dict
-        API の JSON (cardData, tags, sha, gated, author と, ファイルの
-        大きさ付きの siblings などを持つ)
+        API の JSON (cardData, tags, sha, gated, author, siblings などを持つ)
     """
-    # 名前とバージョンを URL の形にし (ファイルの大きさも求める), トークンがあれば
-    # 添えて読み込み
+    # 名前とバージョンを URL の形にし, トークンがあれば添えて読み込み
     url = (
         f"{hub_endpoint()}/api/models/{urllib.parse.quote(hub_id)}"
         f"/revision/{urllib.parse.quote(revision, safe='')}?blobs=true"
@@ -669,8 +652,7 @@ def licenses_from_metadata(metadata: dict) -> list[str]:
     Returns
     ----------
     license_ids: list[str]
-        モデルの説明の license の全て (無ければ license: のタグの全て),
-        無ければ空
+        モデルの説明の license の全て (無ければ license: のタグの全て)
     """
     # モデルの説明を先に, 無ければタグ (どちらもリストの全て)
     card = metadata.get("cardData")
@@ -700,8 +682,7 @@ def files_from_metadata(metadata: dict) -> dict[str, int]:
     Returns
     ----------
     files: dict[str, int]
-        重みの拡張子のファイルの, 保存場所の中の名前ごとのバイト数 (大きさの
-        無いものは除く)
+        重みのファイルの, 保存場所の中の名前ごとのバイト数
     """
     # siblings の rfilename と size (LFS のファイルは lfs.size もある)
     files: dict[str, int] = {}
@@ -736,8 +717,7 @@ def params_from_metadata(metadata: dict) -> Optional[int]:
     Returns
     ----------
     count: Optional[int]
-        safetensors の重みのパラメータの数 (safetensors.total), 無ければ
-        None
+        safetensors の重みのパラメータの数 (safetensors.total)
     """
     # Hugging Face が safetensors のファイルから数えた値 (他の形式は無い)
     tensors = metadata.get("safetensors")
@@ -759,8 +739,7 @@ def weight_size(
     files: dict[str, int]
         重みのファイルの名前ごとのバイト数
     filename: Optional[str] = None
-        読むファイルの名前 (外部の重みの hub). None ならライブラリが読む
-        順 (WEIGHT_FILES) で最初に見つかったもの
+        読むファイルの名前. None なら WEIGHT_FILES の順で最初のもの
 
     Returns
     ----------
@@ -786,7 +765,7 @@ def weight_size(
 
 def read_hub(hub_id: str, revision: str, fetch: bool) -> dict:
     """
-    Hugging Face のライセンス, コミット, 申請制かを, 覚えた結果か API から
+    Hugging Face のライセンス, コミット, 申請制かを, キャッシュか API から
     読む関数
 
     Parameters
@@ -796,17 +775,15 @@ def read_hub(hub_id: str, revision: str, fetch: bool) -> dict:
     revision: str
         バージョン
     fetch: bool
-        覚えた結果が無い場合にネットワークを使うか
+        キャッシュが無い場合にネットワークを使うか
 
     Returns
     ----------
     result: dict
-        ok (読めたか), licenses, sha, gated, author, files (重みの
-        ファイルの大きさ), num_params (パラメータの数), error (読めなかった
-        理由)
+        ok (読めたか), licenses, sha, gated, author, files, num_params,
+        error (読めなかった理由)
     """
-    # 期限の内の覚えた結果があれば使用 (保存場所の URL かトークンを変えたら
-    # 読み直す. トークンそのものは覚えず hash だけ)
+    # 期限の内のキャッシュがあれば使用 (トークンそのものは持たず hash だけ)
     token = hub_token()
     token_hash = (
         hashlib.sha256(token.encode("utf-8")).hexdigest() if token else ""
@@ -828,7 +805,7 @@ def read_hub(hub_id: str, revision: str, fetch: bool) -> dict:
         }
         return result
 
-    # API から読み, 結果を覚える
+    # API から読み, 結果をキャッシュ
     try:
         metadata = fetch_hub_metadata(hub_id, revision)
         sha = metadata.get("sha")
@@ -858,7 +835,7 @@ def read_hub(hub_id: str, revision: str, fetch: bool) -> dict:
 
 def clear_pretrained_cache() -> None:
     """
-    覚えた Hugging Face の結果を消す関数
+    キャッシュした Hugging Face の結果を消す関数
 
     Parameters
     ----------
@@ -886,8 +863,7 @@ def loads_weights(spec: UnitSpec, params: dict) -> bool:
     Returns
     ----------
     loads: bool
-        重みを読む引数のどれかが, 読まない値 (offline) と違い空でも偽でも
-        ない場合は True
+        重みを読む引数のどれかに, 読む値を書いている場合は True
     """
     # 既定値に書いた値を重ねて, 読まない値と比べる
     values = {param.name: param.default for param in spec.params}
@@ -953,16 +929,14 @@ def fill_from_hub(
     fetch: bool
         ネットワークを使うか
     filename: Optional[str] = None
-        読むファイルの名前 (外部の重みの hub. None ならライブラリが読む
-        ファイル)
+        読むファイルの名前. None ならライブラリが読むファイル
 
     Returns
     ----------
     ok: bool
         読めた場合は True, 読めなかった場合は False (source に理由)
     """
-    # 保存場所の名前の形でないものと, . か .. のバージョンは読まない (API の別の道を
-    # 読まないため)
+    # 保存場所の名前の形でないものと, . か .. のバージョンは読まない
     revision = info["revision"] or "main"
     if not valid_hub_id(info["hub_id"]) or revision in (".", ".."):
         info["source"] = LOCAL_SOURCE
@@ -981,8 +955,8 @@ def fill_from_hub(
         info["gated"] = result["gated"]
         info["author"] = result["author"]
         info["size_bytes"] = weight_size(result["files"], filename)
-        # パラメータの数は保存場所の safetensors の全てから数えた値なので,
-        # 読むファイルを決めた外部の重みには使わない
+        # パラメータの数は保存場所の全てから数えた値なので, 外部の重みには使
+        # わない
         if filename is None:
             info["num_params"] = result.get("num_params")
         info["source"] = (
@@ -1037,8 +1011,7 @@ def timm_info(
     fetch: bool
         ネットワークを使うか
     pretrained_cfg: Any = None
-        timm の pretrained_cfg の引数 (重みの名前の文字なら, timm と同じく
-        モデルの名前の重みの名前の代わりに使う. 辞書は確かめられない)
+        timm の pretrained_cfg の引数 (辞書は確かめられない)
 
     Returns
     ----------
@@ -1055,13 +1028,12 @@ def timm_info(
         info["unknown_reason"] = "overridden"
         return info
 
-    # timm と同じく, pretrained_cfg の名前をモデルの名前の重みの名前に
-    # 置き換え (resnet50.a1_in1k と pretrained_cfg: x は resnet50.x)
+    # timm と同じく, pretrained_cfg の名前をモデルの重みの名前に置き換え
     if pretrained_cfg:
         model_name = f"{model_name.split('.', 1)[0]}.{pretrained_cfg}"
 
-    # 設定の Hugging Face の保存場所 (@ の後ろはバージョン) を先に読み, 読めなければ
-    # 設定の license を参考に表示 (配布元で確かめていないので分からないもの)
+    # 設定の Hugging Face の保存場所を先に読み, 読めなければ設定の license を
+    # 参考に表示
     config = timm_config(model_name)
     hub_id = getattr(config, "hf_hub_id", None) or None
     revision = "main" if hub_id else None
@@ -1158,8 +1130,7 @@ def huggingface_info(params: dict, fetch: bool) -> dict:
     info: dict
         ライセンスの情報
     """
-    # 手元のディレクトリは配布元が分からないので読まない (保存場所の名前の
-    # 形でない名前と同じ文)
+    # 手元のディレクトリは配布元が分からないので読まない
     model_name = str(params.get("model_name") or "")
     revision = str(params.get("revision") or "main")
     if not model_name or os.path.isdir(model_name):
@@ -1211,8 +1182,7 @@ def torchvision_info(spec: UnitSpec, params: dict) -> dict:
     関数
 
     ライセンスは読めないので library_info と同じく分からないものにし,
-    torchvision が持つ重みの情報 (ネットワークを使わずに読める) から, 選ぶ
-    前に判断する入力データだけを足す
+    torchvision が持つ重みの情報だけを足す
 
     Parameters
     ----------
@@ -1225,7 +1195,7 @@ def torchvision_info(spec: UnitSpec, params: dict) -> dict:
     ----------
     info: dict
         ライセンスが分からない扱いの情報に url, size_bytes, num_params を
-        足したもの. 知らない名前なら None
+        足したもの
     """
     # torchvision が無いか, 知らない名前なら library_info のまま
     info = library_info(spec, params)
@@ -1238,15 +1208,14 @@ def torchvision_info(spec: UnitSpec, params: dict) -> dict:
     except (KeyError, ValueError, AttributeError):
         return info
 
-    # 文書のページは作る関数のモジュール (detection などのサブパッケージ
-    # はそこまで) と関数の名前から作る (quantized_resnet18 の関数は
-    # quantization の resnet18 なので, 一覧の名前でなく関数の名前)
+    # 文書のページは, 作る関数のモジュールと関数の名前から作る (一覧の名前で
+    # はなく関数の名前)
     module = builder.__module__.split(".")
     page = ".".join(module[:3] if len(module) > 3 else module[:2])
     info["url"] = f"{TORCHVISION_DOCS}{page}.{builder.__name__}.html"
 
-    # 重みの情報の大きさ (MiB) とパラメータの数. weights は重みの名前
-    # (IMAGENET1K_V1, DEFAULT) か, 型の名前を付けた名前
+    # 重みの情報の大きさ (MiB) とパラメータの数. weights は重みの名前か, 型の
+    # 名前を付けた名前
     weights = params.get("weights")
     if not isinstance(weights, str):
         return info
@@ -1315,12 +1284,10 @@ def attribution_text(info: dict) -> str:
     Returns
     ----------
     text: str
-        画面にそのまま出す表示の義務 (複数のライセンスはライセンスごと).
-        配布元の説明で確かめられなかったものと表に無いものは, 原文で確かめる
-        案内
+        画面にそのまま出す表示の義務 (確かめられなかったものは, 原文で確かめる
+        案内)
     """
-    # 識別子ごとに頭の表から引き, 同じ文はまとめる (使う人が書いた
-    # ライセンスも, 確認できたものと同じに引く)
+    # 識別子ごとに頭の表から引き, 同じ文はまとめる
     if (not info["confirmed"] and not user_written(info)) or (
         not info["licenses"]
     ):
@@ -1354,8 +1321,7 @@ def credit_text(info: dict) -> Optional[str]:
     Returns
     ----------
     credit: Optional[str]
-        作者, 保存場所, バージョン, ページ, ライセンスを並べた表記の例. 保存場所が
-        分からなければ None
+        作者, 保存場所, バージョン, ページ, ライセンスを並べた表記の例
     """
     # 作者が読めなければ保存場所の組織の名前 (表記の例なので確認は利用者)
     hub_id = info["hub_id"]
@@ -1401,20 +1367,17 @@ def unknown_reason(info: dict, status: str) -> Optional[str]:
     Parameters
     ----------
     info: dict
-        confirmed, gated, licenses と, 読めなかった場合の印
-        (unknown_reason) を持つ情報
+        confirmed, gated, licenses, unknown_reason を持つ情報
     status: str
         分類
 
     Returns
     ----------
     reason: Optional[str]
-        UNKNOWN_REASON_NAMES のキーのどれか, 分類が unknown でなければ
-        None
+        UNKNOWN_REASON_NAMES のキーのどれか, 分類が unknown でなければ None
     """
-    # 配布元の説明で確かめていないものは, 読めなかった所で決めた印 (無ければ
-    # 読めなかったもの). 確かめたものと使う人が書いたものは申請制,
-    # ライセンスが無い, 表に無いの順
+    # 配布元の説明で確かめていないものは, 読めなかった所で決めた印. 確かめた
+    # ものと使う人が書いたものは申請制, ライセンスが無い, 表に無いの順
     if status != "unknown":
         reason = None
     elif not info["confirmed"] and not user_written(info):
@@ -1444,9 +1407,8 @@ def finish_info(info: dict) -> dict:
         status, unknown_reason, redistributable, alert, message,
         attribution, credit を埋めた情報
     """
-    # 複数のライセンスは最も厳しいもの. 配布元の説明で確かめていないもの
-    # (読めなかった) と申請制の重みは, ライセンスに依らず分からないもの.
-    # ただし使う人が書いたライセンスは, その記載で分類
+    # 複数のライセンスは最も厳しいもの. 確かめていないものと申請制の重みは,
+    # ライセンスに依らず分からないもの (使う人が書いたライセンスは除く)
     status = classify_licenses(info["licenses"])
     unconfirmed = not info["confirmed"] and not user_written(info)
     if status != "noncommercial" and (unconfirmed or info["gated"]):
@@ -1489,10 +1451,8 @@ def pretrained_info(
     """
     ノードが読む学習済みの重みのライセンスの情報を返す関数
 
-    ライセンスは配布元 (Hugging Face のモデルの説明など) から読み, 商用で
-    使えないものと分からないものは警告 (alert) にする. Hugging Face から
-    読むときは, 環境変数 HF_TOKEN (無ければ HUGGING_FACE_HUB_TOKEN) の
-    トークンを使う
+    ライセンスは配布元から読み, 商用で使えないものと分からないものは警告
+    (alert) にする
 
     Parameters
     ----------
@@ -1501,8 +1461,7 @@ def pretrained_info(
     params: Optional[dict] = None
         ノードの引数の値
     fetch: bool = True
-        覚えた結果が無い場合にネットワークを使うか (環境変数
-        HF_HUB_OFFLINE が 1 などの場合は使わない)
+        キャッシュが無い場合にネットワークを使うか
 
     Returns
     ----------
@@ -1511,19 +1470,13 @@ def pretrained_info(
         pinned_revision, license, licenses, confirmed, status,
         unknown_reason, basis, redistributable, gated, alert, message,
         source, url, author, attribution, credit, size_bytes,
-        num_params), 重みを読まない場合は None. 主なキーの意味は次の通り
+        num_params). 重みを読まない場合は None
 
-        - status: classify_license と同じ分類
-        - unknown_reason: unknown の理由の印 (UNKNOWN_REASON_NAMES のキー)
-        - basis: 分類の元 (配布元の記載なら source, 使う人の記載なら user)
-        - confirmed: 配布元の記載で確かめたか
+        - status, unknown_reason: 分類と, unknown の理由の印
+        - basis, confirmed: 分類の元 (source か user) と, 確かめたか
         - redistributable: 推論パッケージにコピーしてよいか
-        - pinned_revision: 読んだリビジョン
-        - message: 画面に出す説明
-        - source: 情報の出どころ
-        - attribution: 表示の義務
-        - credit: クレジット表記の例
-        - url: 配布元のページ (torchvision ではモデルの文書のページ)
+        - pinned_revision, source, url: リビジョン, 出どころ, 配布元のページ
+        - message, attribution, credit: 説明, 表示の義務, 表記の例
     """
     # 重みを読まない部品と引数の値では情報なし
     if params is not None and not isinstance(params, dict):
@@ -1574,10 +1527,9 @@ def hub_weights_info(
     revision: str = "main"
         バージョン
     fetch: bool = True
-        覚えた結果が無い場合にネットワークを使うか
+        キャッシュが無い場合にネットワークを使うか
     filename: Optional[str] = None
-        読むファイルの名前 (size_bytes はこのファイルの大きさ. None なら
-        ライブラリが読むファイル)
+        読むファイルの名前. None ならライブラリが読むファイル
 
     Returns
     ----------
@@ -1599,24 +1551,23 @@ def file_weights_info(
     """
     手元のファイルから読む外部の重みのライセンスの情報を返す関数
 
-    定義の weights の path に書いたファイルは配布元が分からないので,
-    分類の元を使う人の記載 (user) にした情報を作る. weights の license に
-    書いたライセンスは classify_licenses で分類し, 書いていなければ分類を
-    unknown, 理由の印を local_file にする
+    定義の weights の path に書いたファイルは配布元が分からないので, 分類の元
+    を使う人の記載 (user) にする. weights の license に書いたライセンスは
+    classify_licenses で分類し, 書いていなければ local_file にする
 
     Parameters
     ----------
     written: str
         定義に書いたパス
     license_text: Optional[str] = None
-        定義の weights の license に書いたライセンスの識別子 (複数は
-        カンマで区切る). 書いていなければ None
+        定義の weights の license に書いたライセンスの識別子 (複数はカンマで
+        区切る)
 
     Returns
     ----------
     info: dict
-        ライセンスの情報 (pretrained_info と同じ形. unit は None.
-        配布元で確認していないので confirmed は偽, 再配布は偽)
+        ライセンスの情報 (pretrained_info と同じ形. unit は None で,
+        confirmed と再配布は偽)
     """
     # 書いたライセンスの識別子を区切り, 空のものは除外
     info = make_info("file", written)
@@ -1628,8 +1579,7 @@ def file_weights_info(
     ]
     info["license"] = ", ".join(info["licenses"]) or None
 
-    # 書いていなければ配布元の情報が無いので分からないもの, 書いてあれば
-    # 使う人の記載として分類
+    # 書いていなければ分からないもの, 書いてあれば使う人の記載として分類
     if info["licenses"]:
         info["source"] = (
             "使う人が定義に書いた (手元のファイルで、配布元の記載とは"

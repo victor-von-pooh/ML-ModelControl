@@ -19,7 +19,7 @@ from ml_modelcontrol.registry import (
     needs_module, params_from_init, ports_from_forward, register
 )
 
-# 部品にしない torch.nn のクラス (入れ物と, 他の部品の土台のクラス)
+# 部品にしない torch.nn のクラス (入れ物と土台)
 EXCLUDED_TORCH = {
     "Module", "Sequential", "ModuleList", "ModuleDict", "ParameterList",
     "ParameterDict", "Container", "RNNBase", "RNNCellBase", "DataParallel",
@@ -42,7 +42,7 @@ RNN_PARAMS = [
     ParamSpec("bidirectional", "bool", False, description="双方向にするか")
 ]
 
-# RNN の系統の出力 (出力の系列と, 最後の隠れ状態. LSTM はセルの状態も)
+# RNN の系統の出力
 RNN_OUTPUTS = [
     PortSpec("output", "全ての時刻の出力", path=[0]),
     PortSpec("h_n", "最後の隠れ状態", path=[1])
@@ -156,7 +156,7 @@ TORCH_NOTES = {
     }
 }
 
-# 手で書いた説明の無い torch.nn の層の短い説明 (部品の一覧に出す)
+# 手で書いた説明の無い torch.nn の層の短い説明
 TORCH_DESCRIPTIONS = {
     "AlphaDropout": "SELU 向けのドロップアウト (平均と分散を保つ)",
     "FeatureAlphaDropout": "チャンネルごとの AlphaDropout",
@@ -248,7 +248,7 @@ def default_description(name: str) -> str:
     Returns
     ----------
     description: str
-        説明 (無い場合は空). 次元の数だけが違う層は頭の説明に次元を付加
+        説明 (無ければ空)
     """
     if name in TORCH_DESCRIPTIONS:
         return TORCH_DESCRIPTIONS[name]
@@ -451,7 +451,7 @@ OP_PARAM_NOTES = {
     }
 }
 
-# 演算の入力ポートの説明 (ポートが input だけのものは省略. 可変のポートは xs)
+# 演算の入力ポートの説明 (可変のポートは xs)
 OP_PORT_NOTES = {
     "Add": {"xs": "足す値 (順は結果に関係しない)"},
     "Multiply": {"xs": "掛ける値 (順は結果に関係しない)"},
@@ -508,8 +508,7 @@ def check_rescale(params: dict) -> list[tuple[str, str]]:
     found: list[tuple[str, str]]
         エラーの場所と説明の組
     """
-    # 数で書かれた場合だけ確認 (書いていない場合と数でない場合は, 引数の
-    # 種類の確認がエラーにする)
+    # 数で書かれた場合だけ確認 (ほかは, 引数の種類の確認がエラーにする)
     found = []
     low, high = params.get("low"), params.get("high")
     if (
@@ -537,7 +536,7 @@ def check_to_range(params: dict) -> list[tuple[str, str]]:
     found: list[tuple[str, str]]
         エラーの場所と説明の組
     """
-    # 数か並びで書かれた場合だけ確認 (ほかは, 引数の種類の確認がエラーにする)
+    # 数か並びで書かれた場合だけ確認
     found = []
     ends = [params.get("low"), params.get("high")]
     if all(isinstance(end, (int, float, list)) and not isinstance(end, bool)
@@ -671,13 +670,13 @@ def register_torch_unit(cls: type) -> UnitSpec:
     spec: UnitSpec
         登録した部品
     """
-    # シグネチャから引数と入力ポートを取り出し, 分類は定義したファイルの名前
+    # シグネチャから引数と入力ポートを取り出す (分類はファイルの名前)
     params, extra = params_from_init(cls)
     inputs, forward_params = ports_from_forward(cls)
     category = cls.__module__.rsplit(".", 1)[-1]
     outputs = [PortSpec("out")]
 
-    # RNN の系統は引数と出力を手で指定 (RNN は活性化関数, LSTM は射影も)
+    # RNN の系統は引数と出力を手で指定
     if cls.__name__ in ("RNN", "LSTM", "GRU"):
         params, extra = [
             ParamSpec(**vars(param)) for param in RNN_PARAMS
@@ -719,8 +718,7 @@ def register_torch_unit(cls: type) -> UnitSpec:
             param.kind = "str"
             param.choices = list(choices)
 
-    # 部品 (nn.Module) 以外に定義の値で書けない引数 (関数やテンソル) を
-    # 取るクラスは対象外 (部品の引数は定義に部品と引数を書く)
+    # 定義の値で書けない引数 (関数やテンソル) を取るクラスは対象外
     if needs_module(cls):
         spec.available = False
         spec.reason = (
@@ -797,8 +795,8 @@ def registered_names() -> list[str]:
     return names
 
 
-# 組み込みの部品の名前の頭 (自作の部品には使えない. バージョンが上がって同じ名前の
-# 部品が増えた場合に重ならないため)
+# 組み込みの部品の名前の頭 (後で増えた部品と重ならないように, 自作の部品には
+# 使えない)
 BUILTIN_PREFIXES = {
     "nn", "op", "pyg", "hf", "tv", "timm", "audio", "einops", "kornia",
     "monai", "smp", "sub", "complex"
@@ -817,8 +815,7 @@ def output_ports(
     Parameters
     ----------
     outputs: Optional[Union[list[str], dict[str, list]]]
-        ポートの名前のリスト (戻り値のタプルの順), ポートの名前ごとの取り出し方の
-        辞書, None なら out の 1 つ
+        ポートの名前のリストか, 名前ごとの取り出し方の辞書
 
     Returns
     ----------
@@ -892,17 +889,13 @@ def register_unit(
     category: str = "custom"
         分類
     outputs: Optional[Union[list[str], dict[str, list]]] = None
-        出力ポート. リストはタプルを返す場合のポートの名前 (戻り値の順), 辞書は
-        ポートの名前ごとの取り出し方 (番号か, 属性かキーの名前の並び. 例:
-        {"logits": ["logits"], "last": ["hidden_states", -1]}),
-        None なら out の 1 つ
+        出力ポート (None なら out の 1 つ)
     notes: Optional[dict] = None
-        引数の説明と範囲 (params の名前ごとの description, minimum など)
+        引数の説明と範囲
     overwrite: bool = False
-        同じ名前の自作の部品を上書きするか (組み込みの部品は上書き不可)
+        同じ名前の自作の部品を上書きするか
     module: str = ""
-        部品を宣言したモジュールの名前 (register_units_from が付ける.
-        部品の一覧で, モジュールごとにまとめるため)
+        部品を宣言したモジュールの名前
 
     Returns
     ----------
@@ -914,17 +907,15 @@ def register_unit(
     TypeError
         cls が nn.Module のクラスでない場合
     ValueError
-        名前の形が違う場合, 組み込みの部品の接頭辞 (nn., op., sub. など)
-        で始まる場合, 登録済みの名前で overwrite が False の場合と,
-        outputs か notes の書き方が違う場合
+        名前の形が違う場合, 登録済みの名前を上書きできない場合と, outputs か
+        notes の書き方が違う場合
     """
     # nn.Module のクラスだけを受け付け
     if not inspect.isclass(cls) or not issubclass(cls, nn.Module):
         raise TypeError(f"{cls!r} は nn.Module のクラスではありません。")
     load_builtin_units()
 
-    # 名前は識別子を . でつないだもの. 組み込みの部品と, 上書きしない場合の
-    # 同じ名前の自作の部品は不可
+    # 名前は識別子を . でつないだもの. 組み込みの部品と同じ名前は不可
     unit_name = name or cls.__name__
     if not UNIT_NAME.fullmatch(unit_name):
         raise ValueError(
@@ -947,8 +938,7 @@ def register_unit(
         raise ValueError(
             f"部品 {unit_name} は登録済みです (overwrite=True で上書き可)。"
         )
-    # 説明を省いた場合は, そのクラス自身の docstring の 1 行目 (親の
-    # nn.Module の説明は使わない)
+    # 説明を省いた場合はクラス自身の docstring の 1 行目 (親のは使わない)
     if description == "":
         description = inspect.cleandoc(
             cls.__dict__.get("__doc__") or ""

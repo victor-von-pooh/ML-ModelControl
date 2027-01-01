@@ -55,15 +55,11 @@ GEOMETRIC_NOTES = {
     "MaxAggregation": {"description": "ノードの特徴量をグラフごとの最大値にする"}
 }
 
-# Hugging Face のモデルの種類 (部品の名前, transformers のクラス, 入力
-# (text は文, image は画像, audio は音声, text_seq2seq は文から文,
-# speech_seq2seq は音声から文, image_seq2seq は画像から文. 音声から文を
-# 1 度に出す CTC のモデルと, 刻みごとに分類するモデルは audio), 説明,
-# 出力ポート, 分類のクラスの数を持つか). 本体の AutoAudioModel と
-# AutoVisionModel は transformers のクラスの名前ではなく, AutoModel で読む.
-# AutoAudioModel は設定の is_encoder_decoder が真のモデル (Whisper など)
-# ではエンコーダーだけを, AutoVisionModel は画像と文を比べるモデル (CLIP
-# など) では画像の側だけを残す
+# Hugging Face のモデルの種類. 部品の名前, transformers のクラス, 入力
+# (text, image, audio, text_seq2seq, speech_seq2seq, image_seq2seq), 説明,
+# 出力ポート, 分類のクラスの数を持つかを並べる. AutoAudioModel と
+# AutoVisionModel は transformers のクラスではなく AutoModel で読み, 前者は
+# エンコーダーだけを, 後者は画像の側だけを残す
 HUGGINGFACE_MODELS = [
     (
         "AutoModel", "AutoModel", "text",
@@ -254,8 +250,8 @@ HUGGINGFACE_INPUTS["speech_seq2seq"] = [
     *HUGGINGFACE_INPUTS["audio"], *DECODER_INPUTS
 ]
 
-# 文から文へのモデルのポート (元の文の番号とマスクに, 出す文の側の入力を
-# 足す. Marian や BART は token_type_ids を受け取らないので置かない)
+# 文から文へのモデルのポート. 元の文の番号とマスクに, 出す文の側の入力を足す
+# (token_type_ids を受け取らないモデルがあるので置かない)
 HUGGINGFACE_INPUTS["text_seq2seq"] = [
     *HUGGINGFACE_INPUTS["text"][:2], *DECODER_INPUTS
 ]
@@ -298,16 +294,15 @@ RESIZE_PARAM = ParamSpec(
 )
 
 
-# 選んだ層を使えないときのエラー. 画像の大きさや音の長さの案内に書き換えられない
-# ように, ほかのエラーと見分ける
+# 選んだ層を使えないときのエラー (画像や音の案内に書き換えないように分ける)
 class LayerError(ValueError):
     pass
 
 
 # Hugging Face のモデルを, 定義のポートで呼べるようにする入れ物
 class HuggingFaceModel(nn.Module):
-    # 番号と層の対応を確かめる計算は, 層に付けた目印で値を集める. 同じモデルを別の
-    # スレッドから同時に始めて呼んでも混ざらないように, 1 つずつ行う
+    # 番号と層の対応を確かめる計算は, 層に付けた目印で値を集める. 別のスレッド
+    # と混ざらないように 1 つずつ行う
     LAYER_LOCK = importlib.import_module("threading").RLock()
 
     def __init__(
@@ -333,10 +328,9 @@ class HuggingFaceModel(nn.Module):
         self.find_missing = find_missing
         self.missing: list[str] = []
 
-        # transformers のクラスで, 重みを読むか設定だけから作成
-        # 外部のコード (trust_remote_code) は不使用. 音声, 画像, 文のモデルの本
-        # 体 (AutoAudioModel, AutoVisionModel, AutoTextModel) は AutoModel で読
-        # み込み
+        # transformers のクラスで, 重みを読むか設定だけから作成. 外部のコード
+        # (trust_remote_code) は不使用. AutoAudioModel, AutoVisionModel,
+        # AutoTextModel は AutoModel で読み込み
         transformers = importlib.import_module("transformers")
         encoder_only = kind in ("AutoAudioModel", "AutoTextModel")
         vision_only = kind == "AutoVisionModel"
@@ -347,10 +341,9 @@ class HuggingFaceModel(nn.Module):
             "AutoModelForAudioFrameClassification",
             "AutoModelForSpeechSeq2Seq", "AutoModelForCTC"
         )
-        # transformers の版によって名前が違うクラスは, 先に見つかった名前で
-        # 読む (AutoModelForImageTextToText が無い版では
-        # AutoModelForVision2Seq). 書き出したコードでも動くように, 対応は
-        # クラスの中に置く
+        # transformers のバージョンによって名前が違うクラスは, 先に見つかった
+        # 名前で読む (AutoModelForImageTextToText か AutoModelForVision2Seq).
+        # 対応は, 書き出したコードでも動くようにクラスの中に置く
         names = {
             "AutoModelForImageTextToText": (
                 "AutoModelForImageTextToText", "AutoModelForVision2Seq"
@@ -367,13 +360,11 @@ class HuggingFaceModel(nn.Module):
             "trust_remote_code": False
         }
         extra = {} if num_labels is None else {"num_labels": num_labels}
-        # 変換した重みで読み直したときの, そのファイルの場所 (読み直して
-        # いなければ None)
+        # 変換した重みで読み直したときの, そのファイルの場所
         self.weights_file: Optional[str] = None
         if pretrained:
-            # 古い形式 (zip でない pickle) の重みしか無いモデルは, 安全な
-            # 読み方 (weights_only) で止まる. その場合は, Hub のボットが
-            # safetensors に変換した重みで読み直す (安全でない読み方はしない)
+            # 古い形式の重みしか無いモデルは安全な読み方で止まるので,
+            # Hub のボットが safetensors に変換した重みで読み直す
             try:
                 self.model = self.read_model(
                     model_cls, model_name, **options, **extra,
@@ -395,9 +386,8 @@ class HuggingFaceModel(nn.Module):
             self.model = model_cls.from_config(config)
         whole = self.model
 
-        # エンコーダーとデコーダーを持つ音声のモデル (Whisper など) と文のモデ
-        # ル (T5 など) は, エンコーダーだけを保持
-        # (デコーダーの入力が無いと呼べないため)
+        # エンコーダーとデコーダーを持つモデル (Whisper, T5 など) は, デコー
+        # ダーの入力が無いと呼べないのでエンコーダーだけを保持
         if encoder_only and getattr(
             self.model.config, "is_encoder_decoder", False
         ):
@@ -419,10 +409,9 @@ class HuggingFaceModel(nn.Module):
                 if any(value is item for item in fresh)
             ]
 
-        # 特徴を (バッチ, 高さ, 幅, チャンネル) の並びで出すモデル (timm の
-        # Swin, SAM 2 の画像の側など) か. timm のモデルは読んだモデルの
-        # output_fmt で判定. 種類の一覧は書き出したコードでも動くようにクラ
-        # スの中に置く. 出力を並べ替えるのは画像の部品だけ
+        # 特徴を (バッチ, 高さ, 幅, チャンネル) で出すモデル (timm の Swin,
+        # SAM 2 の画像の側など) か. timm のモデルは output_fmt で判定し, 一覧
+        # は書き出したコードでも動くようにクラスの中に置く
         layout = getattr(
             getattr(self.model, "timm_model", None), "output_fmt", None
         )
@@ -436,8 +425,7 @@ class HuggingFaceModel(nn.Module):
         self.channels_last = vision_only and self.turned
 
         # 画像から文への部品で, 文の側を decoder_input_ids で受けないモデル
-        # (BLIP や LLaVA などエンコーダーとデコーダーに分かれていないもの)
-        # を読んだら, 呼んだときに分かりにくいエラーになる前に案内して止める
+        # (BLIP, LLaVA など) は, 分かりにくいエラーになる前に案内して止める
         if kind == "AutoModelForImageTextToText" and not getattr(
             self.model.config, "is_encoder_decoder", False
         ):
@@ -447,8 +435,8 @@ class HuggingFaceModel(nn.Module):
                 "VisionEncoderDecoder のモデルを選んでください。"
             )
 
-        # 文を 1 語ずつ生成するとき, 同じ入力のエンコーダーの出力を使い回す
-        # ための控え (入力の tensor, その版, エンコーダーの出力)
+        # 同じ入力のエンコーダーの出力を使い回すためのキャッシュ (入力の
+        # tensor, そのバージョン, エンコーダーの出力)
         self.seq2seq = kind in (
             "AutoModelForSpeechSeq2Seq", "AutoModelForSeq2SeqLM",
             "AutoModelForImageTextToText"
@@ -478,8 +466,8 @@ class HuggingFaceModel(nn.Module):
         """
         self.check_layers()
 
-        # 学習の間に層をでたらめに飛ばす設定 (LayerDrop) を外す. 飛ばした層の
-        # 出力は並びに入らず, 番号の指す層が呼ぶたびに変わるため
+        # 番号の指す層が呼ぶたびに変わらないように, 層を飛ばす設定 (LayerDrop)
+        # を外す
         for module in [*self.model.modules(), self.model.config]:
             for name in ("layerdrop", "encoder_layerdrop"):
                 if getattr(module, name, None):
@@ -502,8 +490,8 @@ class HuggingFaceModel(nn.Module):
         LayerError
             途中の層の出力を返さないモデルの場合
         """
-        # 途中の層の出力を返すように指定する引数を受け取らないモデルの確認.
-        # timm のモデルは, 途中の特徴を返す関数を持つものだけが使える
+        # 途中の層の出力を返す引数を受け取らないモデルの確認 (timm は途中の特
+        # 徴を返す関数を持つものだけ使える)
         inspect = importlib.import_module("inspect")
         accepted = inspect.signature(self.model.forward).parameters.values()
         backbone = getattr(self.model, "timm_model", None)
@@ -554,13 +542,11 @@ class HuggingFaceModel(nn.Module):
         Parameters
         ----------
         first: Any
-            層が出した特徴 (件数の後が, 系列と特徴か, 高さと幅と特徴か, 特徴と
-            高さと幅). 系列の先頭には, 位置に当たらない印があってもよい
+            層が出した特徴
         second: Any
             モデルが返した途中の特徴
         exact: bool = False
-            メモリの同じ場所を指すときだけ同じとみなすか. False の場合は, 写した
-            ものも値を比べて同じとみなす
+            メモリの同じ場所を指すときだけ同じとみなすか
 
         Returns
         ----------
@@ -605,10 +591,8 @@ class HuggingFaceModel(nn.Module):
         """
         層の値を見分けるために計算する, 1 件の入力を作る関数
 
-        渡された値のままだと, 音の無い波形や真っ黒な画像で, どの層の出力も同じ
-        値になって見分けられないことがあるので, 形だけを使う. 画像と音は 0 か
-        ら 1 に散らばる決まった値, 単語の番号は語彙の始めから順の番号, 文の印は全
-        ての単語を使う値にする
+        音の無い波形や真っ黒な画像では, どの層の出力も同じ値になって見分けら
+        れないので, 渡された値は形だけを使い, 中身は決まった値にする
 
         Parameters
         ----------
@@ -627,8 +611,7 @@ class HuggingFaceModel(nn.Module):
             if name == "attention_mask":
                 made = torch.ones(shape)
             elif value.is_floating_point():
-                # 乱数を作ると torch.vmap の中で止まるので, 順の番号から 0 から
-                # 1 の間に散らばる値を計算する
+                # 乱数は torch.vmap の中で止まるので, 順の番号から計算する
                 made = torch.sin(order.double() * 12.9898) * 43758.5453
                 made = made - made.floor()
             else:
@@ -642,9 +625,8 @@ class HuggingFaceModel(nn.Module):
         """
         層を並べた部品の, 呼ばれた順の入力と出力を集める関数
 
-        学習の状態でも値が揺れないように, 評価の状態で計算する. 重みも乱数の状
-        態も変えない. 混合精度では, 勾配を付けずに変換した重みが控えに残ると, 続
-        く本番の計算でも使われて勾配が重みに届かないので, 控えを使わない
+        値が揺れないように評価の状態で計算し, 重みも乱数の状態も変えない. 混
+        合精度では, 勾配が重みに届かなくなるのでキャッシュを使わない
 
         Parameters
         ----------
@@ -660,8 +642,7 @@ class HuggingFaceModel(nn.Module):
         outputs: Any
             途中の層の出力も入ったモデルの出力
         """
-        # 目印は同じモデルを同時に計算している別のスレッドでも動くので, 自分の
-        # 計算の値だけを集める
+        # 目印は別のスレッドでも動くので, 自分の計算の値だけを集める
         ident = importlib.import_module("threading").get_ident
         thread = ident()
         calls: dict = {name: [] for name in lists}
@@ -702,9 +683,8 @@ class HuggingFaceModel(nn.Module):
         """
         モデルが返す途中の層の出力の並びが, 何番目の層のものかを確かめる関数
 
-        並びの始めはモデルによって最初の層に入る前か 1 番目の層の後かが違い,
-        設定や並びの長さだけでは見分けられない. 層が実際に出した値と照らし合わ
-        せて決め, 決められなければ推測せずに断る
+        並びの始めはモデルによって違うので, 層が出した値と照らし合わせて決め,
+        決められなければ断る
 
         Parameters
         ----------
@@ -715,19 +695,18 @@ class HuggingFaceModel(nn.Module):
         ----------
         place: dict
             first (選べる始めの番号), last (最後の層の番号), shift (番号に足す
-            と並びの中の位置になる数), count (途中の層の出力の並びの長さ),
-            head (timm のモデルの層の部品の名前の, 番号の前の部分. ほかは None)
+            数), count (途中の出力の並びの長さ), head (timm の層の部品の名前の
+            番号の前の部分)
 
         Raises
         ----------
         LayerError
-            途中の層の出力が無い場合と, 何番目の層のものかを決められない場合
+            途中の層の出力が無い場合と, 対応を決められない場合
         """
         backbone = getattr(self.model, "timm_model", None)
         if backbone is None:
-            # 段ごとに層の並びを分けて持つモデルでは, 全ての段の層をつないだ並び
-            # (PVT など) と, 段の終わりの層だけの並び (PoolFormer など) を候補
-            # にする
+            # 段ごとに層を分けて持つモデルでは, 全ての段をつないだ並び
+            # (PVT など) と, 段の終わりの層だけの並びを候補にする
             kind = torch.nn.ModuleList
             lists = {}
             for name, module in self.model.named_modules():
@@ -744,8 +723,7 @@ class HuggingFaceModel(nn.Module):
         else:
             lists = self.timm_layers(backbone)
 
-        # 段の間の縮小だけをする部品が混ざる並び (SwiftFormer など) は, 番号が段
-        # の数と合わないので使わない
+        # 段の間の縮小だけをする部品が混ざる並びは, 番号が合わないので使わない
         between = ("Embedding", "Embeddings", "PatchEmbed", "Downsample",
                    "PatchMerging")
         lists = {
@@ -763,10 +741,9 @@ class HuggingFaceModel(nn.Module):
                 "layer を書かずに最後の層を使うか、別のモデルを選んでください。"
             )
 
-        # 層の並びごとに, 途中の出力と全て合う位置のずれを探す. 最後の層の出力
-        # は最後の正規化を通した値に替わっていることがあるので比べない. 重みが
-        # 0 に近いとどの層の値も同じになるので, 先にメモリの場所で見分け, 写した
-        # 値を返すモデルだけ値を比べる
+        # 層の並びごとに, 途中の出力と全て合う位置のずれを探す. 最後の層は正
+        # 規化を通した値に替わっていることがあるので比べない. 重みが 0 に近いと
+        # どの層の値も同じになるので, 先にメモリの場所で見分ける
         found: list = []
         for exact in (True, False):
             for name, items in calls.items():
@@ -794,8 +771,7 @@ class HuggingFaceModel(nn.Module):
                 "別のモデルを選んでください。"
             )
 
-        # 並びの始めが, 最初の層に入る値と違うか, 渡した入力そのもののモデルでは,
-        # 0 を選べない
+        # 並びの始めが最初の層に入る値と違うモデルでは, 0 を選べない
         last, shift, name = longest[0]
         source = calls[name][0][0]
         first = 0 if source is not None and (
@@ -826,7 +802,7 @@ class HuggingFaceModel(nn.Module):
         hidden: list
             モデルが返した途中の層の出力
         shift: int
-            番号に足す数 (0 なら始めが最初の層に入る前, -1 なら 1 番目の層の後)
+            番号に足す数
         outputs: Any
             モデルの出力
         exact: bool
@@ -897,8 +873,8 @@ class HuggingFaceModel(nn.Module):
             if (item := split.fullmatch(name)) and item.group(1) == head
         }
 
-        # 番号が続いていて, どれも中に部品を持つものだけを層とみなす (畳み込みと
-        # 活性化関数を 1 列に並べたモデルでは, 層の区切りが決まらない)
+        # 番号が続いていて, どれも中に部品を持つものだけを層とみなす (1 列に並
+        # べたモデルでは層の区切りが決まらない)
         order = sorted(numbered)
         whole = bool(order) and order == list(
             range(order[0], order[0] + len(order))
@@ -936,8 +912,8 @@ class HuggingFaceModel(nn.Module):
         layers = self.timm_layers(backbone)[head]
         names = [str(item["module"]) for item in backbone.feature_info]
         modules = dict(backbone.named_modules())
-        # 最後の段の値は最後の正規化を通した値に替わっていることがあるので比べ
-        # ない. ほかに比べる段が無ければ, 確かめられないとみなす
+        # 最後の段の値は正規化を通した値に替わっていることがあるので比べない
+        # (ほかに比べる段が無ければ確かめられない)
         pairs = [
             (index, value) for name, value in zip(names, hidden)
             for index, layer in enumerate(layers[:-1])
@@ -993,8 +969,8 @@ class HuggingFaceModel(nn.Module):
         Returns
         ----------
         picked: Any
-            last_hidden_state に選んだ層の出力を入れたもの. pooler_output は最後
-            の層から作る値なので, 途中の層を選んだときは None にする
+            last_hidden_state に選んだ層の出力を入れたもの. pooler_output は途
+            中の層を選ぶと None
 
         Raises
         ----------
@@ -1034,9 +1010,8 @@ class HuggingFaceModel(nn.Module):
         LayerError
             渡す値によって途中の層の数が変わるモデルの場合
         """
-        # 最後の層の番号では, layer を書かないときと同じ値を返す. 途中の出力の並
-        # びの最後はモデルと transformers の版によって最後の正規化の前か後かが
-        # 違い, そのまま返すと, 同じ層なのに書き方で値が変わるため
+        # 最後の層の番号では, layer を書かないときと同じ値を返す. 途中の出力
+        # の最後は, 正規化の前か後かがモデルによって違うため
         place = self.place
         inner = [number for number in numbers if number != place["last"]]
         found: dict[int, Any] = {}
@@ -1044,8 +1019,7 @@ class HuggingFaceModel(nn.Module):
             found[place["last"]] = self.model(**kwargs)
             return found
 
-        # timm は途中の特徴から先頭の印を外して返すので, 最後の層と同じ形になる
-        # ように, 層の出力をそのまま使う
+        # timm は途中の特徴から先頭の印を外して返すので, 出力をそのまま使う
         if place["head"] is not None:
             kept: dict[int, Any] = {}
             layers = self.timm_layers(self.model.timm_model)[place["head"]]
@@ -1057,8 +1031,7 @@ class HuggingFaceModel(nn.Module):
                     layer: Any, args: Any, kwargs: Any, output: Any,
                     number: int = number
                 ) -> None:
-                    # 目印は, 同じモデルを同時に計算している別のスレッドでも動く
-                    # ので, 自分の計算の値だけを取る
+                    # 目印は別のスレッドでも動くので, 自分の値だけを取る
                     if ident() == thread:
                         kept.setdefault(number, self.first_tensor(
                             output if number else [args, kwargs]
@@ -1108,9 +1081,9 @@ class HuggingFaceModel(nn.Module):
         """
         モデルを 1 回だけ計算し, 全ての層の出力を番号ごとに返す関数
 
-        どの番号の値も, その番号を layer に書いて計算した値と同じになる. 評価の状
-        態で呼ぶ (学習の状態では, 層を飛ばすモデルの番号がずれる). 縦横に並ぶ特徴
-        はどの部品でも (件数, 特徴, 高さ, 幅) にする
+        どの番号の値も, その番号を layer に書いて計算した値と同じになる. 層を
+        飛ばすモデルで番号がずれないように評価の状態で呼ぶ. 縦横に並ぶ特徴は
+        (件数, 特徴, 高さ, 幅) にする
 
         Parameters
         ----------
@@ -1125,8 +1098,7 @@ class HuggingFaceModel(nn.Module):
         Raises
         ----------
         LayerError
-            途中の層の出力を返さないモデルの場合と, 何番目の層のものかを決められ
-            ない場合
+            locate_layers と同じ場合
         """
         self.check_layers()
         place = self.find_place(kwargs)
@@ -1170,9 +1142,9 @@ class HuggingFaceModel(nn.Module):
         value: torch.Tensor
             選んだ層の出力
         others: list
-            ほかの層の出力 (特徴の次元の場所を見分けるのに使う)
+            ほかの層の出力
         final: Any
-            最後の層の出力 (並べ替える前)
+            最後の層の出力
         image: Optional[torch.Tensor]
             渡した画像 (画像のモデルでなければ None)
 
@@ -1185,9 +1157,8 @@ class HuggingFaceModel(nn.Module):
         if image is None or value.ndim != 4:
             return value
 
-        # 高さと幅の比が画像と同じになる 2 つの次元を探し, 残りを特徴の次元と
-        # する. 特徴の数が高さや幅と同じ層では決まらないので, ほかの層も見る.
-        # どの層でも決まらなければ, 最後の層と同じとみなす
+        # 高さと幅の比が画像と同じになる 2 つの次元を探し, 残りを特徴とする.
+        # 決まらなければほかの層を見て, それでも決まらなければ最後の層と同じ
         height, width = image.shape[2:]
         ends = []
         for item in [value, *others]:
@@ -1240,9 +1211,8 @@ class HuggingFaceModel(nn.Module):
         読み込みのエラーが, 古い形式の重みを安全な読み方で開けなかった
         ためかを返す関数
 
-        transformers 5 は pickle.UnpicklingError をそのまま出し, 4 は
-        OSError に包んで出す (元の例外は __context__ に残る) ので, 例外の
-        つながりをたどって探す
+        transformers 5 は pickle.UnpicklingError をそのまま出し, 4 は OSError
+        に包んで出すので, 例外のつながりをたどって探す
 
         Parameters
         ----------
@@ -1275,12 +1245,9 @@ class HuggingFaceModel(nn.Module):
         Hub のボット (SFconvertbot) が safetensors に変換して PR に置いた
         重みのファイルを探す関数
 
-        ネットワークを使ってよいときは, キャッシュにあっても Hub で確かめる
-        (transformers の見分け方に, ボットが開いたことを足す). 手元だけの
-        ときは, キャッシュの PR のうち model.safetensors を持つものが 1 つ
-        だけなら使う (2 つ以上あると, どれがボットのものか分からないため).
-        ボットに変換を頼むこと (第三者のリポジトリに PR を作らせること) は
-        しない. 分けて保存した重みは扱わない
+        ネットワークを使ってよいときは Hub で確かめ, 手元だけのときはキャッ
+        シュの PR に model.safetensors が 1 つだけあれば使う. ボットに変換は頼
+        まず, 分けて保存した重みも扱わない
 
         Parameters
         ----------
@@ -1292,8 +1259,8 @@ class HuggingFaceModel(nn.Module):
         Returns
         ----------
         found: tuple[Optional[str], str]
-            変換した model.safetensors の場所 (見つからなければ None) と,
-            見つからない理由の添え書き (画面に出す文. 無ければ空)
+            変換した model.safetensors の場所 (無ければ None) と, 見つからない
+            理由の添え書き (画面に出す文)
         """
         hub = importlib.import_module("huggingface_hub")
         constants = importlib.import_module("huggingface_hub.constants")
@@ -1325,8 +1292,7 @@ class HuggingFaceModel(nn.Module):
         if local_files_only or constants.HF_HUB_OFFLINE:
             return only, "" if only else hint
 
-        # 今の main から作ったボットの PR を探す. つながらないときと Hub の
-        # エラーは見つからないとする
+        # 今の main から作ったボットの PR を探す (つながらなければ見つからない)
         try:
             api = hub.HfApi()
             main = api.list_repo_commits(model_name)[0].commit_id
@@ -1349,8 +1315,7 @@ class HuggingFaceModel(nn.Module):
                     )
                     return str(pathlib.Path(path).resolve()), ""
         except Exception:
-            # つながらなければ, 手元だけのときと同じくキャッシュの 1 つだけ
-            # の変換した重みを使う
+            # つながらなければ, 手元だけのときと同じくキャッシュの重みを使う
             if only:
                 return only, ""
             return None, (
@@ -1367,9 +1332,7 @@ class HuggingFaceModel(nn.Module):
         """
         古い形式の重みしか無いモデルを, 変換した safetensors で読む関数
 
-        main の設定のファイルと変換した重みを一時ディレクトリに並べ,
-        そこから読む (PR の版には設定のファイルが無く, ネットワークが無い
-        と版を指定して読めないため)
+        main の設定のファイルと変換した重みを一時ディレクトリに並べて読む
 
         Parameters
         ----------
@@ -1378,13 +1341,13 @@ class HuggingFaceModel(nn.Module):
         model_name: str
             モデルの名前
         revision: str
-            モデルのリビジョン (main のときだけ変換した重みを探す)
+            モデルのリビジョン
         local_files_only: bool
             手元のファイルだけを使うか
         options: dict
             from_pretrained に渡す残りの引数
         error: BaseException
-            最初の読み込みで出た例外 (見つからないときにつなぐ)
+            最初の読み込みで出た例外
 
         Returns
         ----------
@@ -1425,9 +1388,8 @@ class HuggingFaceModel(nn.Module):
                 trust_remote_code=False, **options
             )
 
-        # 読んだ重みのファイルを残し (学習のスクリプトが作り直した層を
-        # 数えるときに同じファイルを見る), 消した一時ディレクトリを指す
-        # モデルの名前を元に戻す
+        # 学習のスクリプトが同じファイルを見るように重みを残し, 消した一時
+        # ディレクトリを指すモデルの名前を元に戻す
         self.weights_file = weights
         model.config._name_or_path = model_name
         if hasattr(model, "name_or_path"):
@@ -1442,10 +1404,8 @@ class HuggingFaceModel(nn.Module):
         エンコーダーとデコーダーを持つモデルで, 同じ入力のエンコーダーの
         出力を使い回す関数
 
-        生成の手順は 1 語ごとにモデル全体を呼ぶので, 使い回さないと毎回
-        エンコーダーを計算し直す. 使い回すのは評価の状態で勾配を計算
-        しないときに, 前の呼び出しと同じ入力とマスクの tensor (同じ版) を
-        受け, エンコーダーの重みも書き換わっていないときだけ
+        生成の手順は 1 語ごとにモデル全体を呼ぶので使い回す. 使うのは, 評価の
+        状態で前と同じ入力とマスクを受け, 重みも書き換わっていないときだけ
 
         Parameters
         ----------
@@ -1453,8 +1413,7 @@ class HuggingFaceModel(nn.Module):
             エンコーダーに渡す入力の名前 (input_ids, pixel_values,
             input_features など)
         source: torch.Tensor
-            エンコーダーに渡す入力 (元の文の番号の並び, 画像, 音声の特徴の
-            どれか)
+            エンコーダーに渡す入力
         mask: Optional[torch.Tensor]
             入力の注意のマスク (無ければ None)
 
@@ -1463,8 +1422,8 @@ class HuggingFaceModel(nn.Module):
         outputs: Any
             エンコーダーの出力 (使い回せないときは None)
         """
-        # 学習の間と勾配を計算するときは控えを捨てる. inference_mode の
-        # tensor は版を持たないので控えない
+        # 学習の間と勾配を計算するときはキャッシュを捨てる (inference_mode の
+        # tensor はバージョンを持たない)
         given = [source] + ([] if mask is None else [mask])
         if self.training or torch.is_grad_enabled() or (
             torch.is_inference_mode_enabled()
@@ -1473,8 +1432,8 @@ class HuggingFaceModel(nn.Module):
             self.encoded = None
             return None
 
-        # 入力の tensor とその版, エンコーダーの重みとバッファの版
-        # (load_state_dict や copy_ で上がる) が全て同じなら使い回す
+        # 入力の tensor, エンコーダーの重みとバッファのバージョンが全て同じ
+        # なら使い回す
         encoder = self.model.get_encoder()
         key = (
             tuple(value._version for value in given),
@@ -1529,8 +1488,7 @@ class HuggingFaceModel(nn.Module):
                 "hf.AutoModelForCTC)。"
             )
 
-        # 入力の名前の確認 (名前が違えば特徴の抽出も違うので, 付け替えずに
-        # エラー)
+        # 入力の名前の確認 (名前が違えば付け替えずにエラー)
         given = [key for key, value in audio.items() if value is not None]
         if main in audio and given != [main]:
             found = (
@@ -1562,29 +1520,24 @@ class HuggingFaceModel(nn.Module):
         """
         単語の番号, 画像, 音声のどれかから, モデルの出力を求める関数
 
-        エンコーダーとデコーダーを持つモデル (文から文, 画像から文, 音声から
-        文) では, 文の側の番号の並びも受け取る
-
         Parameters
         ----------
         input_ids: Optional[torch.Tensor] = None
-            単語の番号 (バッチ, 系列) の int64 (文のモデルの場合)
+            単語の番号 (バッチ, 系列) の int64
         attention_mask: Optional[torch.Tensor] = None
-            注意のマスク (1 が使う位置), None の場合は全て使う
+            注意のマスク (1 が使う位置)
         token_type_ids: Optional[torch.Tensor] = None
-            文の区別の番号, None の場合は渡さない
+            文の区別の番号
         pixel_values: Optional[torch.Tensor] = None
-            画像 (バッチ, 3, 高さ, 幅) (画像のモデルの場合)
+            画像 (バッチ, 3, 高さ, 幅)
         input_values: Optional[torch.Tensor] = None
-            波形 (バッチ, 標本の数) (wav2vec 2.0 などの音声のモデルの場合)
+            波形 (バッチ, 標本の数). wav2vec 2.0 など
         input_features: Optional[torch.Tensor] = None
-            メルスペクトログラム (バッチ, メルの数, フレームの数) (Whisper
-            などの音声のモデルの場合)
+            メルスペクトログラム (バッチ, メルの数, フレームの数). Whisper など
         decoder_input_ids: Optional[torch.Tensor] = None
-            文の側に渡す番号の並び (バッチ, 系列) (文から文, 画像から文,
-            音声から文へのモデルの場合)
+            文の側に渡す番号の並び (バッチ, 系列). 文から文のモデルなど
         decoder_attention_mask: Optional[torch.Tensor] = None
-            文の側の注意のマスク, None の場合は渡さない
+            文の側の注意のマスク
 
         Returns
         ----------
@@ -1594,9 +1547,7 @@ class HuggingFaceModel(nn.Module):
         Raises
         ----------
         ValueError
-            文か画像の部品で音声のモデルを読んだ場合と, 音声のモデルに
-            受け取る名前 (input_values か input_features) の入力だけが
-            つながっていない場合
+            model_inputs と同じ場合
         LayerError
             選んだ番号の層を使えない場合
         """
@@ -1609,9 +1560,8 @@ class HuggingFaceModel(nn.Module):
             "input_values": input_values, "input_features": input_features
         })
 
-        # エンコーダーとデコーダーを持つモデルでは, エンコーダーに渡す入力
-        # (元の文の番号の並び, 画像, 音声の特徴のどれか) が 1 つのとき,
-        # 控えた出力の使い回し
+        # エンコーダーとデコーダーを持つモデルでは, エンコーダーに渡す入力が
+        # 1 つのとき, キャッシュした出力の使い回し
         sources = [
             key for key in (
                 "input_ids", "pixel_values", "input_values", "input_features"
@@ -1643,8 +1593,8 @@ class HuggingFaceModel(nn.Module):
 
 # 画像の位置ごとの特徴を, どの画像のモデルからも同じ形で取り出す部品
 class ImageFeatures(nn.Module):
-    # 勾配の要らない計算で 1 回に渡す, 画像の画素の数の合計. 縦横 224 画素なら 32
-    # 枚, 518 画素なら 5 枚. これより減らすと, 小さい画像の計算が遅くなる
+    # 勾配の要らない計算で 1 回に渡す, 画像の画素の数の合計 (縦横 224 画素なら
+    # 32 枚). これより減らすと, 小さい画像の計算が遅くなる
     most = 32 * 224 * 224
 
     def __init__(
@@ -1655,8 +1605,8 @@ class ImageFeatures(nn.Module):
         # 親クラスのコンストラクタを呼び出す
         super(ImageFeatures, self).__init__()
 
-        # 画像のモデルの本体を読み込む. 配布元の重みに無い層は乱数のままなの
-        # で, 公開の特徴として使えない. 画像の一部を隠す学習だけで使う値は除く
+        # 画像のモデルの本体を読み込む. 配布元の重みに無い層は公開の特徴として
+        # 使えないので, 画像の一部を隠す学習だけで使う値は除く
         self.body = HuggingFaceModel(
             "AutoVisionModel", model_name, pretrained, revision,
             local_files_only, find_missing=True, layer=layer
@@ -1669,9 +1619,8 @@ class ImageFeatures(nn.Module):
         # 半分の精度で配られた重みもあるので, 後ろの層の精度にそろえる
         self.body.float()
 
-        # 0 から 1 の RGB から, モデルが学習したときの値への直し方と, 画像全体
-        # の特徴を最後の層 (pooler) から取るか. 推論のときも同じ計算になるよう
-        # に, 重みと一緒に保存する
+        # 0 から 1 の RGB の直し方と, 画像全体の特徴を pooler から取るか. 推
+        # 論でも同じ計算になるように, 重みと一緒に保存する
         color, base, self.size = self.color_rule(
             model_name, revision, local_files_only
         )
@@ -1680,8 +1629,8 @@ class ImageFeatures(nn.Module):
         self.register_buffer("pooled", torch.tensor(not fresh))
         self.model_name, self.resize = model_name, resize
 
-        # 1 つの位置にまとめる画素の数 (縦と横. 決まっていないモデルは None).
-        # 段を重ねて縦横を半分ずつにするモデルは, 段の分も掛ける
+        # 1 つの位置にまとめる画素の数 (縦と横). 段を重ねるモデルは段の分も掛
+        # ける
         config = self.body.model.config
         step = getattr(config, "patch_stride", None) or getattr(
             config, "patch_size", None
@@ -1705,8 +1654,8 @@ class ImageFeatures(nn.Module):
         """
         モデルに付いている前処理が, 画像の値をどう直すかを調べる関数
 
-        平均と標準偏差の書き方や色の順はモデルごとに違うので, 前処理の設定は
-        読まずに, 単色の画像を通した結果から求める
+        平均と色の順はモデルごとに違うので, 設定を読まずに単色の画像を通した
+        結果から求める
 
         Parameters
         ----------
@@ -1729,8 +1678,8 @@ class ImageFeatures(nn.Module):
         Raises
         ----------
         ValueError
-            前処理の記録を読めない場合と, 色ごとの掛け算と足し算だけでは同じ
-            値を作れない前処理の場合
+            前処理の記録を読めない場合と, 掛け算と足し算では表せない前処理の
+            場合
         """
         numpy = importlib.import_module("numpy")
         transformers = importlib.import_module("transformers")
@@ -1746,8 +1695,8 @@ class ImageFeatures(nn.Module):
                 "部品では使えません。"
             ) from error
 
-        # 黒, 赤, 緑, 青と, 確認に使う色. 余白を足す前処理もあるので, 画像の
-        # 真ん中を見る. パラメータ数だけを数えるとき (meta デバイス) も計算する
+        # 黒, 赤, 緑, 青と, 確認に使う色. 余白を足す前処理もあるので画像の真ん
+        # 中を見る. パラメータ数だけを数えるときも計算する
         paints = [[0, 0, 0], [255, 0, 0], [0, 255, 0], [0, 0, 255],
                   [51, 102, 204]]
         seen = []
@@ -1843,15 +1792,13 @@ class ImageFeatures(nn.Module):
         Parameters
         ----------
         image: torch.Tensor
-            画像 (件数, 3, 高さ, 幅). 値は 0 から 1. resize を選ぶと, 高さと幅
-            は何でもよい
+            画像 (件数, 3, 高さ, 幅). 値は 0 から 1
 
         Returns
         ----------
         found: dict
             features (件数, 位置, 特徴) と summary (件数, 特徴). 位置は左上から
-            右へ, 上の行から順に並べる. 画像の位置に当たらない, 先頭の印 (CLS
-            など) は features に入れない
+            順に並べ, 先頭の印 (CLS など) は features に入れない
 
         Raises
         ----------
@@ -1983,7 +1930,6 @@ class ImageFeatures(nn.Module):
             first = hidden[:, 0] if extra else None
 
         # 画像全体の特徴. モデルがまとめた値, 先頭の印, 位置の平均の順に選ぶ
-        # (途中の層を選ぶと, 最後の層からまとめた値は None になっている)
         summary = getattr(outputs, "pooler_output", None)
         if summary is None or not self.pooled:
             summary = features.mean(dim=1) if first is None else first
@@ -1995,9 +1941,8 @@ class ImageFeatures(nn.Module):
         """
         画像を, モデルが学習した大きさに変える関数
 
-        多くのモデルに付いている前処理と同じ, 3 次の補間を使う. 縮めるときは,
-        細かい模様が別の模様にならないように, 周りの画素も混ぜる (antialias).
-        補間で 0 から 1 を超えた分は, 画像のファイルを作るときと同じように切る
+        多くのモデルに付いている前処理と同じ, 3 次の補間を使う. 縮めるときは
+        周りの画素も混ぜ (antialias), 0 から 1 を超えた分は切る
 
         Parameters
         ----------
@@ -2041,8 +1986,8 @@ class ImageFeatures(nn.Module):
         ValueError
             特徴の数が, 画像の位置の数と合わない場合
         """
-        # 段を重ねるモデルは, 縦横を半分にした位置の数だけを返す. 印は多くて
-        # も 16 個とみなす (後ろに別の目的の値を何十個も並べるモデルを除く)
+        # 段を重ねるモデルは, 縦横を半分にした位置の数だけを返す. 印は多くても
+        # 16 個とみなす
         count = hidden.shape[1] if hidden.ndim == 3 else 0
         if self.patch is not None and count:
             rows, columns = height // self.patch[0], width // self.patch[1]
@@ -2059,10 +2004,8 @@ class ImageFeatures(nn.Module):
 
 # 音の刻みごとの特徴を, どの音のモデルからも同じ形で取り出す部品
 class AudioFeatures(nn.Module):
-    # 勾配の要らない計算で 1 回に渡す, 音の標本の数の合計. 16 kHz の音なら 8 秒分.
-    # 波形に近い層は標本の 5 分の 1 ほどの刻みごとに 512 の特徴を持つので, 使う
-    # メモリは音の長さに比例する. これより増やしても, GPU でも CPU でもほぼ速くな
-    # らない
+    # 勾配の要らない計算で 1 回に渡す, 音の標本の数の合計 (16 kHz なら 8 秒分).
+    # 使うメモリは音の長さに比例し, これより増やしてもほぼ速くならない
     most = 8 * 16000
 
     def __init__(
@@ -2073,14 +2016,13 @@ class AudioFeatures(nn.Module):
         # 親クラスのコンストラクタを呼び出す
         super(AudioFeatures, self).__init__()
 
-        # モデルに付いている特徴抽出器. 波形の大きさのそろえ方やメルスペクトロ
-        # グラムの作り方はモデルごとに違うので, 配布元のものをそのまま使う.
-        # 周波数の違う音は重みを読む前に止める
+        # モデルに付いている特徴抽出器. 波形のそろえ方はモデルごとに違うので,
+        # 配布元のものをそのまま使い, 周波数の違う音は重みを読む前に止める
         self.model_name, self.rate = model_name, sampling_rate
         self.extractor = self.read_extractor(revision, local_files_only)
 
-        # 音のモデルの本体を読み込む. 配布元の重みに無い層は乱数のままなので,
-        # 公開の特徴として使えない. 音の一部を隠す学習だけで使う値は除く
+        # 音のモデルの本体を読み込む. 配布元の重みに無い層は公開の特徴として使
+        # えないので, 音の一部を隠す学習だけで使う値は除く
         self.body = HuggingFaceModel(
             "AutoAudioModel", model_name, pretrained, revision,
             local_files_only, find_missing=True, layer=layer
@@ -2099,8 +2041,8 @@ class AudioFeatures(nn.Module):
                 "などの音のモデルを選んでください。"
             )
 
-        # LoRA などで学ぶときに, 音の一部をでたらめに隠す設定を外す. 隠した所に
-        # 入れる値は配布元の重みに無いことがあり, 短い音では計算も止まる
+        # 音の一部を隠す設定を外す. 隠した所に入れる値は配布元の重みに無いこと
+        # があり, 短い音では計算も止まる
         config = self.body.model.config
         if getattr(config, "apply_spec_augment", False):
             config.apply_spec_augment = False
@@ -2125,12 +2067,11 @@ class AudioFeatures(nn.Module):
         Raises
         ----------
         ValueError
-            特徴抽出器を読めない場合と, 渡す音の周波数が, モデルが学習したとき
-            の周波数と違う場合
+            特徴抽出器を読めない場合と, 渡す音の周波数がモデルと違う場合
         """
         transformers = importlib.import_module("transformers")
-        # 名前の間違いと接続の失敗は, 先にモデルの設定を読んで見分ける. 特徴抽
-        # 出器は接続できないときも, 設定が無いときと同じ文で伝えるため
+        # 特徴抽出器は接続できないときも設定が無いときと同じ文になるので, 先に
+        # モデルの設定を読んで見分ける
         transformers.AutoConfig.from_pretrained(
             self.model_name, revision=revision, trust_remote_code=False,
             local_files_only=local_files_only
@@ -2246,8 +2187,7 @@ class AudioFeatures(nn.Module):
                 "「チャンネル数の統一」で 1 つにまとめます。"
             )
 
-        # 数でない値 (nan) も止める. 割れる手前の音は周波数を変えると 1 を少し
-        # 超えるので, その分は見逃す
+        # 数でない値 (nan) も止める. 1 を少し超える分は見逃す
         low, high = (float(side) for side in wave.detach().aminmax())
         if not wave.is_floating_point() or not (low >= -1.5 and high <= 1.5):
             raise ValueError(
@@ -2285,8 +2225,7 @@ class AudioFeatures(nn.Module):
         Returns
         ----------
         found: dict
-            features (件数, 刻み, 特徴) と summary (件数, 特徴. 刻みの平均). 特
-            徴抽出器が後ろに足した無音の刻みは入れない
+            features (件数, 刻み, 特徴) と summary (件数, 特徴. 刻みの平均)
 
         Raises
         ----------
@@ -2435,8 +2374,8 @@ class TextFeatures(nn.Module):
         way = self.read_way(revision, local_files_only, layer is not None)
         self.register_buffer("way", torch.tensor(self.WAYS.index(way)))
 
-        # 文のモデルの本体を読み込む. 配布元の重みに無い層は乱数のままなので,
-        # 公開の特徴として使えない. ここで使わない最後の層 (pooler) は除く
+        # 文のモデルの本体を読み込む. 配布元の重みに無い層は公開の特徴として使
+        # えないので, ここで使わない最後の層 (pooler) は除く
         self.body = HuggingFaceModel(
             "AutoTextModel", model_name, pretrained, revision,
             local_files_only, find_missing=True, layer=layer
@@ -2461,7 +2400,7 @@ class TextFeatures(nn.Module):
         """
         文 1 つを 1 つの数の並びにまとめる方法を, 配布元の設定から決める関数
 
-        まとめ方はモデルごとに違い, 違う方法でまとめても止まらずに別の値になる
+        違う方法でまとめても止まらずに別の値になるので, 配布元の設定に従う
 
         Parameters
         ----------
@@ -2475,14 +2414,13 @@ class TextFeatures(nn.Module):
         Returns
         ----------
         way: str
-            mean (単語の平均), cls (先頭の印), max (単語ごとの最大), lasttoken
-            (最後の単語). まとめ方を書いていないモデルは mean
+            mean (単語の平均), cls (先頭の印), max (最大), lasttoken (最後の
+            単語). 書いていないモデルは mean
 
         Raises
         ----------
         ValueError
-            画像と文を比べるモデルの場合と, 層の番号を選ばずに, まとめた後に別
-            の層を通すモデルを使う場合と, この部品で計算できないまとめ方の場合
+            画像と文を比べるモデルと, 計算できないまとめ方の場合
         """
         # 名前の間違いと接続の失敗は, 先にモデルの設定を読んで見分ける
         transformers = importlib.import_module("transformers")
@@ -2496,9 +2434,8 @@ class TextFeatures(nn.Module):
                 "使えません。文だけを読むモデルを選んでください。"
             )
 
-        # 部品の並び. まとめた後に別の層を通すモデルはその層が無いと配布元と
-        # 違う値になる. 長さを 1 にそろえる段 (Normalize) は, 式の側で書ける
-        # ので飛ばす
+        # 部品の並び. 長さを 1 にそろえる段 (Normalize) は, 式の側で書けるの
+        # で飛ばす
         steps = self.read_setting(
             "modules.json", revision, local_files_only
         ) or []
@@ -2519,8 +2456,8 @@ class TextFeatures(nn.Module):
                 f"ので、この部品では使えません。{other}"
             )
 
-        # まとめた後の層は最後の層の値を受け取るように学習されている. 番号で選
-        # んだときに欲しいのはその層の値なので, 後の層を通さなくてよい
+        # まとめた後の層は最後の層の値を受け取るように学習されているので, 番号
+        # で選んだときは後の層を通さない
         if after and not picked:
             raise ValueError(
                 f"{self.model_name} は文をまとめた後に {after[0]} という層を"
@@ -2709,15 +2646,12 @@ class TextFeatures(nn.Module):
         Parameters
         ----------
         text: torch.Tensor
-            文の番号とマスク (件数, 2, 長さ). 0 行目は番号, 1 行目は文のある所
-            が 1 で, 長さをそろえるために足した所が 0
+            文の番号とマスク (件数, 2, 長さ). 0 行目は番号, 1 行目はマスク
 
         Returns
         ----------
         found: dict
-            features (件数, 長さ, 特徴. 足した所は 0) と summary (件数, 特徴).
-            長さを 1 にそろえる段は通さない. 途中の層を選ぶと, その層の値を同
-            じ方法でまとめる
+            features (件数, 長さ, 特徴. 足した所は 0) と summary (件数, 特徴)
 
         Raises
         ----------
@@ -2849,7 +2783,7 @@ def load_geometric_units() -> None:
     None
     """
     # ライブラリが無いか読み込めない場合は, 理由付きで使えない部品にして終了
-    # 読み込みの警告 (PyTorch の古い機能の案内など) は表示しない
+    # (読み込みの警告は表示しない)
     reason = (
         "PyTorch Geometric (torch_geometric) がインストールされていません (pip install -e "
         "\".[geometric]\")。"
@@ -3077,11 +3011,8 @@ def make_huggingface_builder(kind: str) -> Any:
     Parameters
     ----------
     kind: str
-        transformers のクラスの名前 (AutoModel など). 音声と文のモデルの本体は
-        AutoAudioModel と AutoTextModel (AutoModel で読み, エンコーダーとデコー
-        ダーを持つモデルではエンコーダーだけを残す). 画像のモデルの本体は
-        AutoVisionModel (AutoModel で読み, 画像と文を比べるモデルでは画像の
-        側だけを残す)
+        transformers のクラスの名前 (AutoModel など). 本体の AutoAudioModel,
+        AutoTextModel, AutoVisionModel は AutoModel で読む
 
     Returns
     ----------

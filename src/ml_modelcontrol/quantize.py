@@ -1,7 +1,6 @@
 # 連続の値の符号を番号の列にする部品 (Finite Scalar Quantization, Mentzer
-# ら 2023, arXiv:2309.15505). 丸め方と番号の付け方は論文の付録 A.1 と
-# 公開コードと同じ. 書き出すコード (export_python) は, 使う部品のクラスだけを
-# 書き写すので, クラスの中からこのファイルの関数と他のクラスを使わない
+# ら 2023, arXiv:2309.15505). 書き出すコードは使う部品のクラスだけを書き写すの
+# で, クラスの中からこのファイルの関数と他のクラスを使わない
 from typing import Any
 
 import torch
@@ -18,7 +17,7 @@ class FSQ(nn.Module):
         # 親クラスのコンストラクタを呼び出す
         super(FSQ, self).__init__()
 
-        # レベル数の確認 (1 では値が 1 つだけになり, 何も伝えられない)
+        # レベル数の確認 (1 では値が 1 つだけになるため)
         self.levels = [int(level) for level in levels]
         if not self.levels or min(self.levels) < 2:
             raise ValueError(
@@ -30,7 +29,7 @@ class FSQ(nn.Module):
         self.dim = dim
         self.eps = eps
 
-        # レベルの番号に掛ける数 (前のチャンネルのレベル数の積) を保存
+        # レベルの番号に掛ける数を保存
         self.basis = [1]
         for level in self.levels[:-1]:
             self.basis.append(self.basis[-1] * level)
@@ -41,9 +40,8 @@ class FSQ(nn.Module):
         """
         チャンネルごとの値を levels の数の値に丸め, 符号と番号を返す関数
 
-        丸めの勾配は 1 とみなして手前の層に流す (straight-through). 入力が
-        bfloat16 のときは, レベル数が 256 を超えると値の刻みが足りず, 番号が
-        ずれたり範囲の外になったりする (float32 で渡す)
+        丸めの勾配は 1 とみなして手前の層に流す (straight-through). bfloat16
+        はレベル数が 256 を超えると刻みが足りないので, float32 で渡す
 
         Parameters
         ----------
@@ -53,17 +51,16 @@ class FSQ(nn.Module):
         Returns
         ----------
         codes: torch.Tensor
-            丸めた符号 (入力と同じ形. 値は -1 以上 1 以下)
+            丸めた符号 (入力と同じ形)
         tokens: torch.Tensor
-            符号の番号 (入力から dim の次元を除いた形の int64. 0 以上で,
-            levels の積より小さい)
+            符号の番号 (dim の次元を除いた形の int64)
 
         Raises
         ----------
         ValueError
             dim の次元の大きさが levels の個数と違う場合
         """
-        # チャンネルの数の確認と, チャンネルを最後の次元に移す準備
+        # チャンネルの数の確認と, 最後の次元に移す準備
         size = input.shape[self.dim]
         if size != len(self.levels):
             raise ValueError(
@@ -81,8 +78,7 @@ class FSQ(nn.Module):
         shift = torch.tan(offset / half)
         bounded = torch.tanh(value + shift) * half - offset
 
-        # 丸めと, 勾配の素通し. 値を丸めた値そのものにするため, 0 になる差に
-        # 勾配を持たせて足す. 符号は -1 から 1 の値にそろえる
+        # 丸めと, 勾配の素通し (0 になる差に勾配を持たせて足す)
         rounded = torch.round(bounded).detach() + (
             bounded - bounded.detach()
         )
@@ -155,8 +151,7 @@ class FSQCodes(nn.Module):
         """
         番号を符号に戻す関数 (計算は FSQ の tokens_to_codes と同じ)
 
-        範囲の外の番号 (負の数と, levels の積以上の数) を渡してもエラーに
-        ならず, 積で割った余りの番号の符号になる
+        範囲の外の番号を渡すと, levels の積で割った余りの番号の符号になる
 
         Parameters
         ----------
@@ -180,7 +175,7 @@ class FSQCodes(nn.Module):
         return codes
 
 
-# 番号の数 (レベル数の積) の上限. 番号は後のモデルで語彙やクラスに使う
+# 番号の数 (レベル数の積) の上限
 MAX_CODES = 2 ** 31 - 1
 
 
@@ -198,7 +193,7 @@ def check_levels(params: dict) -> list[tuple[str, str]]:
     found: list[tuple[str, str]]
         エラーの場所と説明の組
     """
-    # 並びでない値と, 書いていない場合は, 引数の種類の確認がエラーにする
+    # 並びでない値と書いていない場合は, 引数の種類の確認がエラーにする
     levels = params.get("levels")
     if not isinstance(levels, list):
         return []

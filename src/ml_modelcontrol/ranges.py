@@ -1,11 +1,9 @@
-# 値の範囲の書き方の確認. 定義を書くだけの部分 (defaults) からも使うので,
-# PyTorch を読まない
+# 値の範囲の書き方の確認. defaults からも使うので PyTorch を読まない
 import math
 from numbers import Real
 from typing import Any
 
-# 32 bit の浮動小数点数で計算しても, 端が無限大にならない一番大きい数と, 幅が
-# 0 にならない一番狭い幅
+# 32 bit の浮動小数点数で, 端が無限大にならない数と, 幅が 0 にならない幅
 LARGEST = 3.4e38
 NARROWEST = 1e-37
 
@@ -17,8 +15,7 @@ def range_problem(low: Any, high: Any) -> str:
     Parameters
     ----------
     low: Any
-        範囲の下の端 (数 1 つか, 要素ごとの数か None の並び. None は端が無い
-        要素)
+        範囲の下の端 (数 1 つか, 要素ごとの数か None の並び)
     high: Any
         範囲の上の端 (low と同じ形)
 

@@ -1,5 +1,5 @@
-# 値が並ぶ配列から, 立体の表面や平面の形の輪郭を取り出し, STL や DXF (図面) のファイル
-# に書く部分. PyTorch は使わない
+# 値が並ぶ配列から立体の表面や平面の形の輪郭を取り出し, STL や DXF (図面) の
+# ファイルに書く部分. PyTorch は使わない
 from ml_modelcontrol.shapes.cells import (
     OUTLINE, SURFACE, Cells, Points, Span
 )

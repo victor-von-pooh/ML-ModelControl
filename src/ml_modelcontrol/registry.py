@@ -14,14 +14,13 @@ from torch import nn
 SKIPPED_PARAMS = {"self", "device", "dtype"}
 
 # 入力ポートとして扱う forward の引数の既定値 (None は省略できるテンソル)
-# 真偽値や数の既定値を持つ引数 (need_weights など) は, ポートではなく呼び出しの設定
 PORT_DEFAULTS = (None,)
 
 
 @dataclass
 class ParamSpec:
-    # 引数の名前, 種類 (int, float, bool, str, list, any と, 別の部品を
-    # 受け取る unit), 既定値, 必須か
+    # 引数の名前, 種類 (int, float, bool, str, list, any, unit), 既定値,
+    # 必須か
     name: str
     kind: str = "any"
     default: Any = None
@@ -36,8 +35,7 @@ class ParamSpec:
     # 値の候補 (選択肢と違い, 候補以外も書ける. モデルの名前など)
     suggestions: Optional[list] = None
 
-    # 種類が任意 (any) の引数が受け取る値の種類 (int, float, bool, str,
-    # list, null の並び. 型ヒントから分からない場合は None で確かめない)
+    # 種類が any の引数が受け取る値の種類 (分からない場合は None)
     types: Optional[list] = None
 
 
@@ -83,8 +81,7 @@ class UnitSpec:
     # 引数の値から nn.Module を作る関数 (一覧の表示には含めない)
     builder: Optional[Callable[..., nn.Module]] = None
 
-    # 引数の組み合わせのエラー (場所と説明の組) を返す関数 (部品ごとの確認.
-    # 一覧の表示には含めない)
+    # 引数の組み合わせのエラー (場所と説明の組) を返す関数
     checker: Optional[Callable[[dict], list[tuple[str, str]]]] = None
 
     # 書き出す Python のコードで, 作る式に使う名前 (nn.Linear など)
@@ -92,8 +89,7 @@ class UnitSpec:
     code_import: str = ""
     code_args: list = field(default_factory=list)
 
-    # 起動の設定のモジュールから登録した自作の部品の, 宣言したモジュールの
-    # 名前 (他は空)
+    # 自作の部品の, 宣言したモジュールの名前 (他は空)
     module: str = ""
 
 
@@ -133,8 +129,7 @@ def unregistered_message(name: str, hint: str = "") -> str:
     return message
 
 
-# 手で説明を書いていない引数の, 名前ごとの説明 (多くの層とライブラリで
-# 同じ意味の引数)
+# 手で説明を書いていない引数の, 名前ごとの説明
 PARAM_DESCRIPTIONS = {
     "in_channels": "入力のチャンネル数",
     "out_channels": "出力のチャンネル数",
@@ -244,9 +239,7 @@ PARAM_DESCRIPTIONS = {
                      "だけコピーする)"
 }
 
-# 名前ごとの説明があっても, ライブラリによって意味が違うので docstring の
-# 説明を優先する引数の名前 (MONAI の input_size は空間の大きさ, timm の
-# InplaceAbn の act_layer は選べる種類が少ないなど)
+# ライブラリによって意味が違うので, docstring の説明を優先する引数の名前
 AMBIGUOUS_NAMES = {"input_size", "act_layer"}
 
 
@@ -254,8 +247,7 @@ def describe_params(spec: UnitSpec, cls: Optional[type] = None) -> None:
     """
     説明の無い引数に名前ごとか docstring の説明を付ける関数
 
-    手で書いた説明, 名前ごとの説明 (日本語), docstring の説明 (ライブラリの
-    言葉のまま) の順に使う
+    手で書いた説明, 名前ごとの説明, docstring の説明の順に使う
 
     Parameters
     ----------
@@ -291,8 +283,7 @@ DOC_SECTION = re.compile(
 )
 DOC_UNDERLINE = re.compile(r"^\s*-{3,}\s*$")
 
-# Google 形式の 1 つの引数の行 (name (型): 説明) と, NumPy 形式の行
-# (name : 型), Sphinx 形式の行 (:param 型 name: 説明)
+# 1 つの引数の行 (Google 形式, NumPy 形式, Sphinx 形式)
 DOC_GOOGLE = re.compile(
     r"^(\s*)\**([A-Za-z_][A-Za-z0-9_]*)\s*"
     r"(\((?:[^()]|\([^()]*\))*\))?\s*:\s*(.*)$"
@@ -357,8 +348,7 @@ def docstring_summary(cls: type) -> str:
     Returns
     ----------
     summary: str
-        最初の段落の最初の文 (リンクと数式の書き方を除き, 長いものは切り
-        詰めたもの), docstring が無い場合は空
+        最初の段落の最初の文 (長いものは切り詰める), 無い場合は空
     """
     # nn.Module 自身の docstring を引き継いだだけのクラスは対象外
     doc = cls.__doc__
@@ -382,9 +372,8 @@ def docstring_params(cls: type) -> dict[str, str]:
     """
     クラスの docstring から引数ごとの説明を取り出す関数
 
-    クラスと __init__ の docstring の, Google 形式 (Args:), NumPy 形式
-    (Parameters と下線), Sphinx 形式 (:param name:) を読む. 読めない
-    書き方の引数は含めない
+    Google 形式 (Args:), NumPy 形式 (Parameters と下線), Sphinx 形式
+    (:param name:) を読む. 読めない書き方の引数は含めない
 
     Parameters
     ----------
@@ -495,8 +484,7 @@ def parse_doc_params(doc: str) -> dict[str, str]:
                 match = (
                     DOC_GOOGLE.match(line) if google else DOC_NUMPY.match(line)
                 )
-                # 引数の字下げで読めない行 (書き方の崩れた引数や地の文) は,
-                # 前の引数の説明に混ぜずに読み飛ばし
+                # 引数の字下げで読めない行は読み飛ばし
                 if match is None:
                     if indent <= base:
                         break
@@ -597,11 +585,10 @@ def describe_units() -> list[dict]:
     Returns
     ----------
     units: list[dict]
-        名前の順の部品ごとの辞書. UnitSpec の欄から, 一覧に出さない欄
-        (builder, checker, code_name, code_import, code_args, offline) を
-        除き, 学習済みの重みを読む引数の名前 weights_params を足したもの.
-        外部のライブラリが入っていない部品は, available が偽で, reason に
-        理由と入れ方が入る
+        名前の順の部品ごとの辞書. UnitSpec の欄から builder, checker,
+        code_name, code_import, code_args, offline を除き, weights_params を
+        足したもの. ライブラリが入っていない部品は available が偽で, reason に
+        理由が入る
     """
     # 組み込みの部品を読み込み, 作る関数を除き重みを読む引数を付けて変換
     ensure_loaded()
@@ -674,8 +661,7 @@ def kind_of(annotation: Any, default: Any) -> str:
     """
     型ヒントと既定値から, 引数の種類を決める関数
 
-    型ヒントがある場合はそれを優先し (int と組の両方を受け取る kernel_size
-    などは any), 無い場合は既定値の型から決める
+    型ヒントがある場合はそれを優先し, 無い場合は既定値の型から決める
 
     Parameters
     ----------
@@ -724,9 +710,8 @@ def types_of(annotation: Any) -> Optional[list]:
     """
     型ヒントから, 定義の値 (JSON) として受け取れる種類を取り出す関数
 
-    int | tuple[int, int] は int と list, Optional[float] は float と null の
-    ように, Union を分けて調べる. テンソルや関数など値で書けない型を含む
-    場合と, 型ヒントが無いか読めない場合は確かめないので None
+    int | tuple[int, int] は int と list のように, Union を分けて調べる.
+    値で書けない型を含む場合と, 型ヒントが読めない場合は None
 
     Parameters
     ----------
@@ -800,8 +785,7 @@ def needs_module(cls: type) -> bool:
     __init__ の引数に, 定義に書けない値 (関数やテンソル) が必要なクラスかを
     返す関数
 
-    部品 (nn.Module) だけを受け取る引数は, 定義に部品と引数を書けるので
-    含めない
+    部品 (nn.Module) だけを受け取る引数は, 定義に書けるので含めない
 
     Parameters
     ----------
@@ -813,8 +797,7 @@ def needs_module(cls: type) -> bool:
     needed: bool
         必須の引数の型ヒントが関数 (Callable) かテンソルなら True
     """
-    # 既定値の無い引数の型ヒントを確認 (部品の引数 (unit) は定義に書ける)
-    # 文字の型ヒント (from __future__ import annotations) の型への変換
+    # 既定値の無い引数の型ヒントを確認
     needed = False
     try:
         hints = get_type_hints(cls.__init__)
@@ -846,8 +829,7 @@ def module_class(annotation: Any) -> Optional[type]:
     Returns
     ----------
     cls: Optional[type]
-        nn.Module か, その子のクラス. 関数 (Callable), テンソル, 値を
-        受け取る型ヒントは None
+        nn.Module か, その子のクラス. ほかの型ヒントは None
     """
     # Optional は None を除いた型, 文字は torch.nn のクラスの名前として読む
     if is_union(annotation):
@@ -1015,9 +997,7 @@ def ports_from_forward(cls: type) -> tuple[list[PortSpec], list[ParamSpec]]:
     クラスの forward のシグネチャから入力ポートと設定の値を取り出す関数
 
     既定値の無い引数は必須のポート, 既定値が None の引数は省略できるポート,
-    *args は可変の数のポート (xs) にする. 真偽値や数の既定値を持つ引数と,
-    既定値が None でもテンソル以外の型ヒントを持つ引数は, ポートではなく
-    呼び出すときの設定の値にする
+    *args は可変の数のポート (xs) にする. ほかは呼び出すときの設定の値にする
 
     Parameters
     ----------
@@ -1032,7 +1012,6 @@ def ports_from_forward(cls: type) -> tuple[list[PortSpec], list[ParamSpec]]:
         呼び出すときの設定の値
     """
     # シグネチャの引数を順に変換
-    # *args より前のポートと位置だけの引数は位置で, それ以外はキーワードで受け渡し
     ports = []
     forward_params = []
     parameters = inspect.signature(cls.forward).parameters
@@ -1051,8 +1030,7 @@ def ports_from_forward(cls: type) -> tuple[list[PortSpec], list[ParamSpec]]:
         positional = before_varargs or (
             parameter.kind is inspect.Parameter.POSITIONAL_ONLY
         )
-        # 既定値が None でも, 値の型ヒント (bool, int, list[int] など) を
-        # 持ちテンソルを含まない引数は設定の値
+        # 値の型ヒントを持ちテンソルを含まない引数は設定の値
         text = str(parameter.annotation)
         flag = (
             parameter.annotation is not inspect.Parameter.empty

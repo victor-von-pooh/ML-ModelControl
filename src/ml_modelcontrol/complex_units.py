@@ -97,8 +97,7 @@ def init_complex(layer: nn.Module, criterion: str) -> None:
     複素数の重みを, 大きさはレイリー分布, 位相は一様な乱数で作り直す関数
 
     重みの分散 E[|W|^2] を, he なら 2 / fan_in, glorot なら
-    2 / (fan_in + fan_out) にする (レイリー分布の最頻値はその半分の平方根).
-    バイアスは 0 にする
+    2 / (fan_in + fan_out) にする. バイアスは 0 にする
 
     Parameters
     ----------
@@ -141,9 +140,7 @@ def fill_zeros(value: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
     """
     ちょうど 0 の値を 1 に替えた複素数と, 0 だった所を返す関数
 
-    大きさと位相は値が 0 の所では微分が決まらない. 0 のまま計算すると, 出力
-    を 2 回微分する式を学ぶときに, 重みの勾配が nan か無限大になる. 1 に替えて
-    計算し, 0 だった所の結果を定数に戻せば, そこからは勾配が流れない
+    大きさと位相は値が 0 の所では微分が決まらないので, 1 に替えて計算する
 
     Parameters
     ----------
@@ -190,8 +187,7 @@ class ComplexLinear(nn.Linear):
         output: torch.Tensor
             複素数の出力 (..., out_features)
         """
-        # nn.Linear の計算は, Apple の GPU (mps) では複素数の勾配がエラーを
-        # 出さずに間違うので, 行列の積で計算
+        # mps では nn.Linear の複素数の勾配が間違うので, 行列の積で計算
         require_complex(input, "complex.Linear", self.weight.dtype)
         output = torch.matmul(input, self.weight.transpose(0, 1))
         if self.bias is not None:
@@ -332,8 +328,7 @@ class ComplexBatchNorm(nn.Module):
         self.eps = eps
         self.momentum = momentum
 
-        # 学習する倍率 (実部, 虚部, 2 つの間. 最初は大きさの 2 乗の平均が 1 に
-        # なる 1/√2 と 0) と, 足す値
+        # 学習する倍率 (実部, 虚部, 2 つの間) と, 足す値
         self.register_parameter("weight", None)
         self.register_parameter("bias", None)
         start = torch.tensor([0.5, 0.5, 0.0]).sqrt()
@@ -353,9 +348,7 @@ class ComplexBatchNorm(nn.Module):
         """
         チャンネルごとに, 実部と虚部の相関を無くして分散をそろえる関数
 
-        実部と虚部を別々に割るのではなく, 2 つの値の共分散の行列の逆行列の
-        平方根を掛ける (実部と虚部のばらつきの違いと相関が, 層を重ねるごとに
-        広がるのを防ぐ). 位相は変わる
+        共分散の行列の逆行列の平方根を掛ける. 位相は変わる
 
         Parameters
         ----------
@@ -403,8 +396,7 @@ class ComplexBatchNorm(nn.Module):
         real_var = cov[:, 0] + self.eps
         imag_var = cov[:, 1] + self.eps
         cross = cov[:, 2]
-        # 行列式の平方根. 実部と虚部が比例する大きい値では, 行列式が 32 bit の
-        # 丸めで負になり平方根が nan になるので, 分散の積の百万分の一を下限に
+        # 行列式の平方根 (丸めで負になり nan にならないよう下限を置く)
         product = real_var * imag_var
         root = torch.maximum(
             product - cross.square(), 1e-6 * product
@@ -443,7 +435,7 @@ class ComplexMagnitudeNorm(nn.Module):
         位相を変えずに, 1 件ごとの大きさだけをそろえる関数
 
         1 件の全ての値の |z| の二乗平均平方根で割り, チャンネルごとの実数の
-        倍率を掛ける. 平均は引かない (引くと位相が変わるため)
+        倍率を掛ける
 
         Parameters
         ----------
@@ -481,7 +473,6 @@ class ModReLU(nn.Module):
         """
         大きさに学習する値を足して ReLU を通し, 位相はそのまま残す関数
 
-        足す値が負のチャンネルでは, 大きさがその絶対値より小さい値が 0 になる.
         値がちょうど 0 の所は, 位相が決まらないので 0 のまま返す
 
         Parameters
@@ -725,8 +716,7 @@ class ToChannels(nn.Module):
         """
         複素数の C チャンネルを, 実数の 2C チャンネルに並べる関数
 
-        前の半分に実部, 後ろの半分に虚部を並べる. 複素数を受け取らない層
-        (補間やプーリングなど) に渡すときに使う
+        前の半分に実部, 後ろの半分に虚部を並べる
 
         Parameters
         ----------

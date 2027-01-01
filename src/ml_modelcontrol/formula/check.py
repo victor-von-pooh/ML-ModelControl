@@ -1,23 +1,18 @@
 # 式でつないだモデルの定義 (バージョン 4) の確認. ノードで書いた定義から組み立
-# てるモデルを, 1 行の式でつなぐ. 決まった値の中身は定義でなく重みのファイル
-# に入れる
+# てるモデルを, 1 行の式でつなぐ
 #   formula: 計算する式 (例: G(E(image)))
-#   inputs: 式に渡す値. shape と dtype のほかに, データセットの中の名前
-#     (source) か, 学習した座標の範囲 (low, high) を書ける. 途中の名前に測った
-#     値を渡すときは, 学習で見た値の範囲 (seen) を書く. source もあれば, その
-#     データと同じ読み方のファイルで渡す (件の形は shape のほう). グラフの頂
-#     点と辺のように行の数が違う値を渡すときは, 何の表の 1 行ごとの値か (table)
-#     を全ての入力と出力に書き, 行の番号を入れた入力には, 番号が指す表の名前
-#     (points_to) も書く. 番号は渡した行の中の 0 からの位置
-#   models: モデルの名前ごとの定義 (spec) と, 括弧なしで書いたときに渡す名前
-#     (inputs), 出力に付けた名前 (outputs)
-#   fixed: 決まっている値と, 学習で求めた値の形 (shape) と型 (dtype). 1 つの数
-#     は個数や番号にも使えるように, そのまま書く (value)
+#   inputs: 式に渡す値の shape と dtype. データセットの中の名前 (source), 学習
+#     した座標の範囲 (low, high), 学習で見た値の範囲 (seen) も書ける. 行の数が
+#     違う値を渡すときは, 何の表の 1 行ごとの値か (table) を全ての入力と出力に
+#     書き, 行の番号を入れた入力には番号が指す表の名前 (points_to) も書く
+#   models: モデルの名前ごとの定義 (spec) と, 渡す名前 (inputs), 出力に付けた
+#     名前 (outputs)
+#   fixed: 決まっている 1 つの数 (value) か, 重みのファイルに入れる値の形
+#     (shape) と型 (dtype)
 #   values: 途中の量の式
-#   loops: 繰り返しの回数 (steps) と, 状態ごとの始めの値と次の値の式 (state)
+#   loops: 繰り返しの回数 (steps) と, 状態ごとの始めと次の値の式 (state)
 #   needs: 呼ぶときに渡すもの. generator (乱数) と count (件数)
-#   outputs: 式の値の形と型と, 行と列の名前. 入力に table があれば, 値の行が何
-#     の表の 1 行ごとか (table)
+#   outputs: 式の値の形と型と, 行と列の名前 (rows, columns, table)
 import math
 from typing import Any, Iterable, Mapping, Optional
 
@@ -34,7 +29,7 @@ from ml_modelcontrol.validate import (
 # 式の中で, 並べる件の数を表す名前
 COUNT = "件数"
 
-# 値を渡さなくても使える名前 (繰り返しの中の歩の番号も含む)
+# 値を渡さなくても使える名前
 KNOWN_NAMES = {"pi", PROGRESS, STEP, COUNT}
 
 # 項目ごとの, 1 行に書ける項目と, 必ず書く項目
@@ -65,7 +60,7 @@ def analyze_formula(spec: dict) -> Analysis:
     Returns
     ----------
     analysis: Analysis
-        エラーと注意 (計算の順などは空)
+        エラーと注意
     """
     analysis = Analysis()
     issues = analysis.issues
@@ -319,7 +314,7 @@ def check_tables(spec: Mapping, issues: list[Issue]) -> None:
     """
     何の表の 1 行ごとの値かが, 全ての入力と出力に書いてあるかを確かめる関数
 
-    1 つでも書いていなければ, その値の行が何にあたるかが分からないため
+    1 つでも書いていなければ, 値の行が何にあたるかが分からないため
 
     Parameters
     ----------
@@ -480,7 +475,7 @@ def read_formula(spec: Mapping) -> tuple[Book, Any]:
 
 def reached_names(book: Book, tree: Any) -> frozenset:
     """
-    式を計算するのに要る全ての名前を返す関数
+    式を計算するのに必要な全ての名前を返す関数
 
     Parameters
     ----------
@@ -503,7 +498,7 @@ def check_reach(
     spec: Mapping, book: Book, tree: Any, issues: list[Issue]
 ) -> None:
     """
-    式に要る名前が, 定義に全てあることを確かめる関数
+    式に必要な名前が, 定義に全てあることを確かめる関数
 
     Parameters
     ----------
@@ -552,7 +547,7 @@ def needs_of(spec: Mapping, book: Book, tree: Any) -> list[str]:
     Returns
     ----------
     needs: list[str]
-        generator (乱数を使う) と count (件数を使う) のうち, 要るもの
+        generator と count のうち, 必要なもの
     """
     given = {name for name, _ in named_items(spec)}
     used = {

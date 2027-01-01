@@ -8,16 +8,15 @@ from ml_modelcontrol.registry import REGISTRY, UnitSpec
 from ml_modelcontrol.sentence import end_sentence, error_text
 from ml_modelcontrol.units import register_unit
 
-# モジュールの名前 (識別子を . でつないだもの. ファイルのパスは不可)
+# モジュールの名前 (識別子を . でつないだもの)
 MODULE_NAME = re.compile(
     r"[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*"
 )
 
-# 読み込んだモジュールの名前ごとの, 登録した部品の名前 (読み込んだ順)
+# 読み込んだモジュールの名前ごとの, 登録した部品の名前
 LOADED_MODULES: dict[str, list[str]] = {}
 
-# UNITS の辞書の要素に書ける register_unit の引数の名前 (他のモジュール
-# の部品を上書きしないように overwrite と module は除く)
+# UNITS の辞書の要素に書ける register_unit の引数の名前
 UNIT_KEYS = {"cls", "name", "description", "category", "outputs", "notes"}
 
 # モジュールの部品の登録で書けない register_unit の引数の名前
@@ -29,8 +28,8 @@ def register_units_from(module_names: list[str]) -> dict[str, list[str]]:
     起動の設定に書いたモジュールを読み込み, 宣言した部品を登録する関数
 
     モジュールは UNITS (クラスか register_unit の引数の辞書の並び) か
-    register_units(register) の関数で部品を宣言する. 読み込んだモジュール
-    は任意のコードとして動くので, 信頼できるものだけを渡す
+    register_units(register) の関数で部品を宣言する. 任意のコードとして動く
+    ので, 信頼できるものだけを渡す
 
     Parameters
     ----------
@@ -40,16 +39,14 @@ def register_units_from(module_names: list[str]) -> dict[str, list[str]]:
     Returns
     ----------
     loaded: dict[str, list[str]]
-        モジュールの名前ごとの, 登録した部品の名前 (渡した順)
+        モジュールの名前ごとの, 登録した部品の名前
 
     Raises
     ----------
     TypeError
         module_names がリストかタプルでない場合
     ValueError
-        名前の形が違う, 読み込めない, 部品を宣言していない, 登録できない
-        モジュールがある場合 (そこで止める. そのモジュールの部品は登録簿
-        から外す)
+        読み込めないか, 部品を登録できないモジュールがある場合
     """
     # 1 つの文字や辞書を渡した場合の取り違えの防止
     if not isinstance(module_names, (list, tuple)):
@@ -58,7 +55,7 @@ def register_units_from(module_names: list[str]) -> dict[str, list[str]]:
             f"(今は {type(module_names).__name__})。"
         )
 
-    # モジュールごとに読み込んで登録 (読み込み済みは前の結果)
+    # モジュールごとに読み込んで登録
     loaded = {}
     for module_name in module_names:
         loaded[module_name] = load_module_units(module_name)
@@ -78,15 +75,14 @@ def load_module_units(module_name: str) -> list[str]:
     Returns
     ----------
     names: list[str]
-        登録した部品の名前 (宣言した順)
+        登録した部品の名前
     """
     # 読み込み済みのモジュールの再登録の省略
     if module_name in LOADED_MODULES:
         return list(LOADED_MODULES[module_name])
     module = import_listed_module(module_name)
 
-    # 途中で止まった場合は, このモジュールの部品を登録簿から外して元のエラー
-    # を返却 (同じプロセスで直して読み直せるように)
+    # 途中で止まった場合は, このモジュールの部品を外して元のエラーを返却
     try:
         names = register_module(module_name, module)
     except Exception:
@@ -111,7 +107,7 @@ def register_module(module_name: str, module: ModuleType) -> list[str]:
     Returns
     ----------
     names: list[str]
-        登録した部品の名前 (宣言した順)
+        登録した部品の名前
     """
 
     # UNITS, register_units(register) の順に登録
@@ -180,7 +176,7 @@ def import_listed_module(module_name: str) -> ModuleType:
             "してください (例: my_lab.units)。ファイルのパスは書けません。"
         )
 
-    # 読み込みのエラーはモジュールの名前と元のエラーを添えて返却
+    # 読み込みのエラーはモジュールの名前を添えて返却
     try:
         module = importlib.import_module(module_name)
     except Exception as error:
@@ -266,9 +262,8 @@ def call_register_hook(module_name: str, hook: Any) -> list[str]:
             f"モジュール {module_name} の register_units は関数にしてください。"
         )
 
-    # 渡す関数は登録した名前を記録しながら register_unit を呼ぶもの
-    # (register_unit と同じ引数. モジュールの名前を付ける)
-    # 登録のエラー (モジュールの名前付き) 以外は, モジュールの名前を添えて返却
+    # 渡す関数は, 登録した名前を記録しながら register_unit を呼ぶもの. 登録の
+    # エラー以外は, モジュールの名前を添えて返却
     recorder = Recorder(module_name)
     try:
         hook(recorder.record)
@@ -304,7 +299,7 @@ class Recorder:
         cls: type
             nn.Module のクラス
         **arguments: Any
-            register_unit の残りの引数 (module は書けない)
+            register_unit の残りの引数
 
         Returns
         ----------
@@ -340,10 +335,9 @@ def register_listed(
     Raises
     ----------
     ValueError
-        登録できない場合 (モジュールの名前を添える)
+        登録できない場合
     """
-    # モジュールの名前は自分で付け, 他のモジュールの部品は上書きしないので,
-    # module と overwrite の拒否
+    # モジュールの名前は自分で付けるので, module と overwrite の拒否
     fixed = sorted(FIXED_KEYS & set(arguments))
     if fixed:
         raise RegisterError(

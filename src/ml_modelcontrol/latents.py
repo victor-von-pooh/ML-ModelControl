@@ -1,6 +1,5 @@
-# 公開の VAE で, 画像と潜在表現 (画像を縮めた小さな表現) の間を行き来する部品. 潜
-# 在表現の中で生成などを学ぶときに, 縮める側と戻す側を別々の場所で使えるように,
-# 2 つの部品に分ける
+# 公開の VAE で, 画像と潜在表現の間を行き来する部品. 縮める側と戻す側を別々の
+# 場所で使えるように, 2 つの部品に分ける
 import importlib
 from typing import Any
 
@@ -38,8 +37,7 @@ def read_autoencoder(
     Raises
     ----------
     ValueError
-        設定を読めない場合, 使える種類の VAE でない場合と, 配布元の重みに無い層
-        がある場合
+        設定を読めない, 使える種類の VAE でない, 重みに無い層がある場合
     """
     diffusers = importlib.import_module("diffusers")
     options = {"revision": revision, "local_files_only": local_files_only}
@@ -53,7 +51,7 @@ def read_autoencoder(
             "に、VAE だけを配っている名前を書いてください。"
         ) from error
 
-    # 潜在表現が画像と同じ縦横の並びで, 係数の決まりも分かっている種類だけを使う
+    # 潜在表現が画像と同じ縦横の並びの種類だけを使う
     kind = config.get("_class_name")
     colors = {config.get(name, 3) for name in ("in_channels", "out_channels")}
     if kind not in ("AutoencoderKL", "AutoencoderTiny") or colors != {3}:
@@ -85,7 +83,7 @@ def latent_scale(config: Any) -> tuple[torch.Tensor, torch.Tensor]:
     """
     潜在表現の大きさを 1 くらいにそろえる, 引く値と掛ける値を返す関数
 
-    そろえ方は VAE ごとに違い, そろえずに生成を学ぶと, 足す雑音との比が狂うため
+    そろえ方は VAE ごとに違い, そろえないと足す雑音との比が狂うため
 
     Parameters
     ----------
@@ -99,7 +97,7 @@ def latent_scale(config: Any) -> tuple[torch.Tensor, torch.Tensor]:
     factor: torch.Tensor
         引いた後に掛ける値 (チャンネル, 1, 1)
     """
-    # チャンネルごとの平均と標準偏差を持つ VAE と, 1 つの値だけを持つ VAE がある
+    # チャンネルごとの値を持つ VAE と, 1 つの値だけを持つ VAE がある
     center = config.get("latents_mean") or config.get("shift_factor") or 0.0
     spread = config.get("latents_std") or 1.0
     size = (config["latent_channels"], 1, 1)
@@ -114,10 +112,8 @@ def latent_scale(config: Any) -> tuple[torch.Tensor, torch.Tensor]:
 
 # 0 から 1 の画像を, 公開の VAE の潜在表現に縮める部品
 class LatentEncoder(nn.Module):
-    # 勾配の要らない計算で 1 回に渡す, 画像の画素の数の合計. 縦横 64 画素なら 16
-    # 枚, 256 画素なら 1 枚. VAE の画像に近い層は画像と同じ縦横のまま 64 から
-    # 128 の特徴を持つので, 使うメモリは画素の数に比例する. これより増やしても,
-    # GPU でも CPU でも速くならない
+    # 勾配の不要な計算で 1 回に渡す, 画像の画素の数の合計 (使うメモリは画素の
+    # 数に比例し, これより増やしても速くならない)
     most = 16 * 64 * 64
 
     def __init__(
@@ -127,8 +123,7 @@ class LatentEncoder(nn.Module):
         # 親クラスのコンストラクタを呼び出す
         super(LatentEncoder, self).__init__()
 
-        # 縮める側の層だけを残す. 半分の精度で配られた重みもあるので, 後ろの層の
-        # 精度にそろえる
+        # 縮める側の層だけを残す (半分の精度で配られた重みもあるのでそろえる)
         model = read_autoencoder(
             model_name, pretrained, revision, local_files_only
         ).float()
@@ -136,15 +131,15 @@ class LatentEncoder(nn.Module):
         self.last = getattr(model, "quant_conv", None) or nn.Identity()
         self.model_name = model_name
 
-        # そろえる値は推論のときも同じになるように, 重みと一緒に保存する
+        # そろえる値は推論でも同じになるように, 重みと一緒に保存
         center, factor = latent_scale(model.config)
         self.register_buffer("center", center)
         self.register_buffer("factor", factor)
 
-        # 平均の後ろに揺らす幅も並べて出す VAE があるので, 平均の数を決めておく
+        # 揺らす幅も並べて出す VAE があるので, 平均の数を決めておく
         self.channels = len(center)
 
-        # 段ごとに縦横を半分にするので, 高さと幅はこの数で割れる必要がある
+        # 段ごとに縦横を半分にするので, 高さと幅はこの数で割れる
         blocks = model.config.get(
             "encoder_block_out_channels"
         ) or model.config["block_out_channels"]
@@ -178,7 +173,7 @@ class LatentEncoder(nn.Module):
                 "3 つにそろえます。"
             )
 
-        # 数でない値 (nan) も止める. 補間などの丸めの分だけは見逃す
+        # 数でない値 (nan) も止める (丸めの分だけは見逃す)
         low, high = (float(side) for side in image.detach().aminmax())
         if not image.is_floating_point() or not (
             low >= -0.001 and high <= 1.001
@@ -206,8 +201,7 @@ class LatentEncoder(nn.Module):
         """
         0 から 1 の RGB の画像を, 潜在表現に縮める関数
 
-        VAE は平均のまわりで乱数で揺らした値を返す使い方もあるが, 同じ画像がい
-        つも同じ値になるように, 平均だけを返す
+        同じ画像がいつも同じ値になるように, 揺らさずに平均だけを返す
 
         Parameters
         ----------
@@ -263,8 +257,7 @@ class LatentDecoder(nn.Module):
         # 親クラスのコンストラクタを呼び出す
         super(LatentDecoder, self).__init__()
 
-        # 戻す側の層だけを残す. 半分の精度で配られた重みもあるので, 後ろの層の精
-        # 度にそろえる
+        # 戻す側の層だけを残す (半分の精度で配られた重みもあるのでそろえる)
         model = read_autoencoder(
             model_name, pretrained, revision, local_files_only
         ).float()
@@ -290,12 +283,12 @@ class LatentDecoder(nn.Module):
         Parameters
         ----------
         latent: torch.Tensor
-            LatentEncoder と同じ大きさの潜在表現 (件数, チャンネル, 高さ, 幅)
+            LatentEncoder と同じ潜在表現 (件数, チャンネル, 高さ, 幅)
 
         Returns
         ----------
         image: torch.Tensor
-            画像 (件数, 3, 元の高さ, 元の幅). 値は 0 から 1
+            画像 (件数, 3, 高さ, 幅). 値は 0 から 1
 
         Raises
         ----------
@@ -328,13 +321,12 @@ class LatentDecoder(nn.Module):
         Returns
         ----------
         image: torch.Tensor
-            画像 (件数, 3, 元の高さ, 元の幅). 値は 0 から 1
+            画像 (件数, 3, 高さ, 幅). 値は 0 から 1
         """
         values = self.body(self.first(latent / self.factor + self.center))
         image = (values + 1) / 2
 
-        # 0 から 1 に収める. 収めた画素にも微分が届くように, 微分は収める前の値
-        # で計算する (画像に戻した後の値で潜在表現を学ぶため)
+        # 0 から 1 に収める (収めた画素にも微分が届くように, 微分は収める前で)
         image = image + (image.clamp(0, 1) - image).detach()
 
         return image

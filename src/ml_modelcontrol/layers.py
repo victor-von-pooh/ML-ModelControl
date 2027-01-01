@@ -1,7 +1,4 @@
-# 公開のモデルの部品から, 全ての層の, 1 件に 1 つの特徴を取り出す
-#
-# どの層に知りたい情報が残っているかを比べるときに使う. 層の番号を 1 つずつ選ん
-# で計算し直すと, 層の数だけ時間が掛かるので, 1 回の計算で全ての層を取り出す
+# 公開のモデルの部品から, 全ての層の, 1 件に 1 つの特徴を 1 回の計算で取り出す
 import copy
 import inspect
 from contextlib import contextmanager
@@ -18,8 +15,8 @@ from ml_modelcontrol.external import (
 # 1 件に 1 つの特徴を自分で作る部品
 FEATURE_UNITS = (AudioFeatures, ImageFeatures, TextFeatures)
 
-# 本体だけを計算する部品の, 本体と, 番号と層の対応 (部品が消えれば一緒に消える).
-# 対応を確かめるにはモデルを余分に計算するので, 1 度決めたものを使う
+# 本体だけを計算する部品の, 本体と, 番号と層の対応 (確かめるにはモデルを余分に
+# 計算するので, 1 度決めたものを使う)
 PLACES: "WeakKeyDictionary[HuggingFaceModel, tuple[nn.Module, dict]]" = (
     WeakKeyDictionary()
 )
@@ -37,7 +34,7 @@ def has_layers(module: nn.Module) -> bool:
     Returns
     ----------
     known: bool
-        公開のモデルの部品なら True (途中の層を選べないモデルもある)
+        公開のモデルの部品なら True
     """
     known = isinstance(module, (*FEATURE_UNITS, HuggingFaceModel))
 
@@ -49,9 +46,8 @@ def evaluating(module: nn.Module) -> Iterator[None]:
     """
     中の計算の間だけ, 評価の状態にする関数
 
-    学習の状態のままだと, 層をでたらめに飛ばしたり, 正規化の平均を書き換えたりす
-    る. 学習の状態の部品を複数のスレッドから呼んだときは, 元の状態を取り違えない
-    ように 1 つずつ計算する. 別のスレッドで学習を進めている部品には使えない
+    学習の状態のままだと層を飛ばしたり正規化の平均を書き換えたりするため. 学習
+    の状態の部品は, 元の状態を取り違えないように 1 つずつ計算する
 
     Parameters
     ----------
@@ -86,12 +82,12 @@ def body_of(module: HuggingFaceModel) -> HuggingFaceModel:
     Parameters
     ----------
     module: HuggingFaceModel
-        公開のモデルの部品 (変えない)
+        公開のモデルの部品
 
     Returns
     ----------
     body: HuggingFaceModel
-        同じ重みを使う部品. 除くものが無ければ渡した部品のまま
+        同じ重みを使う部品
 
     Raises
     ----------
@@ -113,7 +109,7 @@ def body_of(module: HuggingFaceModel) -> HuggingFaceModel:
             "なら hf.AutoAudioModel、文なら hf.AutoModel) を選んでください。"
         )
 
-    # 重みは写さず, 本体を指す所だけを替えた, この計算だけで使う部品
+    # 重みは写さず, 本体を指す所だけを替えた部品
     body = copy.copy(module)
     body._modules = {**module._modules, "model": base}
     known = PLACES.get(module)
@@ -141,8 +137,7 @@ def used_positions(
     Returns
     ----------
     used: Optional[torch.Tensor]
-        値の位置ごとのマスク (件数, 位置). 余白が無い場合と, 位置の並びが無い値
-        なら None
+        値の位置ごとのマスク (件数, 位置)
 
     Raises
     ----------
@@ -156,14 +151,12 @@ def used_positions(
     if mask.shape == hidden.shape[:2]:
         return mask
 
-    # 波形のマスクは標本ごと, 値は刻みごと. 途中の層だけ刻みの数が違うモデル
-    # (SEW など) では, 直した長さが合わない
+    # 波形のマスクは標本ごと, 値は刻みごとなので, 刻みの数に直す
     count = hidden.shape[1]
     shortened = getattr(
         module.model, "_get_feat_extract_output_lengths", None
     )
-    # 最後の 1 つは余白の無い件の長さ. まとめて渡せないモデル (Moonshine など)
-    # があるので, 1 件ずつ直す
+    # 最後の 1 つは余白の無い件の長さ. まとめて渡せないモデルがあるので 1 件ずつ
     lengths = [*mask.long().sum(dim=1).cpu(), torch.tensor(mask.shape[1])]
     steps = [shortened(length) for length in lengths] if shortened else []
     if not steps or isinstance(steps[-1], tuple) or int(steps[-1]) != count:
@@ -194,8 +187,7 @@ def averaged(
     hidden: torch.Tensor
         (件数, 位置, 特徴) か (件数, 特徴, 高さ, 幅) か (件数, 特徴) の値
     mask: Optional[torch.Tensor]
-        使う位置が 1 のマスク (件数, 位置). 無いか, 値の位置と合わなければ, 全て
-        の位置を使う
+        使う位置が 1 のマスク (件数, 位置)
 
     Returns
     ----------
@@ -224,10 +216,8 @@ def layer_features(
     """
     公開のモデルの部品から, 全ての層の, 1 件に 1 つの特徴を返す関数
 
-    番号の数え方は部品の引数 layer と同じ. モデルの計算は 1 回だけで (番号と層の
-    対応を確かめる始めの 1 回を除く), 評価の状態で計算し, 重みも学習の状態も変え
-    ない. transformers が目印を残すので, 呼んだ後の部品は丸ごとは保存できない
-    (state_dict は保存できる)
+    番号の数え方は部品の引数 layer と同じ. 評価の状態で計算し, 重みも学習の状態
+    も変えない. 呼んだ後の部品は丸ごとは保存できない (state_dict は保存できる)
 
     Parameters
     ----------
@@ -241,17 +231,14 @@ def layer_features(
     Returns
     ----------
     found: dict[int, torch.Tensor]
-        選べる番号の全てから, (件数, 特徴) の値への辞書 (番号の順). 特徴の部品
-        (hf.AudioFeatures など) では summary と同じ値, ほかの部品では, 注意のマス
-        クが 1 の位置だけの平均. エンコーダーとデコーダーを持つモデルでは, エン
-        コーダーの層
+        選べる番号の全てから, (件数, 特徴) の値への辞書 (番号の順)
 
     Raises
     ----------
     TypeError
         部品の受け取らない名前の値を渡した場合
     ValueError
-        公開のモデルの部品でない場合と, 部品に渡せない値の場合
+        公開のモデルの部品でないか, 部品に渡せない値の場合
     LayerError
         途中の層を選べないモデルの場合
     """

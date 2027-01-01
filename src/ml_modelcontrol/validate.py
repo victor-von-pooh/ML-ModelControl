@@ -38,28 +38,23 @@ NORM_STATS_PREFIXES = (
 
 # ノードのパラメータの状態の項目 (定義のバージョン 2. 名前の一覧は
 # spec.STATE_KEYS) の意味
-#   train: false で凍結 (部分モデルのノードなら中の全て)
+#   train: false で凍結
 #   eval_mode: true で BatchNorm の統計と Dropout を評価モードのまま固定
-#     (凍結とは別に選ぶ)
-#   zero_init: true か, パラメータの名前のリストで 0 に初期化 (足した枝の
-#     最後の層などに使う)
+#   zero_init: true か, パラメータの名前のリストで 0 に初期化
 #   weights: 外部の重みの読み込み (項目は下の WEIGHTS_KEYS)
-#   share: ノードの名前ならノード全体, {weight: embed.weight} のような辞書
-#     ならパラメータごとの共有
+#   share: ノードの名前ならノード全体, 辞書ならパラメータごとの共有
 # 別の部品を受け取る引数 (定義のバージョン 3. 部品の一覧での種類は unit)
-# には {unit: 部品の名前, params: 引数} を書く. その部品は __init__ で
-# 作って渡すだけで, 入力ポートにはならない
+# には {unit: 部品の名前, params: 引数} を書く. 入力ポートにはならない
 
 # 外部の重みの項目, 出どころの項目, キーの付け替えの書き方の項目
 #   出どころは次のどれか 1 つ
-#     path: 手元のファイル (定義のディレクトリか, 読んでよいディレクトリの
-#       中). license には使う人が書いたライセンス (複数はカンマで区切る)
+#     path: 手元のファイル. license には使う人が書いたライセンス
 #     hub と file: Hugging Face の保存場所とファイル. revision でバージョン
 #     unit と params: 学習済みの重みを読む部品を作り, その重みを使う
 #   state_key: state_dict を包む辞書から取り出すキー
-#   remap: キーの付け替えのリスト (上から見て最初に当たった 1 つを使う).
+#   remap: キーの付け替えのリスト (最初に当たった 1 つを使う).
 #     {from, to} はキーの先頭の置き換え, {pattern, to, offset} は正規表現
-#     の置き換えで, offset は番号をずらす数 (番号をずらす場合だけ使う)
+#     の置き換えで, offset は番号をずらす数
 #   strict: 形の違う重みかファイルに無い重みがあれば止めるか (既定は真)
 WEIGHTS_KEYS = {
     "path", "hub", "file", "revision", "unit", "params", "state_key",
@@ -82,16 +77,14 @@ FILLS = {"zeros", "ones", "arange"}
 
 @dataclass
 class Issue:
-    # エラーか注意か, 決まった英字の識別子, 説明, ノードの名前 (定義全体と
-    # 部分モデルの中なら None), 場所 (params.out_features など)
+    # エラーか注意か, 決まった英字の識別子, 説明, ノードの名前, 場所
     severity: str
     code: str
     message: str
     node: Optional[str] = None
     location: Optional[str] = None
 
-    # 部分モデルの中のエラーの場合の部分モデルの名前 (node は None で,
-    # location は subgraphs.<名前>.nodes.<ノード>.<場所> のような全体の場所)
+    # 部分モデルの中のエラーの場合の部分モデルの名前 (node は None)
     subgraph: Optional[str] = None
 
 
@@ -137,8 +130,7 @@ def validate(spec: Union[str, Path, dict]) -> list[dict]:
     モデルの定義を確かめ, 全てのエラーと注意を返す関数
 
     ネットワークは使わない. 最初のエラーで止めず, ノードごとの結果を返す.
-    読み込めない定義 (ファイルが無い, YAML のエラー, 新しいバージョンなど)
-    も例外にせず, code が invalid_spec の 1 件のエラーとして返す
+    読み込めない定義も例外にせず, code が invalid_spec の 1 件のエラーにする
 
     Parameters
     ----------
@@ -148,12 +140,12 @@ def validate(spec: Union[str, Path, dict]) -> list[dict]:
     Returns
     ----------
     issues: list[dict]
-        severity, code, message, node, location, subgraph を持つ辞書の
-        リスト. severity は error か warning, code は missing_param の
-        ような決まった英字の識別子, location は params.out_features の
-        ようなエラーの場所. node はエラーのあるノードの名前で, 定義全体の
-        エラーでは None. 部分モデルの中のエラーでは, node が None で,
-        subgraph に部分モデルの名前が入る
+        次のキーを持つ辞書のリスト.
+
+        - severity: error か warning
+        - code: missing_param のような決まった英字の識別子
+        - message, location: エラーの文と, params.out_features のような場所
+        - node, subgraph: エラーのあるノードと, 部分モデルの名前
     """
     # 読み込めない定義 (形のエラー, 新しいバージョン) は 1 件のエラー
     try:
@@ -187,8 +179,7 @@ def analyze(spec: dict) -> Analysis:
     analysis: Analysis
         エラーと注意, 計算の順, 入力元
     """
-    # 式でつないだモデルは書き方が違うので別に確認 (確認の側がこのモジュール
-    # を使うので, 使うときに読む)
+    # 式でつないだモデルは書き方が違うので別に確認
     if is_formula(spec):
         from ml_modelcontrol.formula.check import analyze_formula
 
@@ -220,8 +211,7 @@ def analyze_graph(spec: dict, issues: list[Issue], top: bool) -> Analysis:
     issues: list[Issue]
         エラーと注意を加えるリスト (本体の解析の issues になる)
     top: bool
-        本体か (部分モデルは format_version と subgraphs を書けず, 入力の
-        shape が無くても注意しない)
+        本体か (部分モデルは format_version と subgraphs を書けない)
 
     Returns
     ----------
@@ -282,7 +272,7 @@ def check_name(
     issues: list[Issue]
         エラーを加えるリスト
     node: bool
-        ノードの名前か (組み立てたモデルの部品の入れ物の属性と同じ名前を禁止)
+        ノードの名前か
     location: Optional[str] = None
         エラーの場所 (inputs.x など)
 
@@ -334,8 +324,7 @@ def check_inputs(
     issues: list[Issue]
         エラーと注意を加えるリスト
     need_shape: bool = True
-        shape が無い場合に注意するか (部分モデルでは形は前のノードから
-        決まるので注意しない)
+        shape が無い場合に注意するか
 
     Returns
     ----------
@@ -416,8 +405,7 @@ def is_json_value(value: Any, depth: int = 0) -> bool:
     value: Any
         値
     depth: int = 0
-        リストの入れ子の深さ (深すぎるものと, YAML の &a と *a の循環は
-        JSON の値でないものとする)
+        リストの入れ子の深さ
 
     Returns
     ----------
@@ -451,7 +439,7 @@ def matches_types(value: Any, types: list) -> bool:
     Parameters
     ----------
     value: Any
-        値 (None は呼び出し側で除く)
+        値
     types: list
         int, float, bool, str, list, null の並び
 
@@ -563,9 +551,7 @@ def check_params(
         ))
         return
 
-    # 書いた値ごとに, 名前, JSON の値 (部品の引数は部品と引数), 種類と
-    # 範囲を確認 (引数に書いた部品の引数の field_name は
-    # params.encoder_layer.params のような場所)
+    # 書いた値ごとに, 名前, JSON の値, 種類と範囲を確認
     by_name = {param.name: param for param in specs}
     extra = unit.extra_params and field_name != "forward_params"
     for key, value in values.items():
@@ -580,8 +566,7 @@ def check_params(
                 location=location
             ))
             continue
-        # 一覧に無い引数は Python のキーワード引数として書ける名前だけ
-        # (書き出すコードの呼び出しで使うため)
+        # 一覧に無い引数は, 書き出すコードで使えるキーワード引数の名前だけ
         if key not in by_name and (
             not isinstance(key, str) or not key.isidentifier()
             or keyword.iskeyword(key)
@@ -659,8 +644,7 @@ def check_unit_value(
     if value is None:
         return
 
-    # 他の確かめより前に, 深すぎる入れ子と循環 (YAML の &a と *a) をエラーに
-    # (中をたどると限りなく続くため)
+    # 中をたどると限りなく続くので, 深すぎる入れ子と循環を先にエラーに
     if depth > MAX_UNIT_DEPTH or id(value) in seen:
         reason = (
             "が自分自身を含んでいます (循環)" if id(value) in seen
@@ -685,8 +669,7 @@ def check_unit_value(
         ))
         return
 
-    # 部品は登録簿の使える部品 (部分モデルと, 学習済みの重みを読む部品は
-    # 不可)
+    # 部品は登録簿の使える部品 (部分モデルと重みを読む部品は不可)
     unit_name = value["unit"]
     if unit_name.startswith(SUBGRAPH_PREFIX):
         issues.append(Issue(
@@ -752,8 +735,8 @@ def inner_units(
         引数の場所 (encoder_layer, encoder_layer.norm など) と部品の組.
         中の部品を先に並べる
     """
-    # 確認済みの引数で辞書の値は, 部品の引数だけ (深さは確認で上限
-    # の内だが, 確かめていない定義で限りなくたどらないように止める)
+    # 確認済みの引数で辞書の値は, 部品の引数だけ. 確かめていない定義で限りな
+    # くたどらないように深さで止める
     units: list[tuple[str, UnitSpec]] = []
     if depth >= MAX_UNIT_DEPTH:
         raise ValueError(
@@ -983,8 +966,8 @@ def override_errors(params: Any) -> list[tuple[str, str]]:
     """
     学習済みの重みを名前とバージョン以外の所から読む引数のエラーを返す関数
 
-    それらの引数はライブラリの読み込み (weights_only の確認の外になり
-    得るもの) を通るので, 定義では外部の重み (weights.path) で読む
+    それらの引数はライブラリの読み込みを通るので, 定義では外部の重み
+    (weights.path) で読む
 
     Parameters
     ----------
@@ -1246,8 +1229,7 @@ def pattern_errors(
             "当たるグループが正規表現にありません。"
         ))
 
-    # offset は整数で, 番号のグループがちょうど 1 つ (名前を付けない) で,
-    # 置き換えに \1 か \g<1> があること
+    # offset は整数で, 番号のグループが 1 つで, 置き換えに参照があること
     if "offset" not in item:
         return errors
     offset = item["offset"]
@@ -1350,8 +1332,7 @@ def check_share(
             for key in SHARED_SETTINGS if key in node
         ]
 
-    # パラメータごとの共有で, 学習するかが共有の元と違えば注意 (共有した
-    # パラメータは元のノードの設定に従うため)
+    # 共有したパラメータは元のノードの設定に従うので, 学習するかが違えば注意
     if isinstance(share, dict) and not errors:
         frozen = node.get("train") is False
         for source in sorted({value.partition(".")[0]
@@ -1385,8 +1366,7 @@ def check_combination(
     """
     部品ごとの引数の組み合わせのエラーを確かめる関数
 
-    学習済みの重みとクラスの数のように, 形の推定 (重みを読まない) では
-    分からず, 組み立てで失敗する組み合わせを前もってエラーにする
+    形の推定では分からず, 組み立てで失敗する組み合わせを前もってエラーにする
 
     Parameters
     ----------
@@ -1449,8 +1429,7 @@ def check_connections(
     required = [
         port for port in unit.inputs if not port.optional and not port.variadic
     ]
-    # 必須のポートが無く, 可変の数のポートが 1 つの部品 (op.Add など) は, そのポートに
-    # 1 つだけつなぐ
+    # 必須のポートが無く, 可変の数のポートが 1 つの部品は, そこに 1 つつなぐ
     variadic = [port for port in unit.inputs if port.variadic]
     if isinstance(inputs, str) and not required and len(variadic) == 1:
         inputs = {variadic[0].name: [inputs]}
@@ -1634,8 +1613,7 @@ def check_outputs(
         ))
         return
     for name, ref in outputs.items():
-        # 出力の名前は書き出すコードでは辞書のキーなので, 書き出す変数の
-        # 名前との重なりは注意しない
+        # 出力の名前は書き出すコードでは辞書のキーなので, 重なりは注意しない
         found: list[Issue] = []
         check_name(
             name, "出力", found, node=False, location=f"outputs.{name}"
@@ -1705,8 +1683,7 @@ def topological_order(nodes: dict, analysis: Analysis) -> list[str]:
                 changed = True
                 break
 
-    # 残ったノードのうち, 自分に戻ってくるものは循環 (エラー), それ以外は
-    # 循環の先 (計算できないので注意)
+    # 残ったノードは, 自分に戻ってくれば循環のエラー, それ以外は注意
     left = [name for name in names if name not in done]
     for name in left:
         if in_cycle(analysis, name, set(left)):
@@ -1815,8 +1792,7 @@ def check_unused(
     outputs = spec.get("outputs")
     if not isinstance(outputs, dict):
         outputs = {}
-    # エラーのあるノード (入力元を読めないことがある) からもたどり, その
-    # 前のノードに出力に届かない注意を重ねない
+    # エラーのあるノードからもたどり, 注意を重ねない
     stack = [
         parse_ref(ref)[0] for ref in outputs.values() if isinstance(ref, str)
     ] + [
@@ -1833,8 +1809,7 @@ def check_unused(
             for targets in analysis.connections[name].values():
                 stack.extend(target for target, _ in targets)
         elif isinstance(nodes.get(name), dict):
-            # 部品を確かめられなかったノードは, 書いた入力元の文字からの
-            # 追跡
+            # 部品を確かめられなかったノードは, 書いた入力元の文字から追跡
             stack.extend(raw_refs(node_inputs(nodes[name])))
 
     # 届かないノードと入力を注意として追加
@@ -1979,8 +1954,7 @@ def class_name_of(name: str) -> str:
     class_name: str
         ResBlock のような名前
     """
-    # 識別子にならない名前 (数字で始まるもの) と予約語 (None など) は頭を
-    # 付けた名前
+    # 識別子にならない名前と予約語は, 頭を付けた名前
     parts = [part for part in name.split("_") if part]
     class_name = "".join(part[:1].upper() + part[1:] for part in parts)
     if not class_name.isidentifier() or keyword.iskeyword(class_name):
@@ -2069,8 +2043,7 @@ class Subgraphs:
         inner: list[Issue] = []
         self.stack.append(name)
         try:
-            # 部分モデルの名前は書き出すコードではクラスの名前になるので,
-            # 書き出す変数の名前との重なりは注意しない
+            # 部分モデルの名前はクラスの名前になるので, 重なりは注意しない
             check_name(name, "部分モデル", inner, node=False)
             inner[:] = [
                 issue for issue in inner if issue.code != "export_name"
