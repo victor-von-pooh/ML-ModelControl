@@ -68,7 +68,7 @@ FUNCTIONS = {
     # まとめる
     "mean": {"args": (1, 1), "options": KEEPING, "label": "平均"},
     "sum": {"args": (1, 1), "options": KEEPING,
-            "label": "合計。sum(x, dim=1, keepdim=True) は合計した軸を長さ "
+            "label": "合計。sum(x, dim=1, keepdim=True) は、合計した軸を長さ "
                      "1 で残すので、x / sum(x, dim=1, keepdim=True) のように割"
                      "れる。ほかのまとめる関数も同じ"},
     "prod": {"args": (1, 1), "options": KEEPING, "label": "全ての積"},
@@ -206,7 +206,7 @@ FUNCTIONS = {
               "label": "縦と横の 2 次元の逆フーリエ変換"},
     "stft": {"args": (3, 3), "options": (),
              "label": "短い区間ごとのフーリエ変換 (Hann window)。"
-                      "stft(x, 区間の長さ, ずらす数) の最後の 2 つの軸は"
+                      "stft(x, 区間の長さ, ずらす数) の最後の 2 つの軸は、"
                       "周波数と時刻"},
     "istft": {"args": (3, 4), "options": (),
               "label": "stft の逆。周波数と時刻の表を波形に戻す。"
@@ -1055,7 +1055,7 @@ def check_call(node: ast.Call, models: tuple = ()) -> None:
         ], keywords=node.keywords or axes)
         raise FormulaError(
             f"「{ast.unparse(node)}」の書き方は使えません。{name} に渡す値は"
-            f"[ ] や ( ) で囲まずに {ast.unparse(fixed)} と書いてください。"
+            f" [ ] や ( ) で囲まずに {ast.unparse(fixed)} と書いてください。"
         )
 
     # 並べて書く引数の数

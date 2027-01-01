@@ -100,7 +100,7 @@ def near(found: torch.Tensor, wanted: torch.Tensor) -> None:
 @pytest.mark.parametrize("stacked", [True, False])
 def test_two_masks_are_not_mixed(stacked: bool) -> None:
     """
-    エンコーダーとデコーダーのあるモデルでは長さが同じでも, それぞれの余白だけ
+    エンコーダーとデコーダーのあるモデルでは, 長さが同じでも, それぞれの余白だけ
     を除くことを確かめる関数. マスクを使う部品より前に計算した値も同じ
 
     Parameters

@@ -710,7 +710,7 @@ def test_huggingface_audio_frames_unit(tmp_path: Path) -> None:
 
     頭の無い学習済みのモデル (wav2vec2-base など) に頭を新しく作る使い方が
     主になるので, 本体の重みは保存したものを読み, 頭だけが新しいことも
-    確かめる. 刻みごとの分類の頭を持つ保存したモデルはクラスの数を変える
+    確かめる. 刻みごとの分類の頭を持つ保存したモデルは, クラスの数を変える
     ときに ignore_mismatched_sizes で頭を作り直す
 
     Parameters

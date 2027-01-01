@@ -102,7 +102,7 @@ class FormulaModel(nn.Module):
         ):
             raise TypeError(
                 "渡す値は"
-                f"{'、'.join(self.input_names) or '無し'} にしてください "
+                f" {'、'.join(self.input_names) or '無し'} にしてください "
                 f"(今は {'、'.join([*values]) or '無し'} の "
                 f"{len(args) + len(kwargs)} つ)。"
             )

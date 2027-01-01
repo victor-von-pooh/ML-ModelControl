@@ -853,7 +853,7 @@ def test_export_complex_model() -> None:
     for name, wanted in outputs.items():
         assert torch.allclose(exported(value)[name], wanted)
 
-    # 大きさと位相の 2 つのポートから戻した値は分ける前と同じ
+    # 大きさと位相の 2 つのポートから戻した値は, 分ける前と同じ
     assert torch.allclose(outputs["y"], outputs["act"], atol=1e-5)
     assert torch.allclose(outputs["size"], outputs["act"].abs())
 

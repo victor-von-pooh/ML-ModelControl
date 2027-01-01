@@ -466,7 +466,7 @@ def test_replaced_body_is_located_again(tmp_path: Path) -> None:
 
 def test_channels_are_found_in_any_unit(tmp_path: Path) -> None:
     """
-    特徴を最後の次元に並べる画像のモデルでは画像の部品でなくても, 全ての層を画
+    特徴を最後の次元に並べる画像のモデルでは, 画像の部品でなくても, 全ての層を画
     像の部品と同じ軸で平均することを確かめる関数
 
     Parameters
@@ -597,7 +597,7 @@ def test_wrong_inputs_stop_like_forward(tmp_path: Path) -> None:
 
 def test_text_encoders_are_used(tmp_path: Path) -> None:
     """
-    エンコーダーとデコーダーを持つ文のモデルは頭が無くてもエンコーダーの層を返
+    エンコーダーとデコーダーを持つ文のモデルは, 頭が無くてもエンコーダーの層を返
     し, 前の計算の控えと部品を持ち続けないことを確かめる関数
 
     Parameters

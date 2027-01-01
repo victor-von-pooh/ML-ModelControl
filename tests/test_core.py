@@ -898,7 +898,7 @@ outputs:
     assert "z" not in result["outputs"]
     assert result["params"] == 54
 
-    # 文字でない出力の参照とポートを書かない複数の出力は計算せずに出力のエラー
+    # 文字でない出力の参照とポートを書かない複数の出力は, 計算せずに出力のエラー
     spec["outputs"] = {"y": "act", "bad": 5}
     result = infer(spec)
     assert result["outputs"]["bad"]["kind"] == "error"
@@ -1368,7 +1368,7 @@ def test_error_shape_hints():
 
 def test_error_hint_width_one() -> None:
     """
-    前のノードの出力の特徴が 1 個のときは前のノードを直す案内を先に出し,
+    前のノードの出力の特徴が 1 個のときは, 前のノードを直す案内を先に出し,
     特徴が 1 個で正しい場合の直し方も添えることと, 幅が 1 の入力とチャンネル
     が 1 の画像では引数を 1 にする案内を先に出すことを確かめる関数
 

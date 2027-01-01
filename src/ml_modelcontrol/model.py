@@ -911,7 +911,7 @@ def build_model(
     load_weights: bool = True
         外部の重みを読むか (学習した重みを後から load_state_dict で読む
         場合は False). 部品の引数で読む学習済みの重み (pretrained: true
-        など) は False でも組み立てのときに読む (読まないなら pretrained も
+        など) は, False でも組み立てのときに読む (読まないなら pretrained も
         False にする)
     base_dir: Optional[Union[str, Path]] = None
         外部の重みの相対のパスの元のディレクトリ, None の場合は定義の
