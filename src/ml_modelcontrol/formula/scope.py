@@ -667,7 +667,7 @@ class Scope:
         if plain and given.numel() != 1 and given.shape == (1, *row):
             raise FormulaError(
                 f"at の {name}= に渡した値は 1 歩だけの並び "
-                f"({shape_text(given)}) です。1 歩分の値は{name}[-1:] でなく"
+                f"({shape_text(given)}) です。1 歩分の値は {name}[-1:] でなく"
                 f" {name}[-1] のように、番号を 1 つ書いて選んでください。"
             )
         if picked and plain and (given.numel() == 1 or given.shape == row):
