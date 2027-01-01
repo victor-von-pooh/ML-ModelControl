@@ -156,7 +156,7 @@ def dataset_batch(kind: str, sides: tuple[int, int]) -> torch.Tensor:
 
 def model_values(kind: str, batch: torch.Tensor) -> list[torch.Tensor]:
     """
-    学習のスクリプト (ML-Quest の雛形) と同じ分け方で, 1 件の配列をモデルの入力の
+    学習のスクリプト (ML-Quest のテンプレート) と同じ分け方で, 1 件の配列をモデルの入力の
     並びにする関数
 
     Parameters
@@ -278,7 +278,7 @@ def fitted_example(
 @pytest.mark.parametrize("kind", KINDS)
 def test_layer_example_matches_dataset(kind: str, role: str) -> None:
     """
-    例の入力の名前, 軸, 型が ML-EDA の書き出す配列に合い, 既製の重みを読むノードの
+    例の入力の名前, 軸, 型が ML-EDA の書き出す配列に合い, 学習済みの重みを読むノードの
     外に頭があり, 層を測るときと同じ設定で特徴を取り出すことを確かめる関数
 
     Parameters
@@ -348,7 +348,7 @@ def test_layer_example_learns_only_head(
     tmp_path: Path, kind: str, role: str, shape: str
 ) -> None:
     """
-    形の推定, 組み立て, 1 回の計算, 微分が通り, 既製の重みを読むノードを止めると,
+    形の推定, 組み立て, 1 回の計算, 微分が通り, 学習済みの重みを読むノードを止めると,
     頭とその前の正規化だけが変わることを確かめる関数
 
     画像は, モデルが学習した大きさと違うものを渡す
@@ -401,7 +401,7 @@ def test_layer_example_learns_only_head(
     }
     assert changed == {"norm", "head"}
 
-    # 全体を微調整する作り方では, 既製のモデルの重みまで微分が届く
+    # 全体を微調整する作り方では, 学習済みのモデルの重みまで微分が届く
     model.requires_grad_(True)
     model(*values).square().mean().backward()
     slopes = [value.grad for value in model.nodes["backbone"].parameters()]

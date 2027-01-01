@@ -708,7 +708,7 @@ def test_huggingface_audio_frames_unit(tmp_path: Path) -> None:
     読み, 頭を新しく作って (バッチ, 刻み, クラス) のロジットを出すことを
     確かめる関数
 
-    頭の無い既製のモデル (wav2vec2-base など) に頭を新しく作る使い方が
+    頭の無い学習済みのモデル (wav2vec2-base など) に頭を新しく作る使い方が
     主になるので, 本体の重みは保存したものを読み, 頭だけが新しいことも
     確かめる. 刻みごとの分類の頭を持つ保存したモデルは, クラスの数を変える
     ときに ignore_mismatched_sizes で頭を作り直す
@@ -911,7 +911,7 @@ outputs:
     assert result["ok"], result
     assert result["outputs"]["logits"]["shape"] == [2, 39, 12]
 
-    # 組み立てたモデルは既製のモデルの頭をそのまま使う (直接呼んだときと
+    # 組み立てたモデルは学習済みのモデルの頭をそのまま使う (直接呼んだときと
     # 同じロジット)
     model = build_model(spec, seed=0).eval()
     direct = transformers.Wav2Vec2ForCTC.from_pretrained(tmp_path).eval()
@@ -1023,7 +1023,7 @@ def test_huggingface_ctc_legacy_weights(
     for name in ("HfApi", "get_repo_discussions", "hf_hub_download"):
         monkeypatch.setattr(hub, name, network)
 
-    # 変換した重みで読み直し, 既製の頭のまま (バッチ, 刻み, 語彙) を出す
+    # 変換した重みで読み直し, 学習済みの頭のまま (バッチ, 刻み, 語彙) を出す
     model = HuggingFaceModel(
         "AutoModelForCTC", "org/old-ctc", local_files_only=True
     ).eval()

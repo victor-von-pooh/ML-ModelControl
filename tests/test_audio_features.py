@@ -190,7 +190,7 @@ def test_same_as_official(tmp_path: Path, kind: str) -> None:
 @pytest.mark.parametrize(("change", "message"), [
     (lambda x: x * 32767, "渡した値は -1.638e"),
     (lambda x: (x * 32767).to(torch.int16), "-1 から 1 の小数"),
-    (lambda x: (x - x.mean()) / x.std() * 2, "既製のモデルの特徴の抽出"),
+    (lambda x: (x - x.mean()) / x.std() * 2, "学習済みのモデルの特徴の抽出"),
     (lambda x: x * float("nan"), "渡した値は nan"),
     (lambda x: torch.stack([x, x], dim=1), "チャンネル数の統一"),
     (lambda x: x[0], "渡した値は 8000"),

@@ -1161,7 +1161,7 @@ def test_wave_example_with_channel_pairs() -> None:
 
 def test_real_example_between_channels() -> None:
     """
-    例の説明どおりに, 実数の雛形の前後に実部と虚部を分ける部品と戻す部品を足す
+    例の説明どおりに, 実数のテンプレートの前後に実部と虚部を分ける部品と戻す部品を足す
     と, 複素数を受け取り複素数を出すモデルになることを確かめる関数
 
     Parameters
@@ -1197,7 +1197,7 @@ def test_real_example_between_channels() -> None:
 def test_wave_array_values() -> None:
     """
     入力と正解の形から求めた値で例を書き換えると, 正解の形の複素数を出すこと
-    と, 合わない形の案内に実数の雛形を出さないことを確かめる関数
+    と, 合わない形の案内に実数のテンプレートを出さないことを確かめる関数
 
     Parameters
     ----------
@@ -1219,14 +1219,14 @@ def test_wave_array_values() -> None:
         output = build_model(spec, seed=0)(random_complex(2, *given))
         assert output.shape == (2, *wanted) and output.is_complex()
 
-    # 軸の数が違うときは複素数の雛形だけ, 正解が無いときは雛形を案内しない
+    # 軸の数が違うときは複素数のテンプレートだけ, 正解が無いときはテンプレートを案内しない
     with pytest.raises(
-        ValueError, match="雛形を wave_to_wave_1d に替えて"
+        ValueError, match="テンプレートを wave_to_wave_1d に替えて"
     ) as error:
         array_values("wave_to_wave_2d", (1, 64), (1, 64))
     assert_screen_sentence(str(error.value))
     with pytest.raises(
-        ValueError, match="雛形を field_to_field_1d に替えて"
+        ValueError, match="テンプレートを field_to_field_1d に替えて"
     ):
         array_values("field_to_field_2d", (1, 64), (1, 64))
     with pytest.raises(ValueError, match="正解の配列も選んで") as error:

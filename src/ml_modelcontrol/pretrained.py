@@ -906,7 +906,7 @@ def make_info(
     revision: Optional[str] = None
 ) -> dict:
     """
-    ライセンスの情報の辞書の雛形を作る関数
+    ライセンスの情報の辞書のテンプレートを作る関数
 
     Parameters
     ----------
@@ -1212,7 +1212,7 @@ def torchvision_info(spec: UnitSpec, params: dict) -> dict:
 
     ライセンスは読めないので library_info と同じく分からないものにし,
     torchvision が持つ重みの情報 (ネットワークを使わずに読める) から, 選ぶ
-    前に判断する材料だけを足す
+    前に判断する入力データだけを足す
 
     Parameters
     ----------

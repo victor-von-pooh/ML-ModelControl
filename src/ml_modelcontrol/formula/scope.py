@@ -461,7 +461,7 @@ class Scope:
                 raise
             raise ShapeError(advice) from error
         if isinstance(value, Mapping):
-            # 既製のモデルは, 式で使えないもの (生成のために残した途中の
+            # 学習済みのモデルは, 式で使えないもの (生成のために残した途中の
             # 計算など) も一緒に返すので除く
             value = {key: widened(item) for key, item in value.items()
                      if isinstance(item, torch.Tensor)}

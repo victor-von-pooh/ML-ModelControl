@@ -287,7 +287,7 @@ OPS = [
     ("Transpose", ops.Transpose, "2 つの次元を入れ替える", False),
     ("Mean", ops.Mean, "dim の次元で平均を取る", False),
     ("FeatureMean", ops.FeatureMean,
-     "既製のモデルの本体の出力を平均し、1 件ごとに 1 本の特徴ベクトルにする "
+     "学習済みのモデルの本体の出力を平均し、1 件ごとに 1 本の特徴ベクトルにする "
      "(3 次元は系列、4 次元は高さと幅で平均。例: ViT と ResNet の "
      "last_hidden_state)", False),
     ("Max", ops.Max,

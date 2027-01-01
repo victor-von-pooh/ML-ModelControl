@@ -99,7 +99,7 @@ def test_example_names() -> None:
         load_example("../pyproject")
 
 
-# 役割ごとの雛形の例 (生成, 表現の学習, 推薦, 強化学習, 異常の検知,
+# 役割ごとのテンプレートの例 (生成, 表現の学習, 推薦, 強化学習, 異常の検知,
 # 効果の見積もり, 価格の最適化, 需要の予測と発注)
 ROLE_TEMPLATES = [
     "vae", "gan_generator", "gan_discriminator", "diffusion_denoiser",
@@ -108,7 +108,7 @@ ROLE_TEMPLATES = [
     "tabular_uplift", "tabular_uplift_s", "tabular_price", "tabular_demand"
 ]
 
-# 雛形の出力の名前ごとの形 (入力の例のバッチは 8)
+# テンプレートの出力の名前ごとの形 (入力の例のバッチは 8)
 ROLE_SHAPES = {
     "vae": {"recon": [8, 16], "mu": [8, 8], "logvar": [8, 8]},
     "gan_generator": {"fake": [8, 24]},
@@ -217,14 +217,14 @@ def test_example_build_and_export(
     assert "from ml_modelcontrol" not in code
     assert "import ml_modelcontrol" not in code
 
-    # 既製の重みを読む例は, 組み立てにネットワークが要るので書き出しまで
+    # 学習済みの重みを読む例は, 組み立てにネットワークが要るので書き出しまで
     # (部分モデル (sub.) は登録簿に無く, 引数では重みを読まない)
     if any(
         pretrained_info(node["unit"], node.get("params"), fetch=False)
         for node in spec["nodes"].values()
         if not node["unit"].startswith("sub.")
     ):
-        pytest.skip("既製の重みを読む例は組み立てにネットワークを使います")
+        pytest.skip("学習済みの重みを読む例は組み立てにネットワークを使います")
 
     model = build_model(spec, seed=0).eval()
 
@@ -253,11 +253,11 @@ def test_pretrained_image_examples(
     name: str, output: str, width: int
 ) -> None:
     """
-    既製の重みの画像の例 (分類と回帰) が, 既製の重みを読むノードを持ち, 頭が
-    既製のモデルの出力の幅を読むことを確かめる関数
+    学習済みの重みの画像の例 (分類と回帰) が, 学習済みの重みを読むノードを持ち, 頭が
+    学習済みのモデルの出力の幅を読むことを確かめる関数
 
-    学習のスクリプト (ML-Quest の雛形) は, 部品の引数で学習済みの重みを読む
-    ノードを既製の重みとみなし, 作り方に合わせて止めるため
+    学習のスクリプト (ML-Quest のテンプレート) は, 部品の引数で学習済みの重みを読む
+    ノードを学習済みの重みとみなし, 作り方に合わせて止めるため
 
     Parameters
     ----------
@@ -281,7 +281,7 @@ def test_pretrained_image_examples(
     assert found == ["backbone"]
     assert spec["outputs"] == {output: "head"}
 
-    # 頭の in_features は既製のモデルの出力の幅 (torchvision が無ければ
+    # 頭の in_features は学習済みのモデルの出力の幅 (torchvision が無ければ
     # 形の推定を飛ばす)
     if importlib.util.find_spec("torchvision") is None:
         pytest.skip("torchvision が入っていません")
@@ -341,11 +341,11 @@ def test_hf_image_examples(
 ) -> None:
     """
     画像の前処理器と同じモデルの本体を読む例 (分類と回帰) が, ML-EDA が
-    書き出す pixel_values を受け取り, 既製の重みを読むノードの外に頭を持ち,
+    書き出す pixel_values を受け取り, 学習済みの重みを読むノードの外に頭を持ち,
     出力の形の違うモデル (ViT と ResNet) に替えても同じつなぎ方で通ることを
     確かめる関数
 
-    頭だけ学習する作り方 (ML-Quest の雛形) は, 既製の重みを読むノードを
+    頭だけ学習する作り方 (ML-Quest のテンプレート) は, 学習済みの重みを読むノードを
     全て止めるので, 頭が外に無いと学習するものが残らないため
 
     Parameters
@@ -431,7 +431,7 @@ def test_hf_image_example_without_features(tmp_path: Path) -> None:
 
 def test_role_templates() -> None:
     """
-    役割ごとの雛形の例が一覧にあり, 説明に学習の step で行うことを
+    役割ごとのテンプレートの例が一覧にあり, 説明に学習の step で行うことを
     書いていることを確かめる関数
 
     Parameters
@@ -463,7 +463,7 @@ def test_role_templates() -> None:
 
 def test_conditional_diffusion_denoiser() -> None:
     """
-    条件付きの拡散の雛形が, 条件のベクトルと 0 のベクトル (条件なし) の
+    条件付きの拡散のテンプレートが, 条件のベクトルと 0 のベクトル (条件なし) の
     どちらでも予測したノイズを x と同じ形で返し, 条件で予測が変わることを
     確かめる関数
 
@@ -1354,10 +1354,10 @@ def test_tabular_demand_example() -> None:
 
 def test_pretrained_audio_example(tmp_path: Path) -> None:
     """
-    既製の重みの音声の分類の例が, ML-EDA が書き出す配列と同じ名前で入力を
-    受け取り, 既製の重みを読むノードの外に頭を持つことを確かめる関数
+    学習済みの重みの音声の分類の例が, ML-EDA が書き出す配列と同じ名前で入力を
+    受け取り, 学習済みの重みを読むノードの外に頭を持つことを確かめる関数
 
-    頭だけ学習する作り方 (ML-Quest の雛形) は, 既製の重みを読むノードを
+    頭だけ学習する作り方 (ML-Quest のテンプレート) は, 学習済みの重みを読むノードを
     全て止めるので, 頭が外に無いと学習するものが残らないため. 頭の幅と
     入力の形は, whisper-tiny と同じ次元の小さな設定を手元に保存して, 形の
     推定と組み立てで確かめる (ネットワークを使わない)
@@ -1423,11 +1423,11 @@ def test_pretrained_audio_example(tmp_path: Path) -> None:
 
 def test_pretrained_speech_to_text_example(tmp_path: Path) -> None:
     """
-    既製の重みの文字起こしの例が, ML-EDA が書き出す音声の特徴と教師の並び
-    を受け, 既製のモデルの頭をそのまま使って語彙ごとのロジットを出すことを
+    学習済みの重みの文字起こしの例が, ML-EDA が書き出す音声の特徴と教師の並び
+    を受け, 学習済みのモデルの頭をそのまま使って語彙ごとのロジットを出すことを
     確かめる関数
 
-    頭を作り直さないので, 学習の前のモデル (微調整の前の既製のモデル) と
+    頭を作り直さないので, 学習の前のモデル (微調整の前の学習済みのモデル) と
     比べられる. whisper-tiny と同じ次元の小さな設定を手元に保存して, 形の
     推定と組み立てで確かめる (ネットワークを使わない)
 
@@ -1484,7 +1484,7 @@ def test_pretrained_speech_to_text_example(tmp_path: Path) -> None:
             input_features=torch.randn(2, 80, 3000), decoder_input_ids=ids
         )
     assert logits.shape == (2, 3, 20)
-    # 既製のモデルを直接呼んだときと同じロジット (頭を作り直していない)
+    # 学習済みのモデルを直接呼んだときと同じロジット (頭を作り直していない)
     direct = transformers.WhisperForConditionalGeneration.from_pretrained(
         tmp_path
     ).eval()
@@ -1541,7 +1541,7 @@ def test_pretrained_speech_to_text_example(tmp_path: Path) -> None:
 
 def test_pretrained_speech_to_text_ctc_example(tmp_path: Path) -> None:
     """
-    CTC の文字起こしの例が, ML-EDA が書き出す波形を受け, 既製のモデルの頭
+    CTC の文字起こしの例が, ML-EDA が書き出す波形を受け, 学習済みのモデルの頭
     をそのまま使って時間の刻みごとの語彙のロジットを出すことを確かめる関数
 
     wav2vec2-base-960h と同じ畳み込みの刻み方と語彙の大きさで, 幅と層を
@@ -1594,17 +1594,17 @@ def test_pretrained_speech_to_text_ctc_example(tmp_path: Path) -> None:
         mine = model(input_values=values)
         theirs = direct(input_values=values).logits
     assert mine.shape == (2, 499, 32)
-    # 既製のモデルを直接呼んだときと同じロジット (頭を作り直していない)
+    # 学習済みのモデルを直接呼んだときと同じロジット (頭を作り直していない)
     assert torch.allclose(mine, theirs, atol=1e-5)
 
 
 def test_pretrained_audio_segments_example(tmp_path: Path) -> None:
     """
-    時間の区間の例が, ML-EDA が書き出す波形を受け, 既製の重みを読むノードの
+    時間の区間の例が, ML-EDA が書き出す波形を受け, 学習済みの重みを読むノードの
     外に刻みごとの正規化と頭を持って, 時間の刻みごとのクラスのロジットを
     出すことを確かめる関数
 
-    頭だけ学習する作り方 (ML-Quest の雛形) は, 既製の重みを読むノードを
+    頭だけ学習する作り方 (ML-Quest のテンプレート) は, 学習済みの重みを読むノードを
     全て止めるので, 頭が外に無いと学習するものが残らないため. wav2vec2-base
     と同じ畳み込みの刻み方で, 幅と層を小さくした本体だけの設定を手元に保存
     して, 形の推定と組み立てで確かめる (ネットワークを使わない)
@@ -1691,8 +1691,8 @@ def test_pretrained_audio_segments_example(tmp_path: Path) -> None:
 
 def test_pretrained_text_to_text_example(tmp_path: Path) -> None:
     """
-    既製の重みの文から文への例が, ML-EDA が書き出す元の文の番号と教師の
-    並びを受け, 既製のモデルの頭をそのまま使って語彙ごとのロジットを出す
+    学習済みの重みの文から文への例が, ML-EDA が書き出す元の文の番号と教師の
+    並びを受け, 学習済みのモデルの頭をそのまま使って語彙ごとのロジットを出す
     ことを確かめる関数
 
     層を 1 つにした小さな Marian を手元に保存して, 形の推定と組み立てで
@@ -1748,7 +1748,7 @@ def test_pretrained_text_to_text_example(tmp_path: Path) -> None:
     ids = torch.tensor([[19, 5, 6], [19, 7, 0]])
     direct = transformers.MarianMTModel.from_pretrained(tmp_path).eval()
 
-    # 既製のモデルを直接呼んだときと同じロジット (頭を作り直していない)
+    # 学習済みのモデルを直接呼んだときと同じロジット (頭を作り直していない)
     with torch.no_grad():
         mine = model(
             input_ids=source, attention_mask=mask, decoder_input_ids=ids
@@ -1813,8 +1813,8 @@ def test_pretrained_image_to_text_example(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    既製の重みの画像から文への例が, ML-EDA が書き出す画像と教師の並びを
-    受け, 既製のモデルの頭をそのまま使って語彙ごとのロジットを出すことを
+    学習済みの重みの画像から文への例が, ML-EDA が書き出す画像と教師の並びを
+    受け, 学習済みのモデルの頭をそのまま使って語彙ごとのロジットを出すことを
     確かめる関数
 
     層を 1 つにした小さな ViT と GPT-2 の VisionEncoderDecoder を手元に
@@ -1886,7 +1886,7 @@ def test_pretrained_image_to_text_example(
         tmp_path
     ).eval()
 
-    # 既製のモデルを直接呼んだときと同じロジット (頭を作り直していない)
+    # 学習済みのモデルを直接呼んだときと同じロジット (頭を作り直していない)
     with torch.no_grad():
         mine = model(pixel_values=pixels, decoder_input_ids=ids)
         theirs = direct(pixel_values=pixels, decoder_input_ids=ids).logits

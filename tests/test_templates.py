@@ -17,7 +17,7 @@ from test_screen_text import assert_screen_sentence
 COUNTED = "それを除いた 1 件の形を渡してください。"
 
 
-# 雛形ごとの, 書き換えた引数がそのまま出る出力の幅 (出力, 軸, 引数). 入力の
+# テンプレートごとの, 書き換えた引数がそのまま出る出力の幅 (出力, 軸, 引数). 入力の
 # 側の書き忘れは形の推定で, 出力の側の書き忘れはこの確認で見つける
 OUTPUT_WIDTHS = {
     "vae": [("recon", 1, "features"), ("mu", 1, "latent")],
@@ -45,13 +45,13 @@ OUTPUT_WIDTHS = {
 @pytest.mark.parametrize("name", sorted(TEMPLATE_ARGS))
 def test_adapt_every_template(name: str) -> None:
     """
-    雛形ごとに, 全ての書き換える引数を同梱の例と違う値にした定義が, 確認,
+    テンプレートごとに, 全ての書き換える引数を同梱の例と違う値にした定義が, 確認,
     形の推定, 組み立てと順伝播を通ることを確かめる関数
 
     Parameters
     ----------
     name: str
-        雛形の名前
+        テンプレートの名前
 
     Returns
     ----------
@@ -87,7 +87,7 @@ def example_args_of(spec: dict, name: str) -> dict:
     spec: dict
         書き換えた定義
     name: str
-        雛形の名前
+        テンプレートの名前
 
     Returns
     ----------
@@ -136,7 +136,7 @@ def test_adapt_output_shapes() -> None:
 
 def test_adapt_errors() -> None:
     """
-    知らない雛形, 知らない引数, 1 以上の整数でない値で止まることを確かめる
+    知らないテンプレート, 知らない引数, 1 以上の整数でない値で止まることを確かめる
     関数
 
     Parameters
@@ -147,8 +147,8 @@ def test_adapt_errors() -> None:
     ----------
     None
     """
-    # 書き換えられない雛形は KeyError, 引数と値のエラーは ValueError
-    with pytest.raises(KeyError, match="書き換えられる雛形ではありません"):
+    # 書き換えられないテンプレートは KeyError, 引数と値のエラーは ValueError
+    with pytest.raises(KeyError, match="書き換えられるテンプレートではありません"):
         adapt_example("cnn_classifier", {"features": 3})
     with pytest.raises(ValueError, match="書き換えられない引数"):
         adapt_example("vae", {"width": 3})
@@ -165,7 +165,7 @@ def test_adapt_errors() -> None:
 
 def test_arg_names_cover_template_args() -> None:
     """
-    雛形の書き換える引数の全てに日本語の名前があることを確かめる関数
+    テンプレートの書き換える引数の全てに日本語の名前があることを確かめる関数
 
     Returns
     ----------
@@ -224,7 +224,7 @@ def test_array_values(
     Parameters
     ----------
     name: str
-        雛形の名前
+        テンプレートの名前
     given: tuple
         入力の 1 件の形
     wanted: tuple
@@ -275,7 +275,7 @@ def test_array_values_of_single(
     Parameters
     ----------
     name: str
-        雛形の名前
+        テンプレートの名前
     given: tuple
         入力の 1 件の形
     outputs: int
@@ -306,7 +306,7 @@ def test_array_values_of_single(
 
 def test_array_values_of_single_errors() -> None:
     """
-    値やクラスを出す雛形で, 出力の数が無い場合, 空間の軸の数が合わない場合と
+    値やクラスを出すテンプレートで, 出力の数が無い場合, 空間の軸の数が合わない場合と
     小さすぎる場合に, 直し方の分かる画面の文で止まることを確かめる関数
 
     Parameters
@@ -317,15 +317,15 @@ def test_array_values_of_single_errors() -> None:
     ----------
     None
     """
-    # 雛形, 入力の形, 出力の数と, 文に入る直し方
+    # テンプレート, 入力の形, 出力の数と, 文に入る直し方
     flat, line = "field_to_value_2d", "field_to_value_1d"
     cases = [
         (flat, (1, 32, 32), None, "クラスを予測するならクラスの数"),
         (flat, (1, 32, 32), 0, "出力の数 0 を読めません"),
         (flat, (1, 32, 32), 2.0, "1 以上の整数に"),
         (flat, (1, 32, 32), True, "1 以上の整数に"),
-        (flat, (1, 256), 3, f"雛形を {line} に替えて"),
-        (line, (1, 32, 32), 3, f"雛形を {flat} に替えて"),
+        (flat, (1, 256), 3, f"テンプレートを {line} に替えて"),
+        (line, (1, 32, 32), 3, f"テンプレートを {flat} に替えて"),
         (line, (200, 1, 256), 3, COUNTED),
         (flat, (200, 1, 32, 32), 3, COUNTED),
         (flat, (1, 8, 8, 8), 3, "断面ごとに 1 件に分けて"),
@@ -341,10 +341,10 @@ def test_array_values_of_single_errors() -> None:
         assert text in message, (given, outputs, message)
         assert_screen_sentence(message)
 
-    # 正解の配列が無いのに配列を出す雛形を選んだときは, 値を出す雛形も案内
+    # 正解の配列が無いのに配列を出すテンプレートを選んだときは, 値を出すテンプレートも案内
     for name, other in (("field_to_field_2d", flat),
                         ("field_to_field_1d", line)):
-        with pytest.raises(ValueError, match=f"雛形を {other} に替えて"):
+        with pytest.raises(ValueError, match=f"テンプレートを {other} に替えて"):
             array_values(name, (1, 32, 32), None)
 
 
@@ -361,12 +361,12 @@ def test_array_values_errors() -> None:
     ----------
     None
     """
-    # 雛形, 入力の形, 正解の形と, 文に入る直し方
+    # テンプレート, 入力の形, 正解の形と, 文に入る直し方
     flat, line = "field_to_field_2d", "field_to_field_1d"
     cases = [
         (flat, (1, 32, 32), None, "正解の配列も選んで"),
-        (flat, (1, 32), (1, 32), f"雛形を {line} に替えて"),
-        (line, (1, 32, 32), (1, 32, 32), f"雛形を {flat} に替えて"),
+        (flat, (1, 32), (1, 32), f"テンプレートを {line} に替えて"),
+        (line, (1, 32, 32), (1, 32, 32), f"テンプレートを {flat} に替えて"),
         (flat, (1, 8, 8, 8), (1, 8, 8, 8), "断面ごとに 1 件に分けて"),
         (flat, (32,), (32,), "表の列として扱って"),
         (flat, (1, 32, 32), (1, 32), "チャンネルの軸の選び方を確認"),
@@ -390,19 +390,19 @@ def test_array_values_errors() -> None:
         assert text in message, (given, wanted, message)
         assert_screen_sentence(message)
 
-    # 件の軸の案内は, 軸が雛形より 1 つ多い形だけ
+    # 件の軸の案内は, 軸がテンプレートより 1 つ多い形だけ
     with pytest.raises(ValueError) as error:
         array_values(flat, (1, 32), (1, 32))
     assert COUNTED not in str(error.value)
 
-    # 数値の配列の雛形でない名前
-    with pytest.raises(KeyError, match="数値の配列の雛形ではありません"):
+    # 数値の配列のテンプレートでない名前
+    with pytest.raises(KeyError, match="数値の配列のテンプレートではありません"):
         array_values("denoise_audio", (1, 32), (1, 32))
 
 
 def test_array_axes_cover_templates() -> None:
     """
-    数値の配列の雛形の表が, 書き換える引数の表と合うことを確かめる関数
+    数値の配列のテンプレートの表が, 書き換える引数の表と合うことを確かめる関数
 
     Parameters
     ----------
