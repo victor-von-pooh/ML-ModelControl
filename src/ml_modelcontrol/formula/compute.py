@@ -2274,7 +2274,7 @@ def grouped(
     Returns
     ----------
     result: torch.Tensor
-        まとめた値 (値の無い番号は合計が 0, 最小と最大は無限大)
+        まとめた値 (値の無い番号は合計が 0, 最小は無限大, 最大はマイナスの無限大)
 
     Raises
     ----------
@@ -3337,8 +3337,8 @@ def camera_rays(image: Any, pose: Any, lens: Any, spots: Any = None) -> tuple:
     """
     写真の画素の真ん中を通る光線の, 始点と向きと, その画素の値を返す関数
 
-    カメラの位置の決まりは, ML-EDA が書き出す camera_pose と camera_intrinsics
-    と同じ
+    カメラの位置の決まりは ML-EDA の camera_pose (カメラから世界へ. 右 +X,
+    上 +Y, 前 -Z) と camera_intrinsics (幅と高さで割った値) と同じ
 
     Parameters
     ----------
@@ -3354,7 +3354,8 @@ def camera_rays(image: Any, pose: Any, lens: Any, spots: Any = None) -> tuple:
     Returns
     ----------
     rays: tuple
-        始点と向き (前の軸, 本数, 3) と, 画素の値 (前の軸, 本数, 色)
+        始点と向き (前の軸, 本数, 3) と, 画素の値 (前の軸, 本数, 色). 向きの
+        長さは 1 とは限らない
 
     Raises
     ----------

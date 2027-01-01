@@ -607,8 +607,8 @@ def write_periodic(
     Raises
     ----------
     ValueError
-        periodic と空間の大きさがそろわない場合と, 実数の格子でないものか 4
-        より小さい軸がある場合
+        periodic がそろわない場合, 空間の大きさがそろわない場合と, 実数の格子
+        でないものか 4 より小さい軸がある場合
     """
     for part in received:
         if not part.periodic:
@@ -705,8 +705,8 @@ def write_near(
     Raises
     ----------
     ValueError
-        near, periodic, 空間の大きさがそろわない場合と, 格子でないものがある
-        場合
+        near か periodic がそろわない場合, 空間の大きさがそろわない場合, 格子
+        でないものがある場合と, 端がつながる格子が near より小さい場合
     """
     near, periodic = received[0].near, received[0].periodic
     for part in received:

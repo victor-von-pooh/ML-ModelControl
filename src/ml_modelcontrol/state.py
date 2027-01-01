@@ -23,7 +23,8 @@ REPORT_KEYS = 50
 SKIP_NEW_SUFFIXES = ("num_batches_tracked",)
 
 
-# 読んでよいディレクトリと, 重みのファイルの大きさの上限の環境変数
+# 読んでよいディレクトリ (パスの区切りで並べる) と, 重みのファイルの大きさの
+# 上限の環境変数
 DIRS_ENV = "ML_MODELCONTROL_WEIGHTS_DIRS"
 MAX_BYTES_ENV = "ML_MODELCONTROL_WEIGHTS_MAX_BYTES"
 
@@ -385,7 +386,8 @@ def torch_load(path: Path, written: str) -> Any:
     ValueError
         テンソル以外の値 (任意のコードを動かせる値) を含む場合
     """
-    # 大きなファイルは mmap で読み, 読めないものは日本語のエラー
+    # 大きなファイルは mmap で読む. weights_only で読めないものは日本語のエラー
+    # にし, weights_only を外す案内はしない (任意のコードが動く道を開くため)
     try:
         try:
             loaded = torch.load(

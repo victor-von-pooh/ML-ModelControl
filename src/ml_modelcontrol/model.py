@@ -888,7 +888,7 @@ def build_model(
     fetch: bool = True
         外部の重みのライセンスを読むのにネットワークを使うか
     weights_dirs: Optional[list] = None
-        外部の重みを読んでよいディレクトリ (環境変数
+        外部の重みを読んでよいディレクトリ (base_dir と, 環境変数
         ML_MODELCONTROL_WEIGHTS_DIRS のものに加える)
     pretrained: bool = True
         部品の引数 (pretrained: true など) の学習済みの重みを読むか

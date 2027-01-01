@@ -966,7 +966,8 @@ def override_errors(params: Any) -> list[tuple[str, str]]:
     """
     学習済みの重みを名前とバージョン以外の所から読む引数のエラーを返す関数
 
-    それらの引数はライブラリの読み込みを通るので, 定義では外部の重み
+    それらの引数は weights_only の確認の外になり得る読み込みを通るので, 定義では
+    外部の重み
     (weights.path) で読む
 
     Parameters
