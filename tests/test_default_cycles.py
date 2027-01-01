@@ -21,7 +21,7 @@ WAVY = {"shape": [1], "kind": "coordinate", "low": 0, "high": 10,
 @pytest.mark.parametrize("extra", ["", *INPUTS])
 def test_every_companion(extra: str) -> None:
     """
-    上下する回数を書いた座標は, どの受け取るものと一緒でも, 出力が求めた形に
+    上下する回数を書いた座標はどの受け取るものと一緒でも, 出力が求めた形に
     なり, 全ての重みと入力に勾配が届く
 
     Parameters

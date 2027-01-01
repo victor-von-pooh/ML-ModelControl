@@ -1,6 +1,6 @@
 # 式が名前を引く所. 渡した値, モデル, 途中の量, 繰り返しを 1 つの名前の表で
 # 扱う. 途中の量は使うときに 1 回だけ計算し, at と繰り返しで値を替えたとき
-# は, 替えた名前に依る量だけを計算し直す
+# は替えた名前に依る量だけを計算し直す
 import ast
 import inspect
 import math
@@ -97,7 +97,7 @@ class Scope:
         self.skips = skips
 
         # 渡した値 (座標, 変数, データ, 決まっている値) を保存
-        # (名前の字は, 式を読んだときと同じ形にそろえる)
+        # (名前の字は式を読んだときと同じ形にそろえる)
         self.values = {}
         for name, value in values.items():
             name = normal_name(name)
@@ -165,13 +165,13 @@ class Scope:
                 return math.pi
             if name == PROGRESS:
                 raise FormulaError(
-                    f"{name} (学習の進み具合) は、決まっている値や始めの値のよ"
+                    f"{name} (学習の進み具合) は決まっている値や始めの値のよ"
                     "うに、学習の前に 1 回だけ計算する式では使えません。小さく"
                     "する式、測る式、そこで使う途中の量で使ってください。"
                 )
             if name == STEP and self.book.loops:
                 raise FormulaError(
-                    f"{name} は、繰り返しの中だけで使う歩の番号 (0 から) で"
+                    f"{name} は繰り返しの中だけで使う歩の番号 (0 から) で"
                     f"す。繰り返しの外では、at(…, {name}=0) のように番号を渡し"
                     "てください。"
                 )
@@ -284,7 +284,7 @@ class Scope:
             # の名前が同じ出力になり, 使わない出力が残る
             raise FormulaError(
                 f"モデル {model} の {name} がどの出力か決められません。"
-                f"{order + 1} 番目の出力は、名前の {value.names[order]} で選ん"
+                f"{order + 1} 番目の出力は名前の {value.names[order]} で選ん"
                 f"でいます。使える名前: {'、'.join(value.names)}。"
             )
         if order >= len(value):
@@ -666,8 +666,8 @@ class Scope:
         given, row = tensor_of(value), self[name].shape[1:]
         if plain and given.numel() != 1 and given.shape == (1, *row):
             raise FormulaError(
-                f"at の {name}= に渡した値は、1 歩だけの並び "
-                f"({shape_text(given)}) です。1 歩分の値は、{name}[-1:] でなく"
+                f"at の {name}= に渡した値は 1 歩だけの並び "
+                f"({shape_text(given)}) です。1 歩分の値は{name}[-1:] でなく"
                 f" {name}[-1] のように、番号を 1 つ書いて選んでください。"
             )
         if picked and plain and (given.numel() == 1 or given.shape == row):
@@ -1195,7 +1195,7 @@ def lone(value: Any, device: torch.device) -> torch.Tensor:
     Returns
     ----------
     column: torch.Tensor
-        (1, 1) の値. 整数の tensor は, 埋め込みに渡す番号なので形を変えない
+        (1, 1) の値. 整数の tensor は埋め込みに渡す番号なので形を変えない
     """
     if isinstance(value, torch.Tensor) and not is_measured(value):
         return value

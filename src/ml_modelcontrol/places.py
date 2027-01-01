@@ -13,7 +13,7 @@ from ml_modelcontrol.model import GraphModel
 # するより遅くならなかった大きさ. 値がこれより小さければ分けない
 LAYER_BYTES = 16 * 2 ** 20
 
-# 要素ごとに計算する部品. Dropout は, 評価の形なら値を変えない. 乱数を引く部品
+# 要素ごとに計算する部品. Dropout は評価の形なら値を変えない. 乱数を引く部品
 # (RReLU, op.Reparameterize など) は入れない
 ELEMENTWISE = (
     nn.CELU, nn.Dropout, nn.ELU, nn.GELU, nn.Hardshrink, nn.Hardsigmoid,
@@ -37,7 +37,7 @@ def is_placewise(module: nn.Module, ndim: int) -> bool:
     最後の軸のほかは 1 か所ごとに計算する部品かを返す関数
 
     ここに無い部品と, 引数によって軸が変わるのに最後の軸だと分からない部品は,
-    場所どうしで計算するとみなす. 自分で書いた部品は, 名前が同じでも種類が違うの
+    場所どうしで計算するとみなす. 自分で書いた部品は名前が同じでも種類が違うの
     で入らない
 
     Parameters

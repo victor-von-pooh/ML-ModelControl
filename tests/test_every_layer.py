@@ -187,7 +187,7 @@ def test_feature_units_match_summary(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str
 ) -> None:
     """
-    特徴の部品では, どの番号の値も, その番号を layer に書いた部品の summary と 1
+    特徴の部品ではどの番号の値も, その番号を layer に書いた部品の summary と 1
     ビットも違わず, 何件かずつに分けて計算しても件の順が変わらないことを確かめる
     関数
 
@@ -226,7 +226,7 @@ def test_feature_units_match_summary(
 
 def test_mask_leaves_out_padding(tmp_path: Path) -> None:
     """
-    文のモデルの部品では, 注意のマスクが 0 の位置を平均に入れないことを確かめる
+    文のモデルの部品では注意のマスクが 0 の位置を平均に入れないことを確かめる
     関数
 
     Parameters
@@ -255,8 +255,8 @@ def test_mask_leaves_out_padding(tmp_path: Path) -> None:
 
 def test_heads_are_left_out(tmp_path: Path) -> None:
     """
-    分類の頭が付いた部品では, 頭を除いた本体の層を返し, エンコーダーとデコーダーを
-    持つ部品では, エンコーダーの層を返すことを確かめる関数
+    分類の頭が付いた部品では頭を除いた本体の層を返し, エンコーダーとデコーダーを
+    持つ部品ではエンコーダーの層を返すことを確かめる関数
 
     Parameters
     ----------
@@ -466,7 +466,7 @@ def test_replaced_body_is_located_again(tmp_path: Path) -> None:
 
 def test_channels_are_found_in_any_unit(tmp_path: Path) -> None:
     """
-    特徴を最後の次元に並べる画像のモデルでは, 画像の部品でなくても, 全ての層を画
+    特徴を最後の次元に並べる画像のモデルでは画像の部品でなくても, 全ての層を画
     像の部品と同じ軸で平均することを確かめる関数
 
     Parameters
@@ -485,7 +485,7 @@ def test_channels_are_found_in_any_unit(tmp_path: Path) -> None:
     assert list(found) == list(wanted)
     assert all(torch.equal(found[key], wanted[key]) for key in wanted)
 
-    # 分類の頭を分けられないモデルは, 使える部品を案内する
+    # 分類の頭を分けられないモデルは使える部品を案内する
     module = build("hf.AutoModelForImageClassification", tmp_path,
                    pretrained=False, num_labels=2)
     with pytest.raises(LayerError, match="hf.AutoVisionModel"):
@@ -597,7 +597,7 @@ def test_wrong_inputs_stop_like_forward(tmp_path: Path) -> None:
 
 def test_text_encoders_are_used(tmp_path: Path) -> None:
     """
-    エンコーダーとデコーダーを持つ文のモデルは, 頭が無くてもエンコーダーの層を返
+    エンコーダーとデコーダーを持つ文のモデルは頭が無くてもエンコーダーの層を返
     し, 前の計算の控えと部品を持ち続けないことを確かめる関数
 
     Parameters

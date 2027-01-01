@@ -36,7 +36,7 @@ def require_complex(
     TypeError
         値が複素数でない場合と, 重みと型が違う場合
     """
-    # 実数の値は, 複素数にする 3 つの方法を案内
+    # 実数の値は複素数にする 3 つの方法を案内
     given = str(value.dtype).removeprefix("torch.")
     if not value.is_complex():
         raise TypeError(
@@ -47,7 +47,7 @@ def require_complex(
             "前に置くと、複素数にできます。"
         )
 
-    # 精度の違う複素数は, 重みの型に変換する方法を案内
+    # 精度の違う複素数は重みの型に変換する方法を案内
     if dtype is not None and value.dtype != dtype:
         wanted = str(dtype).removeprefix("torch.")
         raise TypeError(
@@ -141,7 +141,7 @@ def fill_zeros(value: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
     """
     ちょうど 0 の値を 1 に替えた複素数と, 0 だった所を返す関数
 
-    大きさと位相は, 値が 0 の所では微分が決まらない. 0 のまま計算すると, 出力
+    大きさと位相は値が 0 の所では微分が決まらない. 0 のまま計算すると, 出力
     を 2 回微分する式を学ぶときに, 重みの勾配が nan か無限大になる. 1 に替えて
     計算し, 0 だった所の結果を定数に戻せば, そこからは勾配が流れない
 

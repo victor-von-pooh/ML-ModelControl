@@ -127,7 +127,7 @@ def test_same_rule_on_other_sizes(sizes: tuple[int, ...]) -> None:
 
 def test_ring_moves_together() -> None:
     """
-    端がつながる格子では, 入力をずらすと出力も同じだけずれる. 複数の格子を受け
+    端がつながる格子では入力をずらすと出力も同じだけずれる. 複数の格子を受け
     取り, 書き出したコードも同じ値を出す
     """
     marks = {"near": 2, "periodic": True}
@@ -173,7 +173,7 @@ def test_ring_moves_together() -> None:
 ])
 def test_refused(inputs: dict, outputs: dict, words: str) -> None:
     """
-    組めない書き方は, 理由と直し方の文で断る
+    組めない書き方は理由と直し方の文で断る
 
     Parameters
     ----------

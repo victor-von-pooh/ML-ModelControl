@@ -1,5 +1,5 @@
 # 公開のモデル (Hugging Face) の部品を, 配布元に届かない PC でも組み立てられるよ
-# うにする部分. 部品は, 学習した重みを後から読むときも, 層の数や前処理の決まりを
+# うにする部分. 部品は学習した重みを後から読むときも, 層の数や前処理の決まりを
 # 配布元の設定のファイルから読む. そのファイルを定義の隣に写しておき, 組み立てる
 # ときに先に見る
 import contextvars
@@ -20,7 +20,7 @@ PLACE, INDEX = "hub_settings", "index.json"
 # 一覧の形のバージョン
 INDEX_FORMAT_VERSION = 1
 
-# 写すファイル. config.json は, どの部品も読む. 残りは, 画像と音の値の直し方と,
+# 写すファイル. config.json はどの部品も読む. 残りは画像と音の値の直し方と,
 # 文 1 つを 1 つの数の並びにまとめる方法で, 配布元にあるときだけ写す
 CONFIG = "config.json"
 FILES = (CONFIG, "preprocessor_config.json", "processor_config.json",
@@ -254,7 +254,7 @@ def read_index(place: Path) -> list[dict]:
     version = index.get("format_version")
     if version != INDEX_FORMAT_VERSION:
         raise ValueError(
-            f"公開のモデルの設定の一覧 ({path}) は、この ML-ModelControl では"
+            f"公開のモデルの設定の一覧 ({path}) はこの ML-ModelControl では"
             f"読めない形 (バージョン {version}) です。ML-ModelControl を新しく"
             "してください。"
         )
@@ -321,7 +321,7 @@ def build_unit(unit: UnitSpec, params: dict[str, Any]) -> nn.Module:
     if row is None:
         return unit.builder(**params)
 
-    # 部品には写したフォルダを渡し, 画面に出る名前は, 配布元の名前に戻す
+    # 部品には写したフォルダを渡し, 画面に出る名前は配布元の名前に戻す
     folder = str(reading.place / Path(row["folder"]).name)
     try:
         module = unit.builder(**{**params, "model_name": folder})

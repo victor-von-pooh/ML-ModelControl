@@ -170,7 +170,7 @@ def test_port_of_places() -> None:
     assert lead_port(nn.Identity(), ["input_ids", "attention_mask"]) == (
         "input_ids"
     )
-    # 文を作るモデルでは, デコーダーの入力の位置
+    # 文を作るモデルではデコーダーの入力の位置
     assert lead_port(nn.Identity(), ["input_ids", "decoder_input_ids"]) == (
         "decoder_input_ids"
     )
@@ -179,7 +179,7 @@ def test_port_of_places() -> None:
 
 def test_axes_of_two_inputs() -> None:
     """
-    2 つの入力を合わせる部品では, 同じ位置に並ぶ軸が, どちらの入力とも対応するこ
+    2 つの入力を合わせる部品では同じ位置に並ぶ軸が, どちらの入力とも対応するこ
     とを確かめる関数
 
     Parameters
@@ -193,7 +193,7 @@ def test_axes_of_two_inputs() -> None:
     axes = AxisMap(COUNT)
     left = axes.given(torch.zeros(3, 4, 5))
 
-    # 足りない軸は後ろからそろえる. 大きさ 1 の軸は, 並びに関係しない
+    # 足りない軸は後ろからそろえる. 大きさ 1 の軸は並びに関係しない
     right = axes.given(torch.zeros(4, 1))
     found = axes.output(ops.Add(), {"xs": [left, right]},
                         torch.zeros(3, 4, 5))
@@ -201,7 +201,7 @@ def test_axes_of_two_inputs() -> None:
     assert drawn(found, right) == "-0-"
     assert found.lines[2] is left.lines[2]
 
-    # 合流した後のマスクは, どちらの入力にも使う. 入力の片方だけのマスクは, もう片
+    # 合流した後のマスクはどちらの入力にも使う. 入力の片方だけのマスクはもう片
     # 方には使わない
     mask = torch.arange(4) < torch.tensor([[4], [2], [1]])
     attach(right.lines[0], mask)
@@ -358,7 +358,7 @@ def test_merged_axes_come_back(count: int) -> None:
 
 def test_items_are_not_guessed() -> None:
     """
-    件の軸は, 並べ直した後でも 1 つに決まるときだけ見つけ, 大きさが件数と同じだ
+    件の軸は並べ直した後でも 1 つに決まるときだけ見つけ, 大きさが件数と同じだ
     けの軸を件とみなさないことを確かめる関数
 
     Parameters
@@ -399,7 +399,7 @@ def test_items_are_not_guessed() -> None:
     assert merged.lines[0].mixed
     assert axes.items not in axes.lost([turned], (3, 12)).lines
 
-    # 件と関係の無い値からは, 件数と同じ大きさでも件とみなさない
+    # 件と関係の無い値からは件数と同じ大きさでも件とみなさない
     free = axes.given(torch.zeros(4, 5))
     assert axes.items not in axes.lost([free], (3, 5)).lines
 
@@ -422,7 +422,7 @@ def test_masks_follow_lines() -> None:
     after, longer = line_from([first], True), line_from([first], False)
     last = line_from([longer], True)
 
-    # 全ての位置を使うマスクは, 無いのと同じ
+    # 全ての位置を使うマスクは無いのと同じ
     attach(after, torch.ones(3, 4, dtype=torch.bool))
     assert padding_of(first) == (None, True)
     mask = torch.arange(4) < torch.tensor([[4], [2], [1]])
@@ -433,7 +433,7 @@ def test_masks_follow_lines() -> None:
         assert padding_of(line) == (None, False)
     assert padding_of(axes.items) == (None, True)
 
-    # 長さの変わった後の値に付いたマスクは, その値だけに使う
+    # 長さの変わった後の値に付いたマスクはその値だけに使う
     short = mask[:, :2]
     attach(last, short)
     assert padding_of(longer)[0] is short and padding_of(first)[0] is mask
@@ -494,7 +494,7 @@ def test_padding_of_unknown_place_is_kept_out() -> None:
         assert padding_of(both) == (None, False)
         assert padding_of(near)[0] is mask
 
-        # 合流した先に付いたマスクは, 同じ長さの違うマスクだけがあるのでなければ,
+        # 合流した先に付いたマスクは同じ長さの違うマスクだけがあるのでなければ,
         # 両方の余白を表す
         after = line_from([both], True)
         attach(after, mask.clone())

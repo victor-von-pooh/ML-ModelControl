@@ -176,7 +176,7 @@ CLASS_NOTES: dict[str, dict] = {
     "einops.Rearrange": {
         "description": (
             "式で次元を並べ替える (例: 'b c h w -> b (h w) c')。式の中の "
-            "大きさは、一覧に無い引数 (h=2 など) で渡す"
+            "大きさは一覧に無い引数 (h=2 など) で渡す"
         )
     },
     "einops.Reduce": {
@@ -388,7 +388,7 @@ def register_class(
         )
     if any(port.name.endswith("_dict") for port in inputs):
         spec.available = False
-        spec.reason = "辞書の入力は、今は定義からつなげません。"
+        spec.reason = "辞書の入力は今は定義からつなげません。"
     if name in UNAVAILABLE_CLASSES:
         spec.available = False
         spec.reason = UNAVAILABLE_CLASSES[name]

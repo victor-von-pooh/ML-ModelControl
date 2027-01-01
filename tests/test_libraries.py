@@ -120,7 +120,7 @@ def test_library_units(
     ----------
     None
     """
-    # ライブラリが無い場合は, 入れ方の案内付きの使えない部品
+    # ライブラリが無い場合は入れ方の案内付きの使えない部品
     if not has_module(package):
         spec = get_unit(unit)
         assert not spec.available
@@ -195,7 +195,7 @@ def test_library_listing() -> None:
 
 def test_offline_values_in_infer() -> None:
     """
-    形の推定では, 学習済みの重みを読む引数を読まない値に置き換え, 組み立て
+    形の推定では学習済みの重みを読む引数を読まない値に置き換え, 組み立て
     では書いた値のまま使うことを確かめる関数
 
     Parameters
@@ -253,7 +253,7 @@ def test_offline_values_in_infer() -> None:
 
 def test_needs_object() -> None:
     """
-    テンソルか値のどちらでも渡せる引数は, 定義から作れるものとすることを
+    テンソルか値のどちらでも渡せる引数は定義から作れるものとすることを
     確かめる関数
 
     Parameters
@@ -710,7 +710,7 @@ def test_huggingface_audio_frames_unit(tmp_path: Path) -> None:
 
     頭の無い学習済みのモデル (wav2vec2-base など) に頭を新しく作る使い方が
     主になるので, 本体の重みは保存したものを読み, 頭だけが新しいことも
-    確かめる. 刻みごとの分類の頭を持つ保存したモデルは, クラスの数を変える
+    確かめる. 刻みごとの分類の頭を持つ保存したモデルはクラスの数を変える
     ときに ignore_mismatched_sizes で頭を作り直す
 
     Parameters
@@ -1195,7 +1195,7 @@ def test_huggingface_legacy_weights(
     assert model.weights_file is not None
     monkeypatch.setattr(constants, "HF_HUB_OFFLINE", False)
 
-    # 読み直さなかったモデルは, 読んだファイルを残さない
+    # 読み直さなかったモデルは読んだファイルを残さない
     assert HuggingFaceModel(
         "AutoModelForSeq2SeqLM", str(saved)
     ).weights_file is None
@@ -1228,7 +1228,7 @@ def test_huggingface_legacy_weights(
             "AutoModelForSeq2SeqLM", "org/old", local_files_only=True
         )
 
-    # ネットワークを使ってよいときは, 今の main から作ったボットの PR を
+    # ネットワークを使ってよいときは今の main から作ったボットの PR を
     # Hub で探す (他の利用者の PR と, 古い main から作った PR は使わない)
     class Pull:
         def __init__(self, author: str, number: int) -> None:
@@ -1278,7 +1278,7 @@ def test_huggingface_legacy_weights(
         def list_repo_commits(self, *args: Any, **kwargs: Any) -> list:
             raise ConnectionError("no route")
 
-    # Hub につながらないときは, キャッシュの 1 つだけの変換した重みを使う
+    # Hub につながらないときはキャッシュの 1 つだけの変換した重みを使う
     monkeypatch.setattr(hub, "HfApi", Broken)
     model = HuggingFaceModel("AutoModelForSeq2SeqLM", "org/old")
     assert model.weights_file == str(

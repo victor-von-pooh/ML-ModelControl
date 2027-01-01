@@ -293,7 +293,7 @@ def test_other_settings(tmp_path: Path) -> None:
 @pytest.mark.parametrize(("setting", "extra", "message"), [
     ({"pooling_mode_mean_tokens": True}, "Dense", "Dense という層を通す"),
     ({"pooling_mode_mean_sqrt_len_tokens": True}, "Normalize",
-     "まとめ方 .mean_sqrt_len. は、この部品では計算できません"),
+     "まとめ方 .mean_sqrt_len. はこの部品では計算できません"),
     ({"pooling_mode_mean_tokens": True, "pooling_mode_max_tokens": True},
      "Normalize", "まとめ方 .mean、max. は"),
     ({}, "Normalize", "まとめ方 .記載なし. は")
@@ -465,7 +465,7 @@ def test_settings_from_the_hub(
 ) -> None:
     """
     まとめ方の設定が配布元に無いと分かっているモデルは単語の平均にし, あるかを確
-    認できないときは, 平均とみなさずに止まることを確かめる関数
+    認できないときは平均とみなさずに止まることを確かめる関数
 
     Parameters
     ----------

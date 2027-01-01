@@ -109,7 +109,7 @@ def compare_seen(seen: Mapping, values: torch.Tensor) -> SeenGap:
     seen: Mapping
         定義の inputs の seen
     values: torch.Tensor
-        先頭の軸に件を並べた値. 空と無限大は, 渡す前に除いておく
+        先頭の軸に件を並べた値. 空と無限大は渡す前に除いておく
 
     Returns
     ----------

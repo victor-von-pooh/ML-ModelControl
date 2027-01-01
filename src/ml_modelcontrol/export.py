@@ -58,7 +58,7 @@ def path_code(base: str, path: list, keyed: bool) -> str:
     code: str
         lstm[1][0], bert.get('pooler_output'),
         _pick(_pick(stats, 'max'), 'indices') のような式. 型の分からない値の
-        名前は, 組み立てたモデルと同じく辞書ならキー, それ以外は属性で
+        名前は組み立てたモデルと同じく辞書ならキー, それ以外は属性で
         取り出す _pick を使う
     """
     code = base
@@ -128,7 +128,7 @@ def export_python(
 
     部品は self.nodes (nn.ModuleDict) に持つので, state_dict のキーは
     build_model で組み立てたモデルと同じになる. 書き出すのは forward だけで,
-    GraphModel の compute は無い. 自作の部品は, 登録したクラスのモジュール
+    GraphModel の compute は無い. 自作の部品は登録したクラスのモジュール
     から import する行を書く
 
     Parameters
@@ -143,7 +143,7 @@ def export_python(
         このライブラリを入れなくても動くコードにするか. 演算 (op.Add など)
         と Hugging Face の部品のクラスの定義をコードに書き写す. False の
         場合は ml_modelcontrol から読み込む. 外部のライブラリ (PyTorch
-        Geometric, timm など) の部品は, どちらでもそのライブラリから読み込む
+        Geometric, timm など) の部品はどちらでもそのライブラリから読み込む
 
     Returns
     ----------
@@ -156,7 +156,7 @@ def export_python(
         定義にエラーがある場合
     ValueError
         定義のファイルを読めない場合 (load_spec と同じ) と, 書き出せない
-        場合. 書き出せないのは, 関数の中か実行したスクリプトで定義した
+        場合. 書き出せないのは関数の中か実行したスクリプトで定義した
         自作の部品がある場合, 書き出すコードの中で名前が重なる場合, 式でつない
         だモデルの定義の場合など
     OSError
@@ -188,7 +188,7 @@ def export_python(
             )
 
     # 読み込むモジュールと, 名前の重なりの確認
-    # (同じ名前の別のクラスは, クラスをまたいでも確認)
+    # (同じ名前の別のクラスはクラスをまたいでも確認)
     imports = ["from torch import nn"]
     imported: dict[str, str] = {"nn": "torch.nn"}
     for _, graph, graph_analysis in graphs:
@@ -419,7 +419,7 @@ def copy_own_classes(
     overlap = used & set(class_names)
     if overlap:
         raise ValueError(
-            f"クラスの名前 {sorted(overlap)} は、コピーした部品のクラスが使う"
+            f"クラスの名前 {sorted(overlap)} はコピーした部品のクラスが使う"
             "名前と重なるので使えません。"
         )
 

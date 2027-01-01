@@ -238,7 +238,7 @@ QUANTIZE_UNITS: list[tuple[type, str, list[PortSpec], dict[str, Any]]] = [
     (
         FSQ,
         "連続の値の符号を丸めて、番号の列にする (Finite Scalar Quantization。"
-        "丸めの勾配は、そのまま手前の層に流す)",
+        "丸めの勾配はそのまま手前の層に流す)",
         [
             PortSpec("codes", "丸めた符号 (入力と同じ形)", path=[0]),
             PortSpec("tokens", "符号の番号 (dim の次元を除いた形の整数)",

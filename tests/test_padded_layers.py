@@ -48,7 +48,7 @@ def outputs_of(model: nn.Module, *args: torch.Tensor) -> dict[str, Any]:
             lambda _, given, value, name=name: values.update({name: value})
         ) for name, node in model.nodes.items()
     ]
-    # 目印のある部品は, 余白の値を 0 にしない計算を使う
+    # 目印のある部品は余白の値を 0 にしない計算を使う
     with torch.no_grad():
         model(*args)
     for mark in marks:
@@ -100,7 +100,7 @@ def near(found: torch.Tensor, wanted: torch.Tensor) -> None:
 @pytest.mark.parametrize("stacked", [True, False])
 def test_two_masks_are_not_mixed(stacked: bool) -> None:
     """
-    エンコーダーとデコーダーのあるモデルでは, 長さが同じでも, それぞれの余白だけ
+    エンコーダーとデコーダーのあるモデルでは長さが同じでも, それぞれの余白だけ
     を除くことを確かめる関数. マスクを使う部品より前に計算した値も同じ
 
     Parameters
@@ -196,7 +196,7 @@ def test_other_values_keep_their_places() -> None:
 def test_mask_moves_with_the_axis() -> None:
     """
     軸を入れ替えた後も, 位置の軸だけにマスクを使うことと, 長さが変わって余白の位
-    置が分からなくなった値は, 理由を付けて除くことを確かめる関数
+    置が分からなくなった値は理由を付けて除くことを確かめる関数
 
     Parameters
     ----------
@@ -215,7 +215,7 @@ def test_mask_moves_with_the_axis() -> None:
         "turn": ("op.Transpose", {"dim0": 1, "dim1": 2}, "attention:output"),
         "same": ("nn.Conv1d", {"in_channels": 8, "out_channels": 6,
                                "kernel_size": 3, "padding": 1}, "turn"),
-        # 特徴を位置の順に混ぜる部品. 出力の位置の軸は, 元の特徴の軸
+        # 特徴を位置の順に混ぜる部品. 出力の位置の軸は元の特徴の軸
         "mix": ("nn.Linear", {"in_features": 6, "out_features": 6}, "same"),
         "short": ("nn.Conv1d", {"in_channels": 6, "out_channels": 5,
                                 "kernel_size": 3}, "same"),
@@ -294,7 +294,7 @@ def test_mask_only_for_memory() -> None:
 @pytest.mark.parametrize("how", ["concat", "flat", "add"])
 def test_mask_stays_in_its_branch(how: str) -> None:
     """
-    余白の無い並びと, 余白のある文を後で合わせるモデルでは, 合わせる前の値にもう片
+    余白の無い並びと, 余白のある文を後で合わせるモデルでは合わせる前の値にもう片
     方のマスクを使わないことを確かめる関数
 
     Parameters
@@ -373,7 +373,7 @@ def test_two_masked_texts_are_added() -> None:
 
 def test_shortened_text_joins_a_masked_text() -> None:
     """
-    余白のある文を短くしてから, 別の余白のある文に足した値は, 残った余白の位置が分
+    余白のある文を短くしてから, 別の余白のある文に足した値は残った余白の位置が分
     からないので取り出さず, 足す前の値は取り出すことを確かめる関数
 
     Parameters
@@ -450,7 +450,7 @@ def test_padding_told_only_by_another_branch() -> None:
 
 def test_attention_weights_as_output() -> None:
     """
-    注意の重みも出力するモデルでも, 注意を向ける側の値からは, 向けられる側の余白を
+    注意の重みも出力するモデルでも, 注意を向ける側の値からは向けられる側の余白を
     除かないことを確かめる関数
 
     Parameters
@@ -582,7 +582,7 @@ def test_item_of_only_padding_stops() -> None:
     }, "attention:output")
     ids = IDS.clone()
     ids[2] = 0
-    with pytest.raises(ValueError, match="3 件目は、全ての位置が余白"):
+    with pytest.raises(ValueError, match="3 件目は全ての位置が余白"):
         model_layers(model, ids)
     with pytest.raises(ValueError, match="^全ての位置が余白"):
         model_layers(model, ids[2:3])
@@ -663,7 +663,7 @@ def test_mask_of_text_features(tmp_path: Path) -> None:
 
 def test_exit_of_headed_model(tmp_path: Path) -> None:
     """
-    分類の頭の付いた公開のモデルでは, 中の層の後に, 頭の値も並ぶことを確かめる関
+    分類の頭の付いた公開のモデルでは中の層の後に, 頭の値も並ぶことを確かめる関
     数
 
     Parameters

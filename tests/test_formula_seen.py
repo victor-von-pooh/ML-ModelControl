@@ -74,7 +74,7 @@ def test_new_items_are_inside_and_other_units_are_outside(
     assert gap.outside.shape == gap.ratios.shape == (10_000,)
     assert gap.outside.double().mean() < 0.002 and gap.shift is None
 
-    # 単位が違う値は, 1 件ずつでも, 全体としても見分ける
+    # 単位が違う値は1 件ずつでも, 全体としても見分ける
     for scale in (10, 0.1, 1000):
         gap = compare_seen(seen, values * scale)
         assert gap.outside.all()

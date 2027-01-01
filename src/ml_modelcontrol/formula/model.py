@@ -101,7 +101,7 @@ class FormulaModel(nn.Module):
             set(values) != set(self.input_names)
         ):
             raise TypeError(
-                "渡す値は、"
+                "渡す値は"
                 f"{'、'.join(self.input_names) or '無し'} にしてください "
                 f"(今は {'、'.join([*values]) or '無し'} の "
                 f"{len(args) + len(kwargs)} つ)。"
@@ -161,7 +161,7 @@ class FormulaModel(nn.Module):
             *values.values(), *self.parameters(), *self.buffers()
         ] if isinstance(value, torch.Tensor)), None)
 
-        # 式の中の微分は, 外で勾配を切っていても計算 (外で切っていれば, 式の値
+        # 式の中の微分は外で勾配を切っていても計算 (外で切っていれば, 式の値
         # の勾配は残さない)
         tracked = torch.is_grad_enabled()
         sloped = bool(self.book.slopes)

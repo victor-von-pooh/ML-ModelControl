@@ -120,7 +120,7 @@ REASONS = (
      "値の形が合いません。"),
     ("division|modulo|negative power", "0 で割っています。"),
     ("more than 1 value per channel",
-     "BatchNorm のあるモデルは、1 件だけでは計算できません。1 か所での値は、"
+     "BatchNorm のあるモデルは 1 件だけでは計算できません。1 か所での値は"
      "at(u, x=0) のように書いてください。"),
     ("'(int|float|complex)' object|not (int|float|complex)$|"
      "unsupported operand",
@@ -129,7 +129,7 @@ REASONS = (
 
 
 class ShapeError(ValueError):
-    # 渡した値の形か中身が, 計算に合わないエラー (文は, そのまま画面に出す)
+    # 渡した値の形か中身が, 計算に合わないエラー (文はそのまま画面に出す)
     pass
 
 
@@ -444,7 +444,7 @@ def together(*values: Any) -> list[torch.Tensor]:
     Returns
     ----------
     tensors: list[torch.Tensor]
-        そろえた値. 数は, 並べた tensor のデバイスと型に合わせる
+        そろえた値. 数は並べた tensor のデバイスと型に合わせる
     """
     check_spread(*values)
     given = [tensor_of(value) for value in values
@@ -495,7 +495,7 @@ def shapes_text(tree: ast.AST, scope: "Scope") -> str:
         例: (x の形は 3 × 2). まだ計算していない途中の量は含まない
     """
     names = [node.id for node in ast.walk(tree) if isinstance(node, ast.Name)]
-    # 括弧なしで書いたモデルは, 渡す値の形を添える
+    # 括弧なしで書いたモデルは渡す値の形を添える
     book = scope.book
     for name in list(names):
         names.extend(book.models.get(book.outputs.get(name, name), ()))
@@ -595,7 +595,7 @@ def all_hold(flags: torch.Tensor) -> bool:
     except RuntimeError:
         # torch.vmap の中では値を見て分けられない. 値が 1 つの表から, 成り立た
         # ない所だけ 1 番を引き, 番号が無いエラーになるかで見分ける. GPU では
-        # エラーが後から届くので, CPU で引く. PyTorch 2.2 は, 並びでない番号を
+        # エラーが後から届くので, CPU で引く. PyTorch 2.2 は並びでない番号を
         # まとめて引けないので, 並びに直す
         table = torch.zeros(1)
         try:
@@ -747,7 +747,7 @@ def derivative(value: Any, *places: torch.Tensor) -> torch.Tensor:
     """
     式を座標で微分する関数
 
-    1 件ごとの値は, その件の座標だけで決まるとみなす (点を並べて計算する
+    1 件ごとの値はその件の座標だけで決まるとみなす (点を並べて計算する
     モデルの出力がこれに当たる)
 
     Parameters
@@ -788,13 +788,13 @@ def derivative(value: Any, *places: torch.Tensor) -> torch.Tensor:
             slope.numel() != count or len(slope) != count
         ):
             raise FormulaError(
-                "d で微分できるのは、1 つの数か、1 件に 1 つの値だけです "
+                "d で微分できるのは 1 つの数か、1 件に 1 つの値だけです "
                 f"(微分する値の形は {shape_text(slope)}、座標の形は "
                 f"{shape_text(place)})。"
                 + ("d(d(u, p)[:, 0:1], p)" if index else "d(u[:, 0:1], x)")
                 + " のように、列を 1 つ選んでから微分してください。"
             )
-        # 複素数の値は, 実部と虚部を別々に微分
+        # 複素数の値は実部と虚部を別々に微分
         slope = (
             torch.complex(slope_of(slope.real, place),
                           slope_of(slope.imag, place))
@@ -1281,7 +1281,7 @@ def check_clouds(name: str, first: Any, second: Any) -> None:
                   for points in (first, second)]
         raise FormulaError(
             f"{name} に渡した 2 つの点の集まりで、件の数がそろいません "
-            f"({shapes[0]} と {shapes[1]})。形は、件 × 点の数 × 次元 の順にし"
+            f"({shapes[0]} と {shapes[1]})。形は件 × 点の数 × 次元 の順にし"
             "てください。"
         ) from error
     if max(first.ndim, second.ndim) > 2 and (
@@ -1301,7 +1301,7 @@ def distances(
     点どうしの距離を計算する関数
 
     最後の 2 つの軸だけを点の数と次元とみなし, その前の軸 (件) ごとに計算する.
-    軸が 2 つの点の集まりは, 点の数が件の数と同じでも, 全ての件で同じ 1 つの
+    軸が 2 つの点の集まりは点の数が件の数と同じでも, 全ての件で同じ 1 つの
     集まりとみなす
 
     Parameters
@@ -1361,7 +1361,7 @@ def nearest_gaps(
     gaps: tuple[torch.Tensor, torch.Tensor]
         first の点からと, second の点からの, 距離の 2 乗 (件, 点の数)
     """
-    # 探すのは勾配の無い実数で行う. 複素数は, 実部と虚部を並べると距離が同じ
+    # 探すのは勾配の無い実数で行う. 複素数は実部と虚部を並べると距離が同じ
     kind = torch.promote_types(torch.promote_types(first.dtype, second.dtype),
                                torch.float32)
     plain = [points.detach().to(kind) for points in (first, second)]
@@ -1414,7 +1414,7 @@ def chamfer(first: Any, second: Any) -> torch.Tensor:
         table = distances(first, second, "chamfer") ** 2
         return table.amin(1).mean() + table.amin(0).mean()
 
-    # 件ごとの集まりは, 件の軸を 1 つにまとめ, 1 件ずつ一番近い点を探す
+    # 件ごとの集まりは件の軸を 1 つにまとめ, 1 件ずつ一番近い点を探す
     check_count("chamfer", first.shape[-2], second.shape[-2])
     items = torch.broadcast_shapes(first.shape[:-2], second.shape[:-2])
     clouds = [points.expand(*items, *points.shape[-2:]).flatten(0, -3)
@@ -1572,7 +1572,7 @@ def divergence(
     logits: Any
         モデルの logits
     counted: Any = None
-        数える位置 (0 の位置は数えない). 形は, logits の最後の軸を除いたもの.
+        数える位置 (0 の位置は数えない). 形は logits の最後の軸を除いたもの.
         None なら全て数える
 
     Returns
@@ -1891,7 +1891,7 @@ def reshape(
              if not (isinstance(size, (int, float)) and size == -1)]
     count = math.prod(fixed)
     if len(open_places) > 1:
-        raise FormulaError("reshape の -1 は、1 か所だけに書いてください。")
+        raise FormulaError("reshape の -1 は 1 か所だけに書いてください。")
     if tensor.numel() % count or (
         not open_places and count != tensor.numel()
     ):
@@ -1921,7 +1921,7 @@ def alike(
     Returns
     ----------
     tensors: list[torch.Tensor]
-        同じ種類の tensor. 数は, 並べた tensor の種類に合わせる
+        同じ種類の tensor. 数は並べた tensor の種類に合わせる
     """
     kinds = [value.dtype for value in values
              if isinstance(value, torch.Tensor)]
@@ -1967,9 +1967,9 @@ def join(
     first = tensors[0]
     if any(not item.ndim or item.ndim != first.ndim for item in tensors):
         raise FormulaError(
-            "cat でつなぐ値は、軸の数をそろえてください "
+            "cat でつなぐ値は軸の数をそろえてください "
             f"({'、'.join(map(shape_text, tensors))})。1 つの数と、新しい軸に"
-            "並べる値は、[a, b] と書きます。"
+            "並べる値は[a, b] と書きます。"
         )
     if -first.ndim <= axis < first.ndim and any(
         without_axis(item, axis) != without_axis(first, axis)
@@ -2291,7 +2291,7 @@ def grouped(
     Returns
     ----------
     result: torch.Tensor
-        まとめた値. 値の無い番号は, 合計が 0, 最小が無限大, 最大がマイナスの
+        まとめた値. 値の無い番号は合計が 0, 最小が無限大, 最大がマイナスの
         無限大 (整数では, 最も大きい整数と最も小さい整数)
 
     Raises
@@ -2378,7 +2378,7 @@ def slot_count(name: str, count: Any) -> tuple[int, str]:
     """
     if isinstance(count, torch.Tensor) and count.ndim:
         found = len(count), (
-            f"番号の数は、3 つ目に書いた並びの長さ ({len(count)}) です。"
+            f"番号の数は 3 つ目に書いた並びの長さ ({len(count)}) です。"
         )
         return found
     plain = count.item() if isinstance(count, torch.Tensor) else count
@@ -2411,7 +2411,7 @@ def put(value: Any, index: Any, new: Any) -> torch.Tensor:
     Returns
     ----------
     result: torch.Tensor
-        替えた値. 勾配は, 替えない所は元の値へ, 替えた所は入れた値へ流れる
+        替えた値. 勾配は替えない所は元の値へ, 替えた所は入れた値へ流れる
 
     Raises
     ----------
@@ -2536,7 +2536,7 @@ def order_of(value: Any, dim: Any = None) -> torch.Tensor:
     Returns
     ----------
     result: torch.Tensor
-        番号 (同じ値は, 前にある方が先)
+        番号 (同じ値は前にある方が先)
     """
     check_order(value)
     result = torch.argsort(
@@ -2713,11 +2713,11 @@ def solution(
     if left.ndim < 2 or left.shape[-1] != left.shape[-2]:
         raise ShapeError(
             "solve(A, b) の A には、行と列の数が同じ表を渡してください。違うと"
-            "きは、lstsq(A, b) で A @ x と b の差の 2 乗の合計が最小の x を求"
+            "きは lstsq(A, b) で A @ x と b の差の 2 乗の合計が最小の x を求"
             "められます。"
         )
     columns, single = columns_of(("solve", "A", "b"), left, right)
-    # 右の値の丸めの誤差は, 条件数が大きくても答えにほとんど響かないので見ない
+    # 右の値の丸めの誤差は条件数が大きくても答えにほとんど響かないので見ない
     limit = SOLVABLE / torch.finfo(left.dtype).eps
     result = solved(
         *widened(left, columns), limit,
@@ -2835,7 +2835,7 @@ def columns_of(
         listed = ", ".join(map(str, shape[1:]))
         axes = ", ".join([":"] * target.ndim)
         raise ShapeError(
-            f"{right} の形 {shape_text(target)} は、{left} の表ごとに 1 つず"
+            f"{right} の形 {shape_text(target)} は{left} の表ごとに 1 つず"
             f"つの並びとも、どの {left} にも使う {rows} 行の表とも読めます。1 "
             f"つずつの並びなら {name}({left}, reshape({right}, -1, {listed}, "
             f"1))[{axes}, 0]、どの {left} にも使う表なら {name}({left}, "
@@ -3003,7 +3003,7 @@ def condition_numbers(matrix: torch.Tensor) -> torch.Tensor:
     """
     行列の要素の丸めの誤差が, 解の誤差に何倍になって現れるかの目安を返す関数
 
-    普通の条件数は, 単位の違う行や列があるだけで大きくなる. こうした違いは解け
+    普通の条件数は単位の違う行や列があるだけで大きくなる. こうした違いは解け
     るかに関わらないので, 行と列の大きさに依らない形 (|A の逆行列| @ |A|) で計
     算する
 
@@ -3071,7 +3071,7 @@ def contracted(subscripts: str, *values: Any) -> torch.Tensor:
                 )
 
     # 左から 2 つずつ掛けていくので, 途中に残る軸の大きさも数える. 件数のよう
-    # に全ての値にある軸は, 掛けても増えないので数えない
+    # に全ての値にある軸は掛けても増えないので数えない
     waiting = terms.split(",")
     shared = set(waiting[0]).intersection(*waiting)
     names = set(waiting.pop(0))
@@ -3098,7 +3098,7 @@ def convolution(
         いくつでもよい. チャンネルを混ぜるときは (件数, チャンネル, 場所…)
     weight: Any
         (長さ), (縦, 横), (奥行き, 縦, 横) のどれかのフィルタか, (出すチャン
-        ネル, 入れるチャンネル, 場所…) の重み. 3 つの軸の重みは, 値の軸が 3
+        ネル, 入れるチャンネル, 場所…) の重み. 3 つの軸の重みは値の軸が 3
         つなら (出すチャンネル, 入れるチャンネル, 長さ), 4 つ以上なら立体の
         フィルタとみなす
     stride: Any = None
@@ -3122,7 +3122,7 @@ def convolution(
         raise FormulaError("conv の x と w には、軸のある値を渡してください。")
     # 整数は小数にしてから, 種類をそろえる
     signal, kernel = alike((tensor_of(value), tensor_of(weight)), value.device)
-    # 軸が 3 つの重みは, 長さの並びを混ぜる重みと立体のフィルタの 2 通りに読め
+    # 軸が 3 つの重みは長さの並びを混ぜる重みと立体のフィルタの 2 通りに読め
     # る. 長さの並びの x は必ず 3 つの軸なので, x の軸の数で見分ける (大きさで
     # 見分けると, チャンネルの数の書き間違いが, 別の計算になって黙って進む)
     mixes = kernel.ndim > 3 or kernel.ndim == 3 and signal.ndim <= 3
@@ -3162,7 +3162,7 @@ def convolution(
     check_count("conv", *lead[1:], *places)
     check_count("conv", *(kernel.shape[:1] if mixes else lead[1:]), *spots)
 
-    # フィルタは, 前の軸を件にまとめて掛け, 終わりに戻す
+    # フィルタは前の軸を件にまとめて掛け, 終わりに戻す
     if not mixes:
         signal = signal.reshape(math.prod(lead), 1, *signal.shape[-axes:])
         kernel = kernel[None, None]
@@ -3229,7 +3229,7 @@ def inverse_transform(
     周波数と時刻の表を, 波形に戻す関数 (short_transform の逆)
 
     区間ごとの波形に窓をもう一度掛けて足し, 窓の 2 乗の合計で割る. torch の
-    istft と同じ値になる. torch の istft は, 形だけを調べる計算 (meta) で使え
+    istft と同じ値になる. torch の istft は形だけを調べる計算 (meta) で使え
     ない
 
     Parameters
@@ -3273,7 +3273,7 @@ def inverse_transform(
         )
     if 2 * hop > window:
         raise FormulaError(
-            f"istft のずらす数 {hop} は、区間の長さ {window} の半分以下にして"
+            f"istft のずらす数 {hop} は区間の長さ {window} の半分以下にして"
             "ください。区間の重なりが少ないと、間の値を正しく戻せません。"
         )
 
@@ -3355,7 +3355,7 @@ def wave_length(length: Any, count: int, step: int, most: int) -> int:
     if size > most:
         raise FormulaError(
             f"istft の 4 つ目 (波形の長さ {size:,}) が長すぎます。時刻が "
-            f"{count:,} 個で、ずらす数が {step:,} の表から戻せるのは、"
+            f"{count:,} 個で、ずらす数が {step:,} の表から戻せるのは"
             f"{most:,} までです。"
         )
 
@@ -3366,7 +3366,7 @@ def camera_rays(image: Any, pose: Any, lens: Any, spots: Any = None) -> tuple:
     """
     写真の画素の真ん中を通る光線の, 始点と向きと, その画素の値を返す関数
 
-    カメラの位置の決まりは, ML-EDA が書き出す camera_pose (カメラから世界への変
+    カメラの位置の決まりは ML-EDA が書き出す camera_pose (カメラから世界への変
     換. 右が +X, 上が +Y, 見ている向きが -Z) と camera_intrinsics (焦点距離と主
     点を, 画像の幅と高さで割った値) と同じ
 
@@ -3385,7 +3385,7 @@ def camera_rays(image: Any, pose: Any, lens: Any, spots: Any = None) -> tuple:
     Returns
     ----------
     rays: tuple
-        始点と向き (前の軸, 本数, 3) と, 画素の値 (前の軸, 本数, 色). 向きは, カ
+        始点と向き (前の軸, 本数, 3) と, 画素の値 (前の軸, 本数, 色). 向きはカ
         メラの前の向きの成分が 1 で, 長さは 1 とは限らない
 
     Raises
@@ -3431,7 +3431,7 @@ def camera_rays(image: Any, pose: Any, lens: Any, spots: Any = None) -> tuple:
                       f"{high} × {wide} の画像の画素は {total:,} 個です。")
         if numbers.shape[:-1] not in ((), heads):
             raise FormulaError(
-                "rays の 4 つ目の画素の番号は、並べた数だけの形か、画像ごとに並"
+                "rays の 4 つ目の画素の番号は並べた数だけの形か、画像ごとに並"
                 f"べた形にしてください (今の形は {shape_text(numbers)})。"
             )
     numbers = numbers.expand(*heads, numbers.shape[-1])
@@ -3549,7 +3549,7 @@ def spread_weights(size: int, width: torch.Tensor) -> torch.Tensor:
     gaps = spots[:, None] - spots
 
     # torch.vmap の中と, 形だけを調べる計算では, 広がりの値を見て分けられない.
-    # NaN の広がりは, 0 とみなさずに NaN のまま出す
+    # NaN の広がりは 0 とみなさずに NaN のまま出す
     wide = ~(width <= NARROW)
     near = torch.exp(-(gaps / torch.where(wide, width, 1)) ** 2 / 2)
     near = torch.where(wide, near, (gaps == 0).to(near.dtype))
@@ -3618,8 +3618,8 @@ def blurred(value: Any, spread: Any, dim: Any = None) -> torch.Tensor:
         lines = result.movedim(axis, -1)
         if lines.shape[-1] > MAX_BLUR:
             raise FormulaError(
-                f"blur でぼかせるのは、1 つの軸に並ぶ値が {MAX_BLUR:,} 個までで"
-                f"す (x の形は {shape_text(value)})。長い波形は、近くの値に掛ける"
+                f"blur でぼかせるのは 1 つの軸に並ぶ値が {MAX_BLUR:,} 個までで"
+                f"す (x の形は {shape_text(value)})。長い波形は近くの値に掛ける"
                 "重み w を作って、conv(x, w) でぼかしてください。"
             )
         weights = spread_weights(lines.shape[-1], width)

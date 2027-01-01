@@ -166,7 +166,7 @@ def test_same_as_official(tmp_path: Path, kind: str) -> None:
         wanted = source(values).last_hidden_state
         found = build_model(ears_spec(tmp_path)).eval()(audio=audio)
 
-    # 2 秒に足りない分を無音で埋めるモデルは, 渡した 1 秒の刻みだけを返す
+    # 2 秒に足りない分を無音で埋めるモデルは渡した 1 秒の刻みだけを返す
     if kind == "whisper":
         assert wanted.shape == (2, 50, 8)
         wanted = wanted[:, :25]

@@ -270,7 +270,7 @@ def describe_params(spec: UnitSpec, cls: Optional[type] = None) -> None:
     """
     # ライブラリごとに意味の違う名前は, docstring の説明を優先
     documented = docstring_params(cls) if cls is not None else {}
-    # 説明の無い部品は, docstring の最初の文 (ライブラリの言葉のまま)
+    # 説明の無い部品は docstring の最初の文 (ライブラリの言葉のまま)
     if cls is not None and not spec.description:
         spec.description = docstring_summary(cls)
     for param in spec.params:

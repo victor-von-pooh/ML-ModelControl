@@ -120,7 +120,7 @@ def test_every_pair(name: str, sides: str) -> None:
 
 def test_weights_are_complex_for_waves() -> None:
     """
-    複素数を受け取るモデルは, 途中の重みも複素数にする. 複素数を出すだけのモ
+    複素数を受け取るモデルは途中の重みも複素数にする. 複素数を出すだけのモ
     デルは, 途中の重みを実数のままにする
     """
     wave = as_waves(INPUTS, ["image"])
@@ -133,7 +133,7 @@ def test_weights_are_complex_for_waves() -> None:
 
 def test_levels_stay_for_waves() -> None:
     """
-    複素数を受け取るモデルは, 位置の数が少なくても段の幅を広げず, 段の中の残差
+    複素数を受け取るモデルは位置の数が少なくても段の幅を広げず, 段の中の残差
     の畳み込みも足さない
     """
     field = {"shape": [1, 8, 8], "kind": "image", "complex": True}
@@ -176,7 +176,7 @@ def test_leading_axis(sides: tuple[bool, bool]) -> None:
 
 def test_second_derivative() -> None:
     """
-    座標から複素数を出すモデルは, 実部も虚部も座標で 2 回微分できる
+    座標から複素数を出すモデルは実部も虚部も座標で 2 回微分できる
     """
     spec = default_spec({"x": INPUTS["x"], "t": INPUTS["x"]},
                         as_waves(OUTPUTS, ["value"]), width=16)

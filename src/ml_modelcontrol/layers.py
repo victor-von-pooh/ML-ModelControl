@@ -108,7 +108,7 @@ def body_of(module: HuggingFaceModel) -> HuggingFaceModel:
         return module
     if base is model or not hasattr(base, "config"):
         raise LayerError(
-            "このモデルは、本体と、分類などの頭を分けられないので、途中の層を"
+            "このモデルは本体と、分類などの頭を分けられないので、途中の層を"
             "使えません。頭の付いていない部品 (画像なら hf.AutoVisionModel、音"
             "なら hf.AutoAudioModel、文なら hf.AutoModel) を選んでください。"
         )
@@ -162,7 +162,7 @@ def used_positions(
     shortened = getattr(
         module.model, "_get_feat_extract_output_lengths", None
     )
-    # 最後の 1 つは, 余白の無い件の長さ. まとめて渡せないモデル (Moonshine など)
+    # 最後の 1 つは余白の無い件の長さ. まとめて渡せないモデル (Moonshine など)
     # があるので, 1 件ずつ直す
     lengths = [*mask.long().sum(dim=1).cpu(), torch.tensor(mask.shape[1])]
     steps = [shortened(length) for length in lengths] if shortened else []
@@ -265,7 +265,7 @@ def layer_features(
             found = module.layer_summaries(*args, **kwargs)
             return found
 
-        # 渡し方の間違いは, 部品を計算するときと同じく止める
+        # 渡し方の間違いは部品を計算するときと同じく止める
         bound = inspect.signature(module.forward).bind(*args, **kwargs)
         given = {
             key: value for key, value in

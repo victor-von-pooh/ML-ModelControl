@@ -423,7 +423,7 @@ def test_wrong_inputs_are_told() -> None:
     x = torch.rand(3, 1)
     for args, kwargs in (((x,), {}), ((x, x, x), {}), ((x,), {"x": x}),
                          ((), {"x": x, "y": x})):
-        with pytest.raises(TypeError, match="渡す値は、x、t にしてください"):
+        with pytest.raises(TypeError, match="渡す値はx、t にしてください"):
             model(*args, **kwargs)
     with pytest.raises(TypeError, match="t には float32 の値"):
         model(x, x + 0j)
@@ -449,7 +449,7 @@ def test_inputs_named_like_arguments() -> None:
     a, b = torch.rand(3, 1), torch.rand(3, 1)
     for value in (model(a, b), model(count=a, generator=b)):
         torch.testing.assert_close(value, a - 2 * b)
-    with pytest.raises(TypeError, match="渡す値は、count、generator に"):
+    with pytest.raises(TypeError, match="渡す値はcount、generator に"):
         model(count=a)
     errors = [issue for issue in validate({
         **spec, "formula": "count + generator * normal(件数, 1)"

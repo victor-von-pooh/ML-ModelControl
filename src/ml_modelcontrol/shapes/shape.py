@@ -1,5 +1,5 @@
 # 1 件の配列から取り出した立体か平面の形に, 大きさと, 使う前に知っておくことの文を
-# 添える部分. 文は, 推論の結果の画面に出る
+# 添える部分. 文は推論の結果の画面に出る
 from pathlib import Path
 from typing import Any, Mapping, NamedTuple, Union
 
@@ -406,7 +406,7 @@ def pieces_of(sizes: np.ndarray, flat: bool) -> list[str]:
         said = f"{share:.1%}" if share < 0.9995 else "99.9% 以上"
         texts.append(
             f"つながっていない {len(held):,} 個の{part}に分かれています (一番大き"
-            f"な{part}は、{amount}の {said})。"
+            f"な{part}は{amount}の {said})。"
         )
     hollows = int((sizes < 0).sum())
     if hollows and not flat:

@@ -240,7 +240,7 @@ class FeatureMean(nn.Module):
         Parameters
         ----------
         input: Optional[torch.Tensor]
-            本体の出力 (3 次元か 4 次元. None は, モデルがその出力を持たない)
+            本体の出力 (3 次元か 4 次元. None はモデルがその出力を持たない)
 
         Returns
         ----------
@@ -639,7 +639,7 @@ class Standardize(nn.Module):
         self.register_buffer("scale", torch.ones(shape))
 
         # 平均と幅を決めたか (fill で入れたか, 保存した重みから読んだか). 学習の前
-        # に測って入れる側は, 決めてあれば測り直さない. 学習した重みは, そのときの
+        # に測って入れる側は, 決めてあれば測り直さない. 学習した重みはそのときの
         # 平均と幅でしか正しい値を出さない
         self.settled = False
 
@@ -703,7 +703,7 @@ class Standardize(nn.Module):
         """
         列かチャンネルごとに, 平均を引いて幅で割る関数
 
-        平均 0, 幅 1 のままなら, 値は 1 つも変わらない. 複素数は, 平均が 0 なら
+        平均 0, 幅 1 のままなら, 値は 1 つも変わらない. 複素数は平均が 0 なら
         大きさだけが変わり, 向きは変わらない. inverse なら, 幅を掛けて平均を足す
 
         Parameters
@@ -738,7 +738,7 @@ class Standardize(nn.Module):
             return input.to(kind) * self.scale + self.mean
         output = (input - self.mean) / self.scale
 
-        # 半精度の値は, 半精度のまま返す
+        # 半精度の値は半精度のまま返す
         if input.is_floating_point():
             output = output.to(input.dtype)
 
@@ -767,7 +767,7 @@ class ToRange(nn.Module):
             )
 
         # 真ん中の値と, 半分の幅を保存. 学習はしないが, 重みのファイルに残す.
-        # 範囲を広げずに学習した重みや, 別の範囲で学習した重みは, 重みの名前と
+        # 範囲を広げずに学習した重みや, 別の範囲で学習した重みは重みの名前と
         # 形が同じなので, 残さないと黙って読めてしまい, 出力だけが何倍にも
         # なる. ML-Found は方策の標準偏差に action_scale を掛ける
         center, scale = (bottom + top) / 2, (top - bottom) / 2
@@ -1107,7 +1107,7 @@ class PeriodicResize(nn.Module):
         """
         端がつながる格子の値を, 別の細かさの格子の値に線形補間で直す関数
 
-        i 番目の点は, 軸の長さを 1 としたときの i / 点の数 の位置にあるとみな
+        i 番目の点は軸の長さを 1 としたときの i / 点の数 の位置にあるとみな
         し, 最後の点の先は最初の点につなぐ. 学習と違う細かさの入力を, 学習の
         細かさに直すときに使う
 

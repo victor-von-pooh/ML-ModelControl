@@ -2,7 +2,7 @@
 # 出す
 #
 # 学習したモデルのどこまで情報が残っているかを調べるときに使う. 公開のモデルの部品
-# と, 同じ形の層を重ねた部品は, 中の層ごとに取り出す. モデルの計算は 1 回だが, 中
+# と, 同じ形の層を重ねた部品は中の層ごとに取り出す. モデルの計算は 1 回だが, 中
 # の層ごとに取り出す部品と式のモデルは, 中の値を集めるためにもう 1 回計算する
 import copy
 from dataclasses import dataclass, field
@@ -156,7 +156,7 @@ def feature_axis(module: nn.Module, value: torch.Tensor) -> Optional[int]:
         # timm と torchvision の画像の部品
         return 1
 
-    # ほかの部品は, 最後の重みの層が出す特徴の数と同じ大きさの軸. 画像の値は, 高さ
+    # ほかの部品は最後の重みの層が出す特徴の数と同じ大きさの軸. 画像の値は高さ
     # や幅が特徴の数とたまたま同じことがあるので, 最後にも置ける部品のほかは, 1 番
     # 目の軸だけを見る. 最後の重みの層で特徴が 1 番目に並ばない部品では, 高さのほう
     # がたまたま同じこともあるので, 最後の軸も合えば決めない
@@ -235,7 +235,7 @@ def weights_of(spread: Spread, places: list[int]) -> Any:
         empty = ~weights.flatten(1).any(dim=1)
         if bool(empty.any()):
             # 1 件だけなら, 何件目かは書かない
-            item = f"{int(empty.long().argmax()) + 1} 件目は、"
+            item = f"{int(empty.long().argmax()) + 1} 件目は"
             raise ValueError(
                 f"{item if len(empty) > 1 else ''}全ての位置が余白なので、特徴を"
                 "取り出せません。"
@@ -271,7 +271,7 @@ def summed(
     ):
         return None, NO_VALUE
 
-    # 件の軸. 部品が違う軸を件として計算した値は, 件が混ざっている
+    # 件の軸. 部品が違う軸を件として計算した値は件が混ざっている
     if items not in spread.lines:
         return None, NOT_ITEMS
     place = spread.lines.index(items)
@@ -360,7 +360,7 @@ def stacked_values(
     except Exception:
         return None
 
-    # 速い計算は, 余白を除いた形で層に渡すので, 値を並べられない. 目印のある層と,
+    # 速い計算は余白を除いた形で層に渡すので, 値を並べられない. 目印のある層と,
     # この設定の部品では使われない
     copied.use_nested_tensor = False
     for layer in copied.layers:
@@ -853,12 +853,12 @@ def model_layers(model: nn.Module, *args: Any, **kwargs: Any) -> ModelLayers:
     定義から組み立てたモデルから, 重みを持つ部品ごとの, 1 件に 1 つの特徴を返す関
     数
 
-    値は, 続く正規化, 活性化関数, 近道の足し算の後で取り出し, 位置 (時刻や画素) で
+    値は続く正規化, 活性化関数, 近道の足し算の後で取り出し, 位置 (時刻や画素) で
     平均する. 余白のマスクを受け取る部品のあるモデルでは, マスクと同じ並びの位置の
     余白を除く. 途中で長さが変わって, どの位置が余白かが分からなくなった値は取り出
     さない. 手前の部品の値を整えるだけの正規化は, 別の部品としては並べない. 評価の
     状態で計算し, 重みも学習の状態も変えない. 使う人が付けた目印
-    (hook) は, もう 1 回計算する部品では 2 回動く
+    (hook) はもう 1 回計算する部品では 2 回動く
 
     Parameters
     ----------
@@ -872,10 +872,10 @@ def model_layers(model: nn.Module, *args: Any, **kwargs: Any) -> ModelLayers:
     Returns
     ----------
     layers: ModelLayers
-        found は, 部品の名前 (部分モデルと式の中のモデルは名前を . でつなぐ) と中の
+        found は部品の名前 (部分モデルと式の中のモデルは名前を . でつなぐ) と中の
         層の番号から, (件数, 特徴) の値. 公開のモデルの番号は部品の引数 layer と同
         じで, 選んだ層まで. nn.TransformerEncoder と nn.TransformerDecoder の番号は
-        1 から. skipped は, 取り出せなかった部品の, 同じ形の名前と番号から理由
+        1 から. skipped は取り出せなかった部品の, 同じ形の名前と番号から理由
 
     Raises
     ----------
@@ -887,7 +887,7 @@ def model_layers(model: nn.Module, *args: Any, **kwargs: Any) -> ModelLayers:
     """
     if not isinstance(model, (GraphModel, FormulaModel)):
         raise ValueError(
-            "部品ごとの特徴を取り出せるのは、定義から組み立てたモデルだけです。"
+            "部品ごとの特徴を取り出せるのは定義から組み立てたモデルだけです。"
         )
     given = {**dict(zip(model.input_names, args)), **kwargs}
     counts = [

@@ -341,7 +341,7 @@ def test_array_values_of_single_errors() -> None:
         assert text in message, (given, outputs, message)
         assert_screen_sentence(message)
 
-    # 正解の配列が無いのに配列を出すテンプレートを選んだときは, 値を出すテンプレートも案内
+    # 正解の配列が無いのに配列を出すテンプレートを選んだときは値を出すテンプレートも案内
     for name, other in (("field_to_field_2d", flat),
                         ("field_to_field_1d", line)):
         with pytest.raises(ValueError, match=f"テンプレートを {other} に替えて"):

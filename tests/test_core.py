@@ -361,7 +361,7 @@ outputs:
     assert result["nodes"]["emb"]["outputs"]["out"]["shape"] == [2, 5, 3]
     assert result["params"] == 30
 
-    # 同じ重みは, 別の部品から数えても 1 回だけ
+    # 同じ重みは別の部品から数えても 1 回だけ
     shared = nn.Linear(2, 2)
     other = nn.Linear(2, 2)
     other.weight = shared.weight
@@ -732,7 +732,7 @@ outputs: {}
     assert result["nodes"]["fc"]["outputs"]["out"]["shape"] == [2, 3]
     assert result["params"] == 27
 
-    # 引数のエラーのあるノードは, 確認のエラーメッセージを持つエラー
+    # 引数のエラーのあるノードは確認のエラーメッセージを持つエラー
     spec["nodes"]["fc"]["params"]["out_features"] = 0
     node = infer(spec)["nodes"]["fc"]
     assert node["status"] == "error"
@@ -804,7 +804,7 @@ def test_infer_without_output_dict(outputs: object) -> None:
 
 def test_extra_param_names() -> None:
     """
-    一覧に無い引数の名前は, Python のキーワード引数として書ける名前だけに
+    一覧に無い引数の名前はPython のキーワード引数として書ける名前だけに
     することを確かめる関数
 
     Parameters
@@ -898,7 +898,7 @@ outputs:
     assert "z" not in result["outputs"]
     assert result["params"] == 54
 
-    # 文字でない出力の参照とポートを書かない複数の出力は, 計算せずに出力のエラー
+    # 文字でない出力の参照とポートを書かない複数の出力は計算せずに出力のエラー
     spec["outputs"] = {"y": "act", "bad": 5}
     result = infer(spec)
     assert result["outputs"]["bad"]["kind"] == "error"
@@ -992,7 +992,7 @@ outputs:
     assert ("after_cycle", "c") in issues
     assert ("cycle", "c") not in issues
 
-    # 可変の数のポートだけの部品は, 入力元の文字 1 つでも書ける
+    # 可変の数のポートだけの部品は入力元の文字 1 つでも書ける
     spec = make_spec("""
 inputs:
   x: {shape: [2, 8]}
@@ -1030,7 +1030,7 @@ def test_runtime_checks(tmp_path: Path) -> None:
     notes = getattr(caught.value, "__notes__", [])
     assert sys.version_info < (3, 11) or any("ノード" in note for note in notes)
 
-    # 自作の部品の辞書に無いキーは, None ではなくエラー
+    # 自作の部品の辞書に無いキーはNone ではなくエラー
     register_unit(
         Stats, name="custom.StatsMissing",
         outputs={"zzz": ["nokey"], "mean": ["mean"]}, overwrite=True
@@ -1368,7 +1368,7 @@ def test_error_shape_hints():
 
 def test_error_hint_width_one() -> None:
     """
-    前のノードの出力の特徴が 1 個のときは, 前のノードを直す案内を先に出し,
+    前のノードの出力の特徴が 1 個のときは前のノードを直す案内を先に出し,
     特徴が 1 個で正しい場合の直し方も添えることと, 幅が 1 の入力とチャンネル
     が 1 の画像では引数を 1 にする案内を先に出すことを確かめる関数
 

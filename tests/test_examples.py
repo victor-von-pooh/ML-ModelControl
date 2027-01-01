@@ -1000,7 +1000,7 @@ def test_field_to_value_example() -> None:
     ----------
     None
     """
-    # 2 チャンネルの場. 値は, 1 つ目の山の横の位置と 2 つ目の山の高さの和
+    # 2 チャンネルの場. 値は1 つ目の山の横の位置と 2 つ目の山の高さの和
     generator = torch.Generator().manual_seed(0)
     place, height = torch.rand(2, 160, generator=generator)
     points = (torch.arange(16) + 0.5) / 16
@@ -1359,7 +1359,7 @@ def test_pretrained_audio_example(tmp_path: Path) -> None:
 
     頭だけ学習する作り方 (ML-Quest のテンプレート) は, 学習済みの重みを読むノードを
     全て止めるので, 頭が外に無いと学習するものが残らないため. 頭の幅と
-    入力の形は, whisper-tiny と同じ次元の小さな設定を手元に保存して, 形の
+    入力の形はwhisper-tiny と同じ次元の小さな設定を手元に保存して, 形の
     推定と組み立てで確かめる (ネットワークを使わない)
 
     Parameters

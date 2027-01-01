@@ -187,7 +187,7 @@ def analyze(spec: dict) -> Analysis:
     analysis: Analysis
         エラーと注意, 計算の順, 入力元
     """
-    # 式でつないだモデルは, 書き方が違うので別に確認 (確認の側がこのモジュール
+    # 式でつないだモデルは書き方が違うので別に確認 (確認の側がこのモジュール
     # を使うので, 使うときに読む)
     if is_formula(spec):
         from ml_modelcontrol.formula.check import analyze_formula
@@ -299,7 +299,7 @@ def check_name(
     if not valid:
         issues.append(Issue(
             "error", "invalid_name",
-            f"{kind}の名前 {name!r} は、英字か _ で始まり英数字と _ だけからなる"
+            f"{kind}の名前 {name!r} は英字か _ で始まり英数字と _ だけからなる"
             "名前 (予約語を除く) にしてください。",
             node=str(name) if node else None, location=location
         ))
@@ -580,7 +580,7 @@ def check_params(
                 location=location
             ))
             continue
-        # 一覧に無い引数は, Python のキーワード引数として書ける名前だけ
+        # 一覧に無い引数は Python のキーワード引数として書ける名前だけ
         # (書き出すコードの呼び出しで使うため)
         if key not in by_name and (
             not isinstance(key, str) or not key.isidentifier()
@@ -588,7 +588,7 @@ def check_params(
         ):
             issues.append(Issue(
                 "error", "invalid_param_name",
-                f"引数の名前 {key!r} は、英字か _ で始まる英数字と _ で、"
+                f"引数の名前 {key!r} は英字か _ で始まる英数字と _ で、"
                 "Python の予約語 (class など) 以外にしてください。",
                 node=name, location=location
             ))
@@ -716,7 +716,7 @@ def check_unit_value(
     if unit.offline:
         issues.append(Issue(
             "error", "invalid_value",
-            f"学習済みの重みを読む部品 {unit.name} は、引数の部品にできません "
+            f"学習済みの重みを読む部品 {unit.name} は引数の部品にできません "
             "(ノードにしてください)。", node=name, location=f"{location}.unit"
         ))
         return
@@ -1255,7 +1255,7 @@ def pattern_errors(
         errors.append((f"{location}.offset", "offset は整数にしてください。"))
     elif compiled.groups != 1 or compiled.groupindex:
         errors.append((
-            f"{location}.offset", "offset を使う正規表現は、名前の無い番号の"
+            f"{location}.offset", "offset を使う正規表現は名前の無い番号の"
             "グループ (\\d+) をちょうど 1 つ持つものにしてください。"
         ))
     elif "\\1" not in item["to"] and "\\g<1>" not in item["to"]:
@@ -1444,7 +1444,7 @@ def check_connections(
     connections: dict[str, list[tuple[str, Optional[str]]]]
         ポートの名前ごとの入力元 (名前と出力ポートの名前の組のリスト)
     """
-    # 省略形は, 必須のポートがちょうど 1 つの部品だけで, そのポートにつなぐ
+    # 省略形は必須のポートがちょうど 1 つの部品だけで, そのポートにつなぐ
     ports = {port.name: port for port in unit.inputs}
     required = [
         port for port in unit.inputs if not port.optional and not port.variadic
@@ -1468,7 +1468,7 @@ def check_connections(
         issues.append(Issue(
             "error", "invalid_inputs",
             "inputs はポートの名前と入力元の辞書にしてください (必須のポートが 1 つの"
-            "部品は、入力元の文字 1 つでも書ける)。", node=name,
+            "部品は入力元の文字 1 つでも書ける)。", node=name,
             location="inputs"
         ))
         return {}
@@ -1844,7 +1844,7 @@ def check_unused(
                 "warning", "unused_node",
                 f"ノード {name} は出力に届きません。", node=str(name)
             ))
-    # 入力は, どこかのノードにつないでいれば出力に届かないことを伝える
+    # 入力はどこかのノードにつないでいれば出力に届かないことを伝える
     referenced = {
         target
         for targets in analysis.connections.values()

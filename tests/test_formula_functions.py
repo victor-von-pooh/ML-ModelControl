@@ -33,7 +33,7 @@ def samples() -> dict:
     Returns
     ----------
     values: dict
-        名前から値. 小数と複素数は, 勾配を計算する倍精度の値
+        名前から値. 小数と複素数は勾配を計算する倍精度の値
     """
     generator = torch.Generator().manual_seed(0)
     shapes = {
@@ -170,11 +170,11 @@ def grid_sample(value: torch.Tensor, places: torch.Tensor) -> torch.Tensor:
     result: torch.Tensor
         (件数, 点の数) の値
     """
-    # 1 次元は, 高さ 1 の画像とみなす
+    # 1 次元は高さ 1 の画像とみなす
     if places.shape[-1] == 1:
         value = value[:, None]
         places = torch.cat([torch.zeros_like(places), places], -1)
-    # grid_sampler の場所は, 後ろの軸から並べた -1 から 1 の値
+    # grid_sampler の場所は後ろの軸から並べた -1 から 1 の値
     sizes = torch.tensor(value.shape[1:], dtype=places.dtype)
     grid = (2 * places / (sizes - 1).clamp(min=1) - 1).flip(-1)
     axes = places.shape[-1]
@@ -658,7 +658,7 @@ CASES: list[tuple[str, str, Callable]] = [
     )),
     ("conv(Q, W, stride=2, pad=1)", "Q W",
      lambda q, w: torch.conv2d(q, w, stride=2, padding=1)),
-    # 軸が 4 つ以上の値に掛ける 3 つの軸の重みは, 立体のフィルタになる
+    # 軸が 4 つ以上の値に掛ける 3 つの軸の重みは立体のフィルタになる
     ("conv(c, w)", "c w", lambda c, w: (
         c.unfold(1, 4, 1).unfold(2, 2, 1).unfold(3, 3, 1) * w
     ).sum((-1, -2, -3))),
@@ -697,7 +697,7 @@ CASES: list[tuple[str, str, Callable]] = [
     ("between(v, 5)", "v", partial(divided, count=5)),
     ("between(c[:, 0], 2)", "c", lambda c: divided(c[:, 0], 2)),
     ("between(a, 1)", "a", torch.clone),
-    # 1 つの数の広がりは, 最後の 2 つの軸 (軸が 1 つなら, その軸) に掛かる. 求め
+    # 1 つの数の広がりは最後の 2 つの軸 (軸が 1 つなら, その軸) に掛かる. 求め
     # る 1 個の値の形 (1,) も, 1 つの数と同じ
     ("blur(g, 1.5)", "g", lambda g: belled(g, 1.5, 1.5)),
     ("blur(g, 1 + one ^ 2)", "g one",
@@ -712,7 +712,7 @@ CASES: list[tuple[str, str, Callable]] = [
         c.movedim(1, -1), 1 + one ** 2
     ).movedim(-1, 1)),
     ("blur(zg, 1.5)", "zg", lambda g: belled(g, 1.5, 1.5)),
-    # 0 以下の広がりの軸は, 元のまま
+    # 0 以下の広がりの軸は元のまま
     ("blur(g, 0)", "g", torch.clone), ("blur(zg, -3)", "zg", torch.clone),
     ("blur(g, [2, 0])", "g", lambda g: belled(g.mT, 2).mT),
     ("resample(s, p1)", "s p1", grid_sample),
@@ -800,7 +800,7 @@ MISTAKES = [
     ("istft(s, 8, 4)", r"位相.*polar\(強さ, 位相\) を渡します"),
     ("istft(zs, 8, 4)", "3 × 32.*周波数、時刻の順.*周波数の数を 5 に"),
     ("istft(zv, 4, 2)", "周波数、時刻の順"),
-    ("istft(zg, 14, 8)", "ずらす数 8 は、区間の長さ 14 の半分以下"),
+    ("istft(zg, 14, 8)", "ずらす数 8 は区間の長さ 14 の半分以下"),
     ("istft(zg, 14, 0)", "正の整数"),
     ("istft(zg, 14, 5, 45)", "長さ 45. が長すぎ.*44 までです"),
     ("istft(zg, 14, 5, 0.5)", "4 つ目 .波形の長さ. には、正の整数か"),
@@ -825,7 +825,7 @@ MISTAKES = [
     ("ce(a, za)", "ce の番号に、整数でない値"),
     ("roll(a, 1.5)", "1 つの整数"), ("roll(a, i)", "1 つの整数"),
     ("conv(v, m)", "縦 × 横 なら最後の 2 つの軸"),
-    # 軸が 3 つの値に掛ける 3 つの軸の重みは, チャンネルを混ぜる重みとみなす
+    # 軸が 3 つの値に掛ける 3 つの軸の重みはチャンネルを混ぜる重みとみなす
     ("conv(L, w)", r"2 × 5 × 7、w の形は 4 × 2 × 3.*立体 1 つなら、stack\(x\)"),
     ("conv(Q, reshape(W, 4, 2, 1, 3, 3))", "奥行き × 縦 × 横 なら最後の 3 つ"),
     ("conv(c, reshape(q, 4, 3, 20))", "置ける場所"),
@@ -1264,7 +1264,7 @@ def test_cross_entropy_without_counted_rows_is_zero() -> None:
     数える位置が 1 つも無い ce は, 値も勾配も 0 になることを確かめる関数
 
     1 つでもあれば, 値と勾配は PyTorch の CrossEntropyLoss と 1 ビットも違わない.
-    形の合わない番号は, 数える位置が無くても断る
+    形の合わない番号は数える位置が無くても断る
 
     Parameters
     ----------
@@ -1604,7 +1604,7 @@ def test_rays_return_to_their_pixels() -> None:
 
 def test_unknown_place_is_not_a_number() -> None:
     """
-    NaN の場所の値は, 別の場所の値にせず NaN のままにすることを確かめる関数
+    NaN の場所の値は別の場所の値にせず NaN のままにすることを確かめる関数
 
     Parameters
     ----------
@@ -1724,10 +1724,10 @@ def test_units_do_not_stop_equations() -> None:
                  "lstsq(a[:, 0:1] * reshape(low, 1, 3), v[0] * a)"):
         with pytest.raises(FormulaError, match="条件数"):
             value_at(text, values)
-    # 前の軸で並べた行列は, 1 つでも解けなければ断る
+    # 前の軸で並べた行列は1 つでも解けなければ断る
     with pytest.raises(FormulaError, match="条件数"):
         value_at("solve(stack(m, 0 * m), v)", values)
-    # 欠損の値は, 行列の形のせいにしない
+    # 欠損の値は行列の形のせいにしない
     assert value_at("solve(m / (0 * m), v)", values).isnan().all()
 
 
