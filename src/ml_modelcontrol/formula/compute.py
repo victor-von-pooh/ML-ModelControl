@@ -121,7 +121,7 @@ REASONS = (
     ("division|modulo|negative power", "0 で割っています。"),
     ("more than 1 value per channel",
      "BatchNorm のあるモデルは 1 件だけでは計算できません。1 か所での値は"
-     "at(u, x=0) のように書いてください。"),
+     " at(u, x=0) のように書いてください。"),
     ("'(int|float|complex)' object|not (int|float|complex)$|"
      "unsupported operand",
      "1 つの数では計算できません。変数かデータの名前を書いてください。"),
