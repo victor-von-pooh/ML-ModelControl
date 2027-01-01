@@ -2429,7 +2429,7 @@ class TextFeatures(nn.Module):
         # 親クラスのコンストラクタを呼び出す
         super(TextFeatures, self).__init__()
 
-        # 文のまとめ方は, 配布元の設定に従う. 使えないモデルは重みを読む前に
+        # 文のまとめ方は配布元の設定に従う. 使えないモデルは重みを読む前に
         # 止める. 推論のときも同じ計算になるように, 重みと一緒に保存する
         self.model_name = model_name
         way = self.read_way(revision, local_files_only, layer is not None)
