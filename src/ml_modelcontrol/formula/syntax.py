@@ -23,7 +23,7 @@ MAX_NUMBER = 1e300
 # いつでも使える数の名前
 CONSTANTS = ("pi",)
 
-# 軸をまとめる関数に, 名前を付けて書く引数. keepdim=True は, まとめた軸を
+# 軸をまとめる関数に, 名前を付けて書く引数. keepdim=True はまとめた軸を
 # 長さ 1 で残す
 KEEPING = ("dim", "keepdim")
 
@@ -68,7 +68,7 @@ FUNCTIONS = {
     # まとめる
     "mean": {"args": (1, 1), "options": KEEPING, "label": "平均"},
     "sum": {"args": (1, 1), "options": KEEPING,
-            "label": "合計。sum(x, dim=1, keepdim=True) は、合計した軸を長さ "
+            "label": "合計。sum(x, dim=1, keepdim=True) は合計した軸を長さ "
                      "1 で残すので、x / sum(x, dim=1, keepdim=True) のように割"
                      "れる。ほかのまとめる関数も同じ"},
     "prod": {"args": (1, 1), "options": KEEPING, "label": "全ての積"},
@@ -153,7 +153,7 @@ FUNCTIONS = {
                  "label": "間隔の等しい並び。linspace(0, 1, 50) は 0 から 1 "
                           "の 50 点"},
     "put": {"args": (3, 3), "options": (),
-            "label": "1 か所を替える。put(x, i, v) は、x の i 番目を v に"
+            "label": "1 か所を替える。put(x, i, v) は x の i 番目を v に"
                      "替えたもの (元の x は変わらない)"},
     # 番号
     "one_hot": {"args": (2, 2), "options": (),
@@ -169,7 +169,7 @@ FUNCTIONS = {
                 "label": "最後の軸に沿って、小さい順に並べたときの番号。表の列"
                          "ごとなら argsort(x, dim=0)"},
     "sum_at": {"args": (3, 3), "options": ("dim",),
-               "label": "番号ごとの合計。sum_at(v, i, n) の k 番目は、i が k "
+               "label": "番号ごとの合計。sum_at(v, i, n) の k 番目は i が k "
                         "の位置にある v を全て足した値 (そういう位置が"
                         "無ければ 0)。x[i] と逆の向きで、頂点につながる辺の値"
                         "をまとめるときに使う。n は番号の数で、並びを書くと"
@@ -206,7 +206,7 @@ FUNCTIONS = {
               "label": "縦と横の 2 次元の逆フーリエ変換"},
     "stft": {"args": (3, 3), "options": (),
              "label": "短い区間ごとのフーリエ変換 (Hann window)。"
-                      "stft(x, 区間の長さ, ずらす数) の最後の 2 つの軸は、"
+                      "stft(x, 区間の長さ, ずらす数) の最後の 2 つの軸は"
                       "周波数と時刻"},
     "istft": {"args": (3, 4), "options": (),
               "label": "stft の逆。周波数と時刻の表を波形に戻す。"
@@ -215,7 +215,7 @@ FUNCTIONS = {
                        "刻の数 - 1) x ずらす数。元の波形と長さをそろえるなら、"
                        "4 つ目に長さか元の波形を書く"},
     "conv": {"args": (2, 2), "options": ("stride", "pad"),
-             "label": "畳み込み (w は裏返さない)。conv(x, w) の w は、長さ "
+             "label": "畳み込み (w は裏返さない)。conv(x, w) の w は長さ "
                       "なら x の最後の軸、縦 × 横 なら最後の 2 つの軸、奥行き "
                       "× 縦 × 横 なら最後の 3 つの軸に掛けるフィルタ。出す数 "
                       "× 入れる数 × 長さ (か 縦 × 横、奥行き × 縦 × 横) なら、"
@@ -223,7 +223,7 @@ FUNCTIONS = {
                       "足す 0 の数。幅 3 の w なら pad=1、幅 5 なら pad=2 で、"
                       "結果が x と同じ大きさになる"},
     "blur": {"args": (2, 2), "options": ("dim",),
-             "label": "ぼかす。blur(x, 4) は、最後の 2 つの軸 (縦と横) を画素 4 "
+             "label": "ぼかす。blur(x, 4) は最後の 2 つの軸 (縦と横) を画素 4 "
                       "つ分の広がり (ガウス関数の標準偏差) でぼかした、x と同じ大"
                       "きさの値。最後の 3 つの軸なら blur(x, [2, 2, 2])、1 つの軸"
                       "だけなら blur(x, 5, dim=1)。広がりは式でもよく、0 以下なら"
@@ -234,7 +234,7 @@ FUNCTIONS = {
                           "resample(x, p) の p の最後の軸は x の番号 "
                           "(小数も可) で、2 つなら縦、横の順。端の外は端の値"},
     "between": {"args": (2, 2), "options": (),
-                "label": "行と行の間も並べる。between(x, 10) は、隣り合う行の間"
+                "label": "行と行の間も並べる。between(x, 10) は隣り合う行の間"
                          "を直線で 10 等分した点を足した並び。1 行が 1 つの時刻"
                          "の動きで、時刻と時刻の間も確かめるときに使う"},
     # カメラと光線
@@ -262,7 +262,7 @@ FUNCTIONS = {
                        "気付けない場合がある)"},
     "lstsq": {"args": (2, 3), "options": (),
               "label": "最小 2 乗法の解。lstsq(X, y) は X @ w と y の差の 2 乗"
-                       "の合計が最小の w。lstsq(X, y, 0.01) は、差の 2 乗の合"
+                       "の合計が最小の w。lstsq(X, y, 0.01) は差の 2 乗の合"
                        "計に、w の 2 乗の合計の 0.01 倍を足した値が最小の w "
                        "(リッジ回帰)"},
     "expm": {"args": (1, 1), "options": (), "label": "行列の指数関数"},
@@ -380,10 +380,10 @@ OTHER_NAMES = {name: text for names, text in (
     ("ptp", "(x) は max(x) - min(x)"),
     ("count_nonzero", "(x > 0) は count(x > 0)"),
     ("any", "(x > 0) は max(x > 0)"), ("all", "(x > 0) は min(x > 0)"),
-    ("median", "(x) は、x が 5 個なら sort(x)[2]"),
-    ("quantile", "(x, 0.25) は、x が 5 個なら sort(x)[1]"),
-    ("topk", "(x, 2) は、値だけなら -sort(-x)[:2]、番号なら argsort(-x)[:2]"),
-    ("bincount", "(i) は、番号が 0 から 3 なら sum(one_hot(i, 4), dim=0)"),
+    ("median", "(x) は x が 5 個なら sort(x)[2]"),
+    ("quantile", "(x, 0.25) は x が 5 個なら sort(x)[1]"),
+    ("topk", "(x, 2) は値だけなら -sort(-x)[:2]、番号なら argsort(-x)[:2]"),
+    ("bincount", "(i) は番号が 0 から 3 なら sum(one_hot(i, 4), dim=0)"),
     ("segment_sum scatter_add", "(A, i, 4) は sum_at(A, i, 4)"),
     ("segment_min", "(A, i, 4) は min_at(A, i, 4)"),
     ("segment_max", "(A, i, 4) は max_at(A, i, 4)"),
@@ -397,60 +397,60 @@ OTHER_NAMES = {name: text for names, text in (
     ("unsqueeze expand_dims", "(x, 1) は stack(x, dim=1)"),
     ("squeeze", "(x, 1) は x[:, 0]"),
     ("permute", "(x, 2, 0, 1) は einsum('abc->cab', x)"),
-    ("swapaxes", "(A, 0, 1) は、A が表なら transpose(A)"),
+    ("swapaxes", "(A, 0, 1) は A が表なら transpose(A)"),
     ("concatenate concat", "((x, y)) は cat(x, y)"),
-    ("hstack", "((A, B)) は、表なら cat(A, B, dim=1)、並びなら cat(A, B)"),
-    ("vstack", "((A, B)) は、表なら cat(A, B)、並びなら stack(A, B)"),
-    ("chunk split", "(i, 2) は、i が 4 個なら i[:2] と i[2:]"),
+    ("hstack", "((A, B)) は表なら cat(A, B, dim=1)、並びなら cat(A, B)"),
+    ("vstack", "((A, B)) は表なら cat(A, B)、並びなら stack(A, B)"),
+    ("chunk split", "(i, 2) は i が 4 個なら i[:2] と i[2:]"),
     ("tile", "(x, 2) は cat(x, x)"),
-    ("repeat_interleave", "(x, 2) は、x が 5 個なら x[int(arange(10) / 2)]"),
-    ("repeat", "(x, 2) は、全体を繰り返すなら cat(x, x)、1 つずつ繰り返すなら "
+    ("repeat_interleave", "(x, 2) は x が 5 個なら x[int(arange(10) / 2)]"),
+    ("repeat", "(x, 2) は全体を繰り返すなら cat(x, x)、1 つずつ繰り返すなら "
                "x[int(arange(10) / 2)] (x が 5 個のとき)"),
     ("expand", "(x, 3, 5) は x + zeros(3, 5)"),
     ("broadcast_to", "(x, (3, 5)) は x + zeros(3, 5)"),
-    ("flip", "(x) は、x が 5 個なら x[4 - arange(5)]"),
+    ("flip", "(x) は x が 5 個なら x[4 - arange(5)]"),
     ("pad", "(x, (1, 2)) は cat(zeros(1), x, zeros(2))"),
     ("take", "(x, i) は x[i]"), ("index_select gather", "(x, 0, i) は x[i]"),
-    ("diag", "(x) は、x が 5 個の並びなら x * eye(5)、表なら "
+    ("diag", "(x) は x が 5 個の並びなら x * eye(5)、表なら "
              "einsum('ii->i', x)"),
     ("diagonal", "(A) は einsum('ii->i', A)"),
-    ("tril", "(A) は、A が 4 × 4 なら where(reshape(arange(4), 4, 1) >= "
+    ("tril", "(A) は A が 4 × 4 なら where(reshape(arange(4), 4, 1) >= "
              "reshape(arange(4), 1, 4), A, 0)"),
-    ("triu", "(A) は、A が 4 × 4 なら where(reshape(arange(4), 4, 1) <= "
+    ("triu", "(A) は A が 4 × 4 なら where(reshape(arange(4), 4, 1) <= "
              "reshape(arange(4), 1, 4), A, 0)"),
     # 行列
     ("dot", "(x, y) は x @ y"), ("inner vdot", "(x, y) は sum(x * y)"),
     ("matmul mm bmm", "(A, B) は A @ B"),
     ("outer", "(x, y) は einsum('i,j->ij', x, y)"),
-    ("kron", "(A, B) は、どちらも 4 × 4 なら "
+    ("kron", "(A, B) はどちらも 4 × 4 なら "
              "reshape(einsum('ij,kl->ikjl', A, B), 16, 16)"),
     ("slogdet", "(A) の 2 つ目の値は log(abs(det(A)))"),
-    ("pinv", "(A) は、A が 4 行なら lstsq(A, eye(4))"),
+    ("pinv", "(A) は A が 4 行なら lstsq(A, eye(4))"),
     ("matrix_exp", "(A) は expm(A)"), ("cdist", "(A, B) は dist(A, B)"),
     # 信号と画像
-    ("rfft", "(x) は、x が 5 個なら sqrt(5) * fft(x)[:3]"),
-    ("fftshift", "(x) は、x が 5 個なら roll(x, 2)"),
+    ("rfft", "(x) は x が 5 個なら sqrt(5) * fft(x)[:3]"),
+    ("fftshift", "(x) は x が 5 個なら roll(x, 2)"),
     ("conv1d conv2d conv3d correlate", "(x, w) は conv(x, w)"),
-    ("convolve", "(x, w) は、w が 2 個なら conv(x, w[1 - arange(2)], pad=1)"),
+    ("convolve", "(x, w) は w が 2 個なら conv(x, w[1 - arange(2)], pad=1)"),
     ("gaussian_blur", "(x, 9, 2) は blur(x, 2)"),
     ("gaussian_filter", "(x, 2) は blur(x, 2)"),
-    ("interp", "(p, i, x) は、i が 0、1、2、… なら "
+    ("interp", "(p, i, x) は i が 0、1、2、… なら "
                "resample(x, stack(p, dim=1))"),
-    ("interpolate", "(x, 9) は、x が 5 個なら "
+    ("interpolate", "(x, 9) は x が 5 個なら "
                     "resample(x, stack(linspace(0, 4, 9), dim=1))"),
-    ("grid_sample", "(A, p) は、p を A の縦と横の番号 (小数も可) にして "
+    ("grid_sample", "(A, p) は p を A の縦と横の番号 (小数も可) にして "
                     "resample(A, p)"),
     ("trapz trapezoid", "(y) は sum((y[1:] + y[:-1]) / 2)"),
     # 確率, loss, 勾配
     ("cross_entropy", "(A, i) は ce(A, i)"),
-    ("nll_loss", "(A, i) は、A が log 確率なら ce(A, i)"),
+    ("nll_loss", "(A, i) は A が log 確率なら ce(A, i)"),
     ("mse_loss", "(x, y) は mse(x, y)"), ("l1_loss", "(x, y) は mae(x, y)"),
     ("rmse", "(x, y) は sqrt(mse(x, y))"),
     ("smooth_l1_loss huber_loss", "(x, y) は huber(x, y)"),
     ("binary_cross_entropy_with_logits", "(x, p) は bce(x, p)"),
     ("binary_cross_entropy", "(p, y) は "
                              "-mean(y * log(p) + (1 - y) * log(1 - p))"),
-    ("kl_div", "(A, B) は、A がモデルの log 確率で B が手本の確率なら "
+    ("kl_div", "(A, B) は A がモデルの log 確率で B が手本の確率なら "
                "kl(log(B), A)"),
     ("cosine_similarity", "(A, B) は cosine(A, B)"),
     ("normalize", "(A, dim=1) は A / norm(A, dim=1, keepdim=True)"),
@@ -535,7 +535,7 @@ class Lister(ast.NodeTransformer):
                          if None in part], default=None)
             if others[:known] != sizes[:known]:
                 raise FormulaError(
-                    f"「{ast.unparse(listed)}」は、行ごとの数がそろいません "
+                    f"「{ast.unparse(listed)}」は行ごとの数がそろいません "
                     f"({first} 行目は {row_text(sizes)}、{index} 行目は "
                     f"{row_text(others)})。どの行にも同じ数だけ並べてください。"
                 )
@@ -554,7 +554,7 @@ class Lister(ast.NodeTransformer):
         Returns
         ----------
         chosen: ast.Subscript
-            替えた式 (x[[1, 2, 0]] のように, 選ぶ番号を並べて書いた所は, 値の並
+            替えた式 (x[[1, 2, 0]] のように, 選ぶ番号を並べて書いた所は値の並
             びと見分けにくいので替えない)
         """
         index = node.slice
@@ -583,7 +583,7 @@ def listed_sizes(node: ast.AST) -> list[Optional[int]]:
     ----------
     sizes: list[Optional[int]]
         例: [[1, 0], [0, 1]] は [2, 2]. 1 つの数は空. 名前や計算の値を並べたと
-        きは, その先の軸が分からないので, 終わりに None が付く
+        きはその先の軸が分からないので, 終わりに None が付く
     """
     sizes: list[Optional[int]] = []
     while isinstance(node, List):
@@ -647,7 +647,7 @@ def equal_signs(text: str) -> str:
     """
     1 つだけ書いた「=」を「==」に替える関数
 
-    関数の括弧の中の「=」は, 引数の名前に付けるものなので替えない. 計算の順を
+    関数の括弧の中の「=」は引数の名前に付けるものなので替えない. 計算の順を
     決める括弧の中 (10 * (a = b) など) は替える
 
     Parameters
@@ -741,13 +741,13 @@ def parse_formula(
         reserved = [word for word in words if keyword.iskeyword(word)
                     and word not in OPERATOR_WORDS]
         raise FormulaError(
-            f"{reserved[0]} は、式の中では名前に使えません。{reserved[0]}_ の"
+            f"{reserved[0]} は式の中では名前に使えません。{reserved[0]}_ の"
             "ように、別の名前に替えてください。" if reserved else
             f"式「{cleaned}」を読めません。括弧の数と、掛け算の * の書き忘れ"
             "を確認してください。"
         ) from None
 
-    # 大きさと深さは, 中身を見る前に確認 (再帰で読むため)
+    # 大きさと深さは中身を見る前に確認 (再帰で読むため)
     if sum(1 for _ in ast.walk(tree)) > MAX_NODES or (
         tree_depth(tree) > MAX_DEPTH
     ):
@@ -760,7 +760,7 @@ def parse_formula(
         check_conditions(tree)
     if nested_count(tree) > MAX_NESTED:
         raise FormulaError(
-            f"微分と at を重ねすぎています。d の回数と at の数は、合わせて "
+            f"微分と at を重ねすぎています。d の回数と at の数は合わせて "
             f"{MAX_NESTED} 回までにしてください。"
         )
 
@@ -930,7 +930,7 @@ def check_node(
             item.value for item in node.keywords
             if item.arg != "keepdim" or node.func.id == "at"
         )]
-        # 軸の名前の文字は, check_call で確かめたもの
+        # 軸の名前の文字は check_call で確かめたもの
         if node.func.id == "einsum" and "einsum" not in models:
             children = children[1:]
     elif isinstance(node, ast.Subscript):
@@ -1054,7 +1054,7 @@ def check_call(node: ast.Call, models: tuple = ()) -> None:
             *node.args[:start], *listed.elts
         ], keywords=node.keywords or axes)
         raise FormulaError(
-            f"「{ast.unparse(node)}」の書き方は使えません。{name} に渡す値は、"
+            f"「{ast.unparse(node)}」の書き方は使えません。{name} に渡す値は"
             f"[ ] や ( ) で囲まずに {ast.unparse(fixed)} と書いてください。"
         )
 
@@ -1338,7 +1338,7 @@ def formula_error(
         if texts:
             usable = "、".join(places.values()) or "ありません"
             return (
-                f"{node.func.id} で使えるのは、座標と求める変数の名前だけです "
+                f"{node.func.id} で使えるのは座標と求める変数の名前だけです "
                 f"({texts[0]} は使えません)。使える名前: {usable}。"
             )
 
@@ -1357,7 +1357,7 @@ def relation_of(tree: ast.expr) -> Optional[str]:
     Returns
     ----------
     relation: Optional[str]
-        ==, <=, >= のどれか (小さくする式なら None). < と > は, 等しい場合
+        ==, <=, >= のどれか (小さくする式なら None). < と > は等しい場合
         も満たすとみなして <= と >= にする (数の計算では区別できないため)
     """
     relation = (

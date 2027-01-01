@@ -7,7 +7,7 @@ from torch import nn
 
 from ml_modelcontrol import complex_units
 
-# 大きい写真や立体の畳み込みを, Mac の CPU で少しずつ計算する部品. PyTorch は, 窓の中
+# 大きい写真や立体の畳み込みを, Mac の CPU で少しずつ計算する部品. PyTorch は窓の中
 # の値を全ての位置の分だけ並べてから掛けるので, 48 チャンネルの 64 x 64 x 64 の立体は,
 # 1 件の 1 つの層で 1.4 GB を使う. 先頭の位置の軸で分けると, 値は変わらずに, メモリも
 # 時間も数分の 1 になる. ほかの PC の CPU では, 並べない計算を使えることが多く, 良くな
@@ -57,7 +57,7 @@ class ComplexConv3d(Splitting, complex_units.ComplexConv3d):
     pass
 
 
-# 部品の名前から, 組み立てるときに使うクラス. 引数と重みの名前は, 元のクラスと同じ.
+# 部品の名前から, 組み立てるときに使うクラス. 引数と重みの名前は元のクラスと同じ.
 # Python のコードに書き出すときは, 元のクラスの名前を書く
 CLASSES = {
     "nn.Conv2d": Conv2d, "nn.Conv3d": Conv3d,
@@ -82,7 +82,7 @@ def needs_split(
     ----------
     large: bool
         Mac の CPU で, 並べる値が ROOM より多ければ True. 端に 0 でない値を足すか,
-        窓より広く足す層と, 形や型の合わない入力は, PyTorch にそのまま任せる. モデル
+        窓より広く足す層と, 形や型の合わない入力は PyTorch にそのまま任せる. モデル
         を書き出すとき (torch.export など) も分けない. 分け方は入力の件数で決まる
         ので, 分けると, 書き出したモデルが書き出したときの件数しか受け取れない
     """

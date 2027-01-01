@@ -28,8 +28,8 @@ CONVS = {"conv_dim": (8, 8), "conv_stride": (5, 4), "conv_kernel": (10, 8),
 STAGES = {"hidden_sizes": [8, 16, 16, 32], "depths": [1, 2, 1, 1]}
 
 # モデルの種類ごとの, 層か段の部品の場所 (前から順に探す. transformers の版によっ
-# て違う) と, 選べる始めの番号. 「+」で終わる場所は, 段ごとに分かれた層を全てつな
-# ぎ, 「-」で終わる場所は, 段の終わりの層だけを使う
+# て違う) と, 選べる始めの番号. 「+」で終わる場所は段ごとに分かれた層を全てつな
+# ぎ, 「-」で終わる場所は段の終わりの層だけを使う
 PLACES = {
     "bert": (["encoder.layer"], 0),
     "dinov2": (["encoder.layer"], 0),
@@ -290,7 +290,7 @@ def watch_layers(model: Any, layers: list, given: dict) -> list:
     """
     最初の層に入る値と, それぞれの層が出す値を, 部品から直接取る関数
 
-    モデルが返す途中の出力の並びは, 始めが何番目の層のものかがモデルによって違
+    モデルが返す途中の出力の並びは始めが何番目の層のものかがモデルによって違
     うので, 正しい答えには使わない
 
     Parameters
@@ -400,7 +400,7 @@ def test_layers_match_modules(tmp_path: Path, name: str) -> None:
         shape = infer(spec)["outputs"]["last_hidden_state"]["shape"]
         assert shape == list(found.shape)
 
-        # 縦横に並ぶ特徴は, 特徴の数を 2 番目の次元に置く
+        # 縦横に並ぶ特徴は特徴の数を 2 番目の次元に置く
         if found.ndim == 4:
             assert found.shape[2] == found.shape[3] <= 16
 
@@ -545,7 +545,7 @@ def test_timm_layers(tmp_path: Path, name: str, shapes: list) -> None:
 
 def test_unknown_order_stops(tmp_path: Path) -> None:
     """
-    途中の出力が何番目の層のものかを確かめられないモデルでは, 推測した層の値を返
+    途中の出力が何番目の層のものかを確かめられないモデルでは推測した層の値を返
     さずに, 理由を伝えて断ることを確かめる関数
 
     Parameters
@@ -709,7 +709,7 @@ def test_threads_do_not_mix(tmp_path: Path, name: str, located: bool) -> None:
     wanted = [run(model, value) for value in values]
     assert not torch.allclose(*wanted, atol=1e-4)
     for _ in range(20):
-        # 始めの呼び出しが重なる場合は, 番号をまだ確かめていないモデルを使う
+        # 始めの呼び出しが重なる場合は番号をまだ確かめていないモデルを使う
         model = model if located else load()
         gate = threading.Barrier(2)
 
@@ -991,7 +991,7 @@ def test_models_without_layers_stop(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, silent: bool
 ) -> None:
     """
-    途中の層の出力を返さないモデルでは, 最後の層を黙って返さずに断ることと,
+    途中の層の出力を返さないモデルでは最後の層を黙って返さずに断ることと,
     layer を書かなければ今までどおり使えることを確かめる関数
 
     Parameters

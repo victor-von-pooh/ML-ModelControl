@@ -49,7 +49,7 @@ def save_body(folder: Path, shape: str) -> Any:
     """
     小さなモデルと, 前処理の設定を保存する関数
 
-    学習の間に値をでたらめに落とす割合と重みは, 影響と層ごとの違いが分かるよう
+    学習の間に値をでたらめに落とす割合と重みは影響と層ごとの違いが分かるよう
     に大きくしておく
 
     Parameters
@@ -351,7 +351,7 @@ def test_layer_example_learns_only_head(
     形の推定, 組み立て, 1 回の計算, 微分が通り, 学習済みの重みを読むノードを止めると,
     頭とその前の正規化だけが変わることを確かめる関数
 
-    画像は, モデルが学習した大きさと違うものを渡す
+    画像はモデルが学習した大きさと違うものを渡す
 
     Parameters
     ----------
@@ -436,7 +436,7 @@ def test_layer_example_uses_picked_layer(
     wanted = [official_summary(tmp_path, body, shape, batch, layer)
               for layer in range(3)]
 
-    # 正規化に渡った値を控える. 段を重ねるモデルは, 層ごとに幅が違う
+    # 正規化に渡った値を控える. 段を重ねるモデルは層ごとに幅が違う
     for layer in (None, 0, 1, 2):
         expected = wanted[2 if layer is None else layer]
         spec = fitted_example(f"pretrained_layer_{kind}_{role}", tmp_path,

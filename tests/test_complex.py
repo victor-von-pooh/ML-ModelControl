@@ -134,7 +134,7 @@ def test_initial_weights(criterion: str) -> None:
             wanted, rel=0.03
         )
 
-        # レイリー分布の平均は, 最頻値 σ の √(π/2) 倍 (σ^2 は分散の半分)
+        # レイリー分布の平均は最頻値 σ の √(π/2) 倍 (σ^2 は分散の半分)
         assert weight.abs().mean().item() == pytest.approx(
             math.sqrt(wanted / 2.0 * math.pi / 2.0), rel=0.02
         )
@@ -386,7 +386,7 @@ def test_batch_norm_proportional_parts() -> None:
     value = 1000.0 * random_complex(8, 1, 64).real
 
     # 学習のときの出力, 勾配と記録. 比例する値は 1 つの向きにしか広がらない
-    # ので, 大きさの 2 乗の平均は, 2 つの向きに広がる値の 1 の半分
+    # ので, 大きさの 2 乗の平均は2 つの向きに広がる値の 1 の半分
     for module in (model, exported):
         output = module(value)
         assert torch.isfinite(torch.view_as_real(output)).all()
@@ -487,7 +487,7 @@ def test_second_derivative_at_zero(unit: nn.Module) -> None:
 
 def test_flat_gain_at_zero() -> None:
     """
-    値がちょうど 0 の所では, 活性化関数の倍率を定数とみなし, 2 回微分に余分な
+    値がちょうど 0 の所では活性化関数の倍率を定数とみなし, 2 回微分に余分な
     値が足されないことを確かめる関数
 
     Parameters
@@ -532,7 +532,7 @@ def test_phase_rotation() -> None:
         gap = (unit(value * turn) - unit(value) * turn).abs().max()
         assert gap > 0.5
 
-    # 大きさをそろえる正規化は, 1 件ごとに入力の倍率を打ち消す
+    # 大きさをそろえる正規化は1 件ごとに入力の倍率を打ち消す
     norm = PHASE_KEEPING[1]
     scale = torch.tensor([1.0, 10.0, 0.1, 3.0]).view(4, 1, 1)
     assert torch.allclose(norm(value * scale), norm(value), atol=1e-3)
@@ -853,7 +853,7 @@ def test_export_complex_model() -> None:
     for name, wanted in outputs.items():
         assert torch.allclose(exported(value)[name], wanted)
 
-    # 大きさと位相の 2 つのポートから戻した値は, 分ける前と同じ
+    # 大きさと位相の 2 つのポートから戻した値は分ける前と同じ
     assert torch.allclose(outputs["y"], outputs["act"], atol=1e-5)
     assert torch.allclose(outputs["size"], outputs["act"].abs())
 
@@ -1069,7 +1069,7 @@ def test_wave_example_description(
     rows = used.amax(dim=1).nonzero().flatten()
     assert rows[0] == center - reach and rows[-1] == center + reach
 
-    # circular に替えたモデルは, 書いた大きさから動き, 小さいと動かない
+    # circular に替えたモデルは書いた大きさから動き, 小さいと動かない
     for space, works in ((small, True), (tuple(s - 1 for s in small), False)):
         shape = (1, *space)
         spec = adapt_example(name, array_values(name, shape, shape))

@@ -222,7 +222,7 @@ GATED_TEXT = {
     ),
     "not_granted": (
         "環境変数 HF_TOKEN (無ければ HUGGING_FACE_HUB_TOKEN) のトークンの"
-        "アカウントは、まだ利用を承認されていません (未申請か審査中)。"
+        "アカウントはまだ利用を承認されていません (未申請か審査中)。"
         "配布元のページで申請し、承認されてから読み込み直してください。"
     )
 }
@@ -269,7 +269,7 @@ UNREAD_SIGNS = (
 # Hugging Face のモデルを読めなかった理由ごとの説明と次にすること
 UNREAD_TEXT = {
     "bad_form": (
-        "{name} は、モデルの名前の形ではありません。facebook/dinov2-small のよ"
+        "{name} はモデルの名前の形ではありません。facebook/dinov2-small のよ"
         "うに「持ち主/名前」の形で書いてください (ページの URL では読めませ"
         "ん)。手元のフォルダを書いたなら、その場所にフォルダがあるかを確認して"
         "ください。"
@@ -292,7 +292,7 @@ UNREAD_TEXT = {
     ),
     "unreachable": (
         "Hugging Face に接続できないので、{name} を読めません。名前が正しいかど"
-        "うかは、まだ分かりません。ネットワークにつながっているかを確認してか"
+        "うかはまだ分かりません。ネットワークにつながっているかを確認してか"
         "ら、読み込み直してください。ネットワークにつながない PC で使うなら、"
         "つながる PC でモデルをダウンロードし、そのフォルダの場所を書いてくださ"
         "い。"
@@ -1238,7 +1238,7 @@ def torchvision_info(spec: UnitSpec, params: dict) -> dict:
     except (KeyError, ValueError, AttributeError):
         return info
 
-    # 文書のページは, 作る関数のモジュール (detection などのサブパッケージ
+    # 文書のページは作る関数のモジュール (detection などのサブパッケージ
     # はそこまで) と関数の名前から作る (quantized_resnet18 の関数は
     # quantization の resnet18 なので, 一覧の名前でなく関数の名前)
     module = builder.__module__.split(".")
@@ -1413,7 +1413,7 @@ def unknown_reason(info: dict, status: str) -> Optional[str]:
         None
     """
     # 配布元の説明で確かめていないものは, 読めなかった所で決めた印 (無ければ
-    # 読めなかったもの). 確かめたものと使う人が書いたものは, 申請制,
+    # 読めなかったもの). 確かめたものと使う人が書いたものは申請制,
     # ライセンスが無い, 表に無いの順
     if status != "unknown":
         reason = None

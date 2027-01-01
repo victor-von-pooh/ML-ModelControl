@@ -91,7 +91,7 @@ def test_axis_can_be_left_out(kind: str, mark: dict) -> None:
 @pytest.mark.parametrize("kind", PLAIN)
 def test_inside_is_the_same(kind: str, extra: dict) -> None:
     """
-    入口で軸を足し, 出口で外すほかは, 軸を省かずに書いたモデルと同じ層になる
+    入口で軸を足し, 出口で外すほかは軸を省かずに書いたモデルと同じ層になる
     """
     if extra and kind == "series":
         extra = {}
@@ -145,7 +145,7 @@ def test_numbers_reach_the_same_levels(kind: str) -> None:
 
 
 @pytest.mark.parametrize(("output", "shape"), [
-    # 種類を省いた出すものは, 同じ形なら同じ種類
+    # 種類を省いた出すものは同じ形なら同じ種類
     ({"shape": [28, 28]}, (28, 28)),
     ({"shape": [10]}, (10,)),
     ({"shape": []}, ()),

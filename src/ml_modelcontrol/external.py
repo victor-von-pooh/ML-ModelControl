@@ -61,8 +61,8 @@ GEOMETRIC_NOTES = {
 # 1 度に出す CTC のモデルと, 刻みごとに分類するモデルは audio), 説明,
 # 出力ポート, 分類のクラスの数を持つか). 本体の AutoAudioModel と
 # AutoVisionModel は transformers のクラスの名前ではなく, AutoModel で読む.
-# AutoAudioModel は, 設定の is_encoder_decoder が真のモデル (Whisper など)
-# ではエンコーダーだけを, AutoVisionModel は, 画像と文を比べるモデル (CLIP
+# AutoAudioModel は設定の is_encoder_decoder が真のモデル (Whisper など)
+# ではエンコーダーだけを, AutoVisionModel は画像と文を比べるモデル (CLIP
 # など) では画像の側だけを残す
 HUGGINGFACE_MODELS = [
     (
@@ -293,7 +293,7 @@ RESIZE_PARAM = ParamSpec(
     description=(
         "受け取った画像を、モデルが学習した大きさに広げるか縮めてから計算する"
         "か。同じ画像を、大きさの違うモデルにも渡すときに使う。縦と横の比が違う"
-        "画像は、比を変えてそろえる"
+        "画像は比を変えてそろえる"
     )
 )
 
@@ -420,9 +420,9 @@ class HuggingFaceModel(nn.Module):
             ]
 
         # 特徴を (バッチ, 高さ, 幅, チャンネル) の並びで出すモデル (timm の
-        # Swin, SAM 2 の画像の側など) か. timm のモデルは, 読んだモデルの
-        # output_fmt で判定. 種類の一覧は, 書き出したコードでも動くようにクラ
-        # スの中に置く. 出力を並べ替えるのは, 画像の部品だけ
+        # Swin, SAM 2 の画像の側など) か. timm のモデルは読んだモデルの
+        # output_fmt で判定. 種類の一覧は書き出したコードでも動くようにクラ
+        # スの中に置く. 出力を並べ替えるのは画像の部品だけ
         layout = getattr(
             getattr(self.model, "timm_model", None), "output_fmt", None
         )
@@ -660,7 +660,7 @@ class HuggingFaceModel(nn.Module):
         outputs: Any
             途中の層の出力も入ったモデルの出力
         """
-        # 目印は, 同じモデルを同時に計算している別のスレッドでも動くので, 自分の
+        # 目印は同じモデルを同時に計算している別のスレッドでも動くので, 自分の
         # 計算の値だけを集める
         ident = importlib.import_module("threading").get_ident
         thread = ident()
@@ -702,7 +702,7 @@ class HuggingFaceModel(nn.Module):
         """
         モデルが返す途中の層の出力の並びが, 何番目の層のものかを確かめる関数
 
-        並びの始めは, モデルによって最初の層に入る前か 1 番目の層の後かが違い,
+        並びの始めはモデルによって最初の層に入る前か 1 番目の層の後かが違い,
         設定や並びの長さだけでは見分けられない. 層が実際に出した値と照らし合わ
         せて決め, 決められなければ推測せずに断る
 
@@ -764,7 +764,7 @@ class HuggingFaceModel(nn.Module):
             )
 
         # 層の並びごとに, 途中の出力と全て合う位置のずれを探す. 最後の層の出力
-        # は, 最後の正規化を通した値に替わっていることがあるので比べない. 重みが
+        # は最後の正規化を通した値に替わっていることがあるので比べない. 重みが
         # 0 に近いとどの層の値も同じになるので, 先にメモリの場所で見分け, 写した
         # 値を返すモデルだけ値を比べる
         found: list = []
@@ -789,7 +789,7 @@ class HuggingFaceModel(nn.Module):
         ]
         if len({item[:2] for item in longest}) != 1:
             raise LayerError(
-                "このモデルが返す途中の値は、何番目の層の出力かを確かめられない"
+                "このモデルが返す途中の値は何番目の層の出力かを確かめられない"
                 "ので、layer を使えません。layer を書かずに最後の層を使うか、"
                 "別のモデルを選んでください。"
             )
@@ -936,7 +936,7 @@ class HuggingFaceModel(nn.Module):
         layers = self.timm_layers(backbone)[head]
         names = [str(item["module"]) for item in backbone.feature_info]
         modules = dict(backbone.named_modules())
-        # 最後の段の値は, 最後の正規化を通した値に替わっていることがあるので比べ
+        # 最後の段の値は最後の正規化を通した値に替わっていることがあるので比べ
         # ない. ほかに比べる段が無ければ, 確かめられないとみなす
         pairs = [
             (index, value) for name, value in zip(names, hidden)
@@ -972,7 +972,7 @@ class HuggingFaceModel(nn.Module):
         LayerError
             locate_layers と同じ場合
         """
-        # 決まった後は, 別のモデルを確かめている間も待たない
+        # 決まった後は別のモデルを確かめている間も待たない
         if self.place is None:
             with self.LAYER_LOCK:
                 if self.place is None:
@@ -1035,7 +1035,7 @@ class HuggingFaceModel(nn.Module):
             渡す値によって途中の層の数が変わるモデルの場合
         """
         # 最後の層の番号では, layer を書かないときと同じ値を返す. 途中の出力の並
-        # びの最後は, モデルと transformers の版によって最後の正規化の前か後かが
+        # びの最後はモデルと transformers の版によって最後の正規化の前か後かが
         # 違い, そのまま返すと, 同じ層なのに書き方で値が変わるため
         place = self.place
         inner = [number for number in numbers if number != place["last"]]
@@ -1044,7 +1044,7 @@ class HuggingFaceModel(nn.Module):
             found[place["last"]] = self.model(**kwargs)
             return found
 
-        # timm は, 途中の特徴から先頭の印を外して返すので, 最後の層と同じ形になる
+        # timm は途中の特徴から先頭の印を外して返すので, 最後の層と同じ形になる
         # ように, 層の出力をそのまま使う
         if place["head"] is not None:
             kept: dict[int, Any] = {}
@@ -1081,7 +1081,7 @@ class HuggingFaceModel(nn.Module):
             # 渡す値で並びの長さが変わるモデルでは, 番号の指す層も変わる
             if len(others) != place["count"]:
                 raise LayerError(
-                    "このモデルは、渡す値によって途中の層の数が変わるので、"
+                    "このモデルは渡す値によって途中の層の数が変わるので、"
                     "layer を使えません。layer を書かずに最後の層を使うか、"
                     "別のモデルを選んでください。"
                 )
@@ -1110,7 +1110,7 @@ class HuggingFaceModel(nn.Module):
 
         どの番号の値も, その番号を layer に書いて計算した値と同じになる. 評価の状
         態で呼ぶ (学習の状態では, 層を飛ばすモデルの番号がずれる). 縦横に並ぶ特徴
-        は, どの部品でも (件数, 特徴, 高さ, 幅) にする
+        はどの部品でも (件数, 特徴, 高さ, 幅) にする
 
         Parameters
         ----------
@@ -1443,7 +1443,7 @@ class HuggingFaceModel(nn.Module):
         出力を使い回す関数
 
         生成の手順は 1 語ごとにモデル全体を呼ぶので, 使い回さないと毎回
-        エンコーダーを計算し直す. 使い回すのは, 評価の状態で勾配を計算
+        エンコーダーを計算し直す. 使い回すのは評価の状態で勾配を計算
         しないときに, 前の呼び出しと同じ入力とマスクの tensor (同じ版) を
         受け, エンコーダーの重みも書き換わっていないときだけ
 
@@ -1632,7 +1632,7 @@ class HuggingFaceModel(nn.Module):
             else self.run_layer(kwargs)
         )
 
-        # 途中の層は, 選ぶときに並べ替えてある
+        # 途中の層は選ぶときに並べ替えてある
         if self.channels_last and (
             self.layer is None or self.layer == self.place["last"]
         ):
@@ -1759,7 +1759,7 @@ class ImageFeatures(nn.Module):
                 ]
                 if values.ndim != 4 or values.shape[1] != 3:
                     raise ValueError(
-                        f"{model_name} は、画像を (件数, 3, 高さ, 幅) の形で受"
+                        f"{model_name} は画像を (件数, 3, 高さ, 幅) の形で受"
                         "け取らないので、この部品では使えません。"
                     )
                 height, width = values.shape[2:]
@@ -1769,7 +1769,7 @@ class ImageFeatures(nn.Module):
             mixed = color @ (torch.tensor(paints[4]) / 255.0) + base
         if not torch.allclose(mixed, seen[4], atol=1e-3):
             raise ValueError(
-                f"{model_name} の画像の前処理は、色ごとの掛け算と足し算だけでは"
+                f"{model_name} の画像の前処理は色ごとの掛け算と足し算だけでは"
                 "同じ値を作れないので、この部品では使えません。"
             )
 
@@ -1799,7 +1799,7 @@ class ImageFeatures(nn.Module):
         if image.ndim != 4 or image.shape[1] != 3:
             raise ValueError(
                 "画像は (件数, 3, 高さ, 幅) の形で渡してください (渡した値は "
-                f"{shape})。色が 1 つの画像は、データの分析の「RGB への変換」で "
+                f"{shape})。色が 1 つの画像はデータの分析の「RGB への変換」で "
                 "3 つにそろえます。"
             )
 
@@ -1812,7 +1812,7 @@ class ImageFeatures(nn.Module):
                 "画像の値は 0 から 1 の小数で渡してください (渡した値は "
                 f"{low:.4g} から {high:.4g})。平均と標準偏差はこの部品の中で合わ"
                 "せるので、データの分析の「画素の正規化」と「学習済みのモデルの画像"
-                "の前処理」は使いません。計算で作った画像は、0 から 1 に収めて"
+                "の前処理」は使いません。計算で作った画像は 0 から 1 に収めて"
                 "から渡してください。"
             )
         height, width = image.shape[2:]
@@ -1829,7 +1829,7 @@ class ImageFeatures(nn.Module):
             raise ValueError(
                 f"{self.model_name} には、高さが {self.unit[0]} の倍数、幅が "
                 f"{self.unit[1]} の倍数の画像を渡してください (渡した画像は "
-                f"{height} x {width})。余った端は、使われずに捨てられます。デー"
+                f"{height} x {width})。余った端は使われずに捨てられます。デー"
                 f"タの分析の「画像のリサイズ」で {nearest} などにそろえてくださ"
                 f"い。このモデルが学習したときの前処理は {self.size[0]} x "
                 f"{self.size[1]} にします。"
@@ -2052,7 +2052,7 @@ class ImageFeatures(nn.Module):
                    for depth in range(1, 6)):
                 return 0
         raise ValueError(
-            f"{self.model_name} の特徴は、画像の位置ごとに 1 つずつ並んでいない"
+            f"{self.model_name} の特徴は画像の位置ごとに 1 つずつ並んでいない"
             f"ので、この部品では使えません (特徴の形は {list(hidden.shape)})。"
         )
 
@@ -2060,7 +2060,7 @@ class ImageFeatures(nn.Module):
 # 音の刻みごとの特徴を, どの音のモデルからも同じ形で取り出す部品
 class AudioFeatures(nn.Module):
     # 勾配の要らない計算で 1 回に渡す, 音の標本の数の合計. 16 kHz の音なら 8 秒分.
-    # 波形に近い層は, 標本の 5 分の 1 ほどの刻みごとに 512 の特徴を持つので, 使う
+    # 波形に近い層は標本の 5 分の 1 ほどの刻みごとに 512 の特徴を持つので, 使う
     # メモリは音の長さに比例する. これより増やしても, GPU でも CPU でもほぼ速くな
     # らない
     most = 8 * 16000
@@ -2130,7 +2130,7 @@ class AudioFeatures(nn.Module):
         """
         transformers = importlib.import_module("transformers")
         # 名前の間違いと接続の失敗は, 先にモデルの設定を読んで見分ける. 特徴抽
-        # 出器は, 接続できないときも, 設定が無いときと同じ文で伝えるため
+        # 出器は接続できないときも, 設定が無いときと同じ文で伝えるため
         transformers.AutoConfig.from_pretrained(
             self.model_name, revision=revision, trust_remote_code=False,
             local_files_only=local_files_only
@@ -2242,7 +2242,7 @@ class AudioFeatures(nn.Module):
         if wave.ndim != 2 or not wave.numel():
             raise ValueError(
                 "音は (件数, 標本の数) か (件数, 1, 標本の数) の波形で渡してく"
-                f"ださい (渡した値は {shape})。ステレオの音は、データの分析の"
+                f"ださい (渡した値は {shape})。ステレオの音はデータの分析の"
                 "「チャンネル数の統一」で 1 つにまとめます。"
             )
 
@@ -2267,7 +2267,7 @@ class AudioFeatures(nn.Module):
         # 特徴抽出器は NumPy で計算するので, 勾配が途切れる
         if torch.is_grad_enabled() and wave.requires_grad:
             raise ValueError(
-                "この部品は、学ぶモデルが作った音や、学ぶ値で変えた音を受け取れ"
+                "この部品は学ぶモデルが作った音や、学ぶ値で変えた音を受け取れ"
                 "ません。音から特徴までの計算で、学習に使う勾配が途切れます。"
             )
 
@@ -2401,7 +2401,7 @@ class AudioFeatures(nn.Module):
         hidden = getattr(outputs, "last_hidden_state", None)
         if hidden is None or hidden.ndim != 3:
             raise ValueError(
-                f"{self.model_name} の特徴は、音の刻みごとに 1 つずつ並んでいな"
+                f"{self.model_name} の特徴は音の刻みごとに 1 つずつ並んでいな"
                 "いので、この部品では使えません。"
             )
 
@@ -2429,7 +2429,7 @@ class TextFeatures(nn.Module):
         # 親クラスのコンストラクタを呼び出す
         super(TextFeatures, self).__init__()
 
-        # 文のまとめ方は, 配布元の設定に従う. 使えないモデルは, 重みを読む前に
+        # 文のまとめ方は, 配布元の設定に従う. 使えないモデルは重みを読む前に
         # 止める. 推論のときも同じ計算になるように, 重みと一緒に保存する
         self.model_name = model_name
         way = self.read_way(revision, local_files_only, layer is not None)
@@ -2496,7 +2496,7 @@ class TextFeatures(nn.Module):
                 "使えません。文だけを読むモデルを選んでください。"
             )
 
-        # 部品の並び. まとめた後に別の層を通すモデルは, その層が無いと配布元と
+        # 部品の並び. まとめた後に別の層を通すモデルはその層が無いと配布元と
         # 違う値になる. 長さを 1 にそろえる段 (Normalize) は, 式の側で書ける
         # ので飛ばす
         steps = self.read_setting(
@@ -2515,15 +2515,15 @@ class TextFeatures(nn.Module):
         )
         if before:
             raise ValueError(
-                f"{self.model_name} は、{before[0]} という部品で文を読むモデルな"
+                f"{self.model_name} は{before[0]} という部品で文を読むモデルな"
                 f"ので、この部品では使えません。{other}"
             )
 
-        # まとめた後の層は, 最後の層の値を受け取るように学習されている. 番号で選
+        # まとめた後の層は最後の層の値を受け取るように学習されている. 番号で選
         # んだときに欲しいのはその層の値なので, 後の層を通さなくてよい
         if after and not picked:
             raise ValueError(
-                f"{self.model_name} は、文をまとめた後に {after[0]} という層を"
+                f"{self.model_name} は文をまとめた後に {after[0]} という層を"
                 "通すモデルなので、配布元と同じ特徴を計算できません。その層を通"
                 "す前の特徴でよければ、layer に層の番号を書くと使えます。配布元"
                 f"と同じ特徴が要るなら、{other}"
@@ -2547,8 +2547,8 @@ class TextFeatures(nn.Module):
         if len(ways) != 1 or ways[0] not in self.WAYS:
             raise ValueError(
                 f"{self.model_name} の文のまとめ方 "
-                f"({'、'.join(map(str, ways)) or '記載なし'}) は、この部品では計"
-                "算できません。使えるのは、単語の平均、先頭の印、単語ごとの最大"
+                f"({'、'.join(map(str, ways)) or '記載なし'}) はこの部品では計"
+                "算できません。使えるのは単語の平均、先頭の印、単語ごとの最大"
                 "、最後の単語のどれか 1 つでまとめるモデルです。"
             )
 
@@ -2679,7 +2679,7 @@ class TextFeatures(nn.Module):
         whole = not (text.is_floating_point() or text.is_complex())
         if text.ndim != 3 or text.shape[1] != 2 or not whole:
             raise ValueError(
-                "文は、番号とマスクを並べた整数の値 (件数, 2, 長さ) で渡してく"
+                "文は番号とマスクを並べた整数の値 (件数, 2, 長さ) で渡してく"
                 f"ださい (渡した値は {shape} の "
                 f"{str(text.dtype).removeprefix('torch.')})。{step}"
             )
@@ -2689,14 +2689,14 @@ class TextFeatures(nn.Module):
         least, most = (int(side) for side in text[:, 1].aminmax())
         if low < 0 or high >= self.words or least < 0 or most > 1:
             raise ValueError(
-                f"{self.model_name} が読めるのは、0 から {self.words - 1:,} まで"
+                f"{self.model_name} が読めるのは 0 から {self.words - 1:,} まで"
                 f"の番号と、0 か 1 のマスクです (渡した番号は {low:,} から "
                 f"{high:,}、マスクは {least} から {most})。別のモデルの区切り方"
                 f"で番号にした文は読めません。{step}"
             )
         if self.limit is not None and text.shape[2] > self.limit:
             raise ValueError(
-                f"{self.model_name} が一度に読めるのは、{self.limit:,} 個の番号"
+                f"{self.model_name} が一度に読めるのは{self.limit:,} 個の番号"
                 f"までです (渡した文は {text.shape[2]:,} 個)。データの分析の"
                 "「学習済みのモデルの tokenizer でトークン化」の「並びの長さ」を "
                 f"{self.limit:,} 以下にしてください。"

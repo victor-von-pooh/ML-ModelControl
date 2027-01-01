@@ -425,7 +425,7 @@ def infer(
         ok (全て計算できたか), issues (定義のエラーと注意), nodes (ノードごとの
         status, outputs, params, trainable, error), outputs (モデルの出力の
         形), params, trainable (全体), estimated_only (上限を超えて計算
-        しなかったか). ノードの status は, ok, error, skipped (前のノードの
+        しなかったか). ノードの status は ok, error, skipped (前のノードの
         エラーで計算しなかった) のどれかで, error と skipped では error に
         理由の文が入る. 全体の params は組み立てられたノードの合計で,
         計算に失敗したノードの分も入る
@@ -477,7 +477,7 @@ def infer(
     # 組み立ての途中でも形を確かめられるように, エラーのあるノードとその先
     # だけを除いて計算 (全体の ok は False のまま). 出力が無いことと出力の
     # 入力元のエラー以外の, ノードに付かないエラー (入力の形の書き方など) が
-    # ある場合は計算しない. 部分モデルの中のエラーは, それを使うノードのエラー
+    # ある場合は計算しない. 部分モデルの中のエラーはそれを使うノードのエラー
     # (使えない部品) になるので止めない
     blocking = [
         issue for issue in analysis.issues
@@ -604,7 +604,7 @@ def build_usable(
     """
     計算できる部分のモデルを組み立てる関数
 
-    部品を作れないノードは, そのノードのエラーとして bad に加えて除き,
+    部品を作れないノードはそのノードのエラーとして bad に加えて除き,
     組み立て直す
 
     Parameters

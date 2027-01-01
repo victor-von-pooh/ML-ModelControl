@@ -182,7 +182,7 @@ def test_exported_convolution_takes_any_count(
     always: list[int], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    書き出すときは分けない. 書き出したモデルは, 書き出したときと違う件数も受け取り,
+    書き出すときは分けない. 書き出したモデルは書き出したときと違う件数も受け取り,
     元の層と同じ値を返す
     """
     monkeypatch.setattr(large_convs, "ROOM", 1)

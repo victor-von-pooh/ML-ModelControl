@@ -186,7 +186,7 @@ def last_uses(
     finished: dict[str, list[str]]
         ノードの名前から, 値を最後に使うのがそのノードになるノードの名前
         (どこでも使わない値は, 計算したノード自身に入る). モデルの出力になる
-        ノードは, どこにも入らない
+        ノードはどこにも入らない
     """
     last = {name: name for name in order}
     for name in order:
@@ -229,7 +229,7 @@ class GraphModel(nn.Module):
         # 計算の順, 入力と出力の名前, 入力元, ポートの順, 設定の値を保存
         self.order = list(analysis.order)
         self.input_names = [str(name) for name in spec["inputs"]]
-        # 入力の 1 件の形 (定義の形から件数の軸を除いたもの. 式の計算は, 1 つの
+        # 入力の 1 件の形 (定義の形から件数の軸を除いたもの. 式の計算は 1 つの
         # 数をこの形に広げて渡す)
         self.input_shapes = {
             str(name): tuple((item or {}).get("shape") or ())[1:]
@@ -911,7 +911,7 @@ def build_model(
     load_weights: bool = True
         外部の重みを読むか (学習した重みを後から load_state_dict で読む
         場合は False). 部品の引数で読む学習済みの重み (pretrained: true
-        など) は, False でも組み立てのときに読む (読まないなら pretrained も
+        など) は False でも組み立てのときに読む (読まないなら pretrained も
         False にする)
     base_dir: Optional[Union[str, Path]] = None
         外部の重みの相対のパスの元のディレクトリ, None の場合は定義の
@@ -926,7 +926,7 @@ def build_model(
         みを読むか. 全ての重みを後から load_state_dict で読む場合は, False
         にすると読まずに形だけを組み立てる (重みの有る無しで計算が変わるこ
         とのある torchvision の部品は, False でも読む). 重みを読まない公開
-        のモデルの設定は, base_dir の hub_settings (save_hub_settings で写
+        のモデルの設定は base_dir の hub_settings (save_hub_settings で写
         したもの) を先に見る
 
     Returns
@@ -942,7 +942,7 @@ def build_model(
         の一覧が入る)
     NodeBuildError
         部品を作れない場合, 外部の重みを読めない場合, パラメータの名前が
-        無い場合, 共有の形が違う場合. 外部の重みは, 読んでよいディレクトリ
+        無い場合, 共有の形が違う場合. 外部の重みは読んでよいディレクトリ
         の外にあるもの, テンソル以外の値を含むもの, 大きさが上限を超える
         ものを読まない. 上限は既定で 4 GiB で, 環境変数
         ML_MODELCONTROL_WEIGHTS_MAX_BYTES で変えられる
@@ -961,7 +961,7 @@ def build_model(
     if base_dir is None and isinstance(source, (str, Path)):
         base_dir = Path(source).parent
     if is_formula(spec):
-        # 式の計算は, 式でつないだモデルを使うときだけ読む
+        # 式の計算は式でつないだモデルを使うときだけ読む
         from ml_modelcontrol.formula.model import FormulaModel
 
         # 同じ形のモデルが同じ重みで始まらないように, 種を 1 つずつずらす

@@ -12,7 +12,7 @@ from ml_modelcontrol.places import (
     ALONG_DIM, ELEMENTWISE, LAST_AXIS, in_portions, is_placewise
 )
 
-# 部品を作るのに要る引数 (書いていない部品は, 引数なしで作れる)
+# 部品を作るのに要る引数 (書いていない部品は引数なしで作れる)
 ARGS: dict = {
     nn.Linear: (5, 3), nn.Threshold: (0.1, 0.0), ops.Rescale: (0.0, 2.0),
     ops.ToRange: ([0.0] * 5, [1.0, 2.0, 3.0, 4.0, 5.0]), ops.Concat: (-1,),
@@ -239,7 +239,7 @@ def test_listed_units_are_placewise(kind: type) -> None:
 def test_other_units_are_not_placewise(unit: nn.Module) -> None:
     """
     場所どうしで計算する部品, 乱数を引く部品, 軸を最後だと決められない部品, 自分
-    で書いた部品は, 分けないことを確かめる関数
+    で書いた部品は分けないことを確かめる関数
 
     Parameters
     ----------

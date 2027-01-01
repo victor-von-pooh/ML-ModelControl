@@ -1084,7 +1084,7 @@ def test_remap_and_param_validation() -> None:
         weights = {"path": "a.pt", "remap": [rule]}
         assert "invalid_weights" in codes(encoder_spec(weights)), rule
 
-    # 重みを他の所から読む引数は, ノードにも外部の重みの部品にも書けない
+    # 重みを他の所から読む引数はノードにも外部の重みの部品にも書けない
     spec = mlp_spec(fc1={"weights": {
         "unit": "nn.Linear",
         "params": {"in_features": 8, "out_features": 8,
@@ -1150,7 +1150,7 @@ def test_weights_file_safety(
                     base_dir=base)
     monkeypatch.delenv("ML_MODELCONTROL_WEIGHTS_MAX_BYTES")
 
-    # テンソル以外を含むファイルは, weights_only を外す案内をせずにエラー
+    # テンソル以外を含むファイルはweights_only を外す案内をせずにエラー
     torch.save({"nodes.block0.weight": Payload()}, base / "bad.pt")
     with pytest.raises(ValueError, match="テンソル以外") as caught:
         build_model(encoder_spec({"path": "bad.pt", **loose}), base_dir=base)

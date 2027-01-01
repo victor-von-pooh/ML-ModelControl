@@ -111,8 +111,8 @@ def test_nothing_changes_until_filled(name: str, extra: dict) -> None:
 @pytest.mark.parametrize("name", SHAPES)
 def test_filled_model_is_the_model_of_even_values(name: str) -> None:
     """
-    平均と幅を入れたモデルは, 先にそろえた値を, 部品の無いモデルに渡したときと同
-    じ値を出す. 平均と幅は, 列かチャンネルごとに持つ
+    平均と幅を入れたモデルは先にそろえた値を, 部品の無いモデルに渡したときと同
+    じ値を出す. 平均と幅は列かチャンネルごとに持つ
     """
     spec = default_spec({"x": INPUTS[name]}, {"y": {"shape": [2]}})
     model = build_model(spec, seed=0)
@@ -149,7 +149,7 @@ ANSWER_SIZES = {
 @pytest.mark.parametrize("name", OUTPUTS)
 def test_filled_answer_is_in_its_own_unit(name: str) -> None:
     """
-    出口の平均と幅を入れたモデルは, 部品の無いモデルが出す値に, 列かチャンネルごと
+    出口の平均と幅を入れたモデルは部品の無いモデルが出す値に, 列かチャンネルごと
     に, 幅を掛けて平均を足した値を出す. 保存しても, 書き出したコードでも同じ値
     """
     spec = default_spec({"x": {"shape": [5]}}, {"y": OUTPUTS[name]})
@@ -209,7 +209,7 @@ def test_grid_of_another_size_can_be_given() -> None:
 
 def test_second_derivative_goes_through() -> None:
     """
-    入口の部品を通しても, 受け取る値での 2 階の微分は, 初めは部品の無いときと同
+    入口の部品を通しても, 受け取る値での 2 階の微分は初めは部品の無いときと同
     じ. 平均と幅を入れると, 元の単位での微分になる
     """
     spec = default_spec({"x": {"shape": [2]}}, {"u": {"shape": []}})
@@ -251,7 +251,7 @@ def test_second_derivative_goes_through() -> None:
 
 def test_complex_values_keep_their_direction() -> None:
     """
-    複素数は, 大きさだけをそろえ, 向きを変えない
+    複素数は大きさだけをそろえ, 向きを変えない
     """
     spec = default_spec(
         {"x": {"shape": [1, 16], "kind": "wave", "complex": True}},
@@ -302,7 +302,7 @@ def test_weights_without_the_values_are_used_as_they_are() -> None:
     assert [item.nodes["x_standard"].settled
             for item in fresh.values()] == [True, False]
 
-    # 片方だけが無い重みは, 壊れているとみなして断る
+    # 片方だけが無い重みは壊れているとみなして断る
     broken = model.state_dict()
     broken.pop("nodes.x_standard.scale")
     with pytest.raises(RuntimeError, match="scale"):
@@ -355,7 +355,7 @@ def test_answers_are_not_rounded_to_half(
 ) -> None:
     """
     層が半精度で計算しても, 元の単位に戻した答えは単精度で返し, 近い値を同じ値に
-    丸めない. 重みごと半精度にしたモデルは, 半精度のまま返す
+    丸めない. 重みごと半精度にしたモデルは半精度のまま返す
     """
     unit = ops.Standardize(size, inverse=True)
     count = size or 1

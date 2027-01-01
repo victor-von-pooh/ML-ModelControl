@@ -161,7 +161,7 @@ def test_wrong_image_stops(
     image: torch.Tensor, words: str, tmp_path: Path
 ) -> None:
     """
-    値の範囲, 色の数, 大きさが違う画像は, 直し方を伝えて止まることを確かめる関
+    値の範囲, 色の数, 大きさが違う画像は直し方を伝えて止まることを確かめる関
     数
     """
     save_vae(tmp_path)
@@ -336,7 +336,7 @@ def test_other_models_are_refused(
     config: Any, words: str, tmp_path: Path
 ) -> None:
     """
-    潜在表現の決まりが分からないモデルと, 設定の無いモデルは, 作るときに断るこ
+    潜在表現の決まりが分からないモデルと, 設定の無いモデルは作るときに断るこ
     とを確かめる関数
     """
     pytest.importorskip("diffusers")

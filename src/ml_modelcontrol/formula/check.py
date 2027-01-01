@@ -1,5 +1,5 @@
 # 式でつないだモデルの定義 (バージョン 4) の確認. ノードで書いた定義から組み立
-# てるモデルを, 1 行の式でつなぐ. 決まった値の中身は, 定義でなく重みのファイル
+# てるモデルを, 1 行の式でつなぐ. 決まった値の中身は定義でなく重みのファイル
 # に入れる
 #   formula: 計算する式 (例: G(E(image)))
 #   inputs: 式に渡す値. shape と dtype のほかに, データセットの中の名前
@@ -8,11 +8,11 @@
 #     データと同じ読み方のファイルで渡す (件の形は shape のほう). グラフの頂
 #     点と辺のように行の数が違う値を渡すときは, 何の表の 1 行ごとの値か (table)
 #     を全ての入力と出力に書き, 行の番号を入れた入力には, 番号が指す表の名前
-#     (points_to) も書く. 番号は, 渡した行の中の 0 からの位置
+#     (points_to) も書く. 番号は渡した行の中の 0 からの位置
 #   models: モデルの名前ごとの定義 (spec) と, 括弧なしで書いたときに渡す名前
 #     (inputs), 出力に付けた名前 (outputs)
 #   fixed: 決まっている値と, 学習で求めた値の形 (shape) と型 (dtype). 1 つの数
-#     は, 個数や番号にも使えるように, そのまま書く (value)
+#     は個数や番号にも使えるように, そのまま書く (value)
 #   values: 途中の量の式
 #   loops: 繰り返しの回数 (steps) と, 状態ごとの始めの値と次の値の式 (state)
 #   needs: 呼ぶときに渡すもの. generator (乱数) と count (件数)
@@ -101,7 +101,7 @@ def analyze_formula(spec: dict) -> Analysis:
             check_needs(spec, needs, issues)
             for name in {*needs} & {*(spec.get("inputs") or {})}:
                 issues.append(Issue(
-                    "error", "reserved_name", f"入力の名前 {name} は、呼ぶとき"
+                    "error", "reserved_name", f"入力の名前 {name} は呼ぶとき"
                     f"に渡す {name} と重なります。別の名前にしてください。",
                     location=f"inputs.{name}"
                 ))
@@ -134,7 +134,7 @@ def check_items(part: str, items: Any, issues: list[Issue]) -> None:
     if not isinstance(items, dict):
         issues.append(Issue(
             "error", "invalid_items",
-            f"{part} は、名前と中身の辞書にしてください。", location=part
+            f"{part} は名前と中身の辞書にしてください。", location=part
         ))
         return
     usable, needed = ITEM_KEYS[part]
@@ -144,7 +144,7 @@ def check_items(part: str, items: Any, issues: list[Issue]) -> None:
             keys = "、".join(needed or sorted(usable))
             issues.append(Issue(
                 "error", "invalid_item",
-                f"{title} は、{keys} などがある辞書にしてください。",
+                f"{title} は{keys} などがある辞書にしてください。",
                 location=place
             ))
             continue
@@ -159,7 +159,7 @@ def check_items(part: str, items: Any, issues: list[Issue]) -> None:
             ))
         for message, key in item_errors(part, item):
             issues.append(Issue("error", f"invalid_{key}",
-                                f"{title} の {key} は、{message}",
+                                f"{title} の {key} は{message}",
                                 location=f"{place}.{key}"))
 
 
@@ -310,7 +310,7 @@ def check_values(values: Any, issues: list[Issue]) -> None:
         isinstance(text, (str, int, float)) for text in values.values()
     )):
         issues.append(Issue(
-            "error", "invalid_items", "values は、名前と式の辞書にしてくださ"
+            "error", "invalid_items", "values は名前と式の辞書にしてくださ"
             "い。", location="values"
         ))
 
@@ -395,7 +395,7 @@ def check_names(spec: Mapping, issues: list[Issue]) -> None:
             name != normal_name(name)
         ):
             issues.append(Issue(
-                "error", "invalid_name", f"名前 {name!r} は、式で使えません。"
+                "error", "invalid_name", f"名前 {name!r} は式で使えません。"
                 "字と数字と _ だけの、数字で始まらない名前にしてください。",
                 location=place
             ))
@@ -406,7 +406,7 @@ def check_names(spec: Mapping, issues: list[Issue]) -> None:
             ))
         elif place == f"models.{name}" and name in RESERVED_NAMES:
             issues.append(Issue(
-                "error", "reserved_name", f"モデルの名前 {name} は、組み立てた"
+                "error", "reserved_name", f"モデルの名前 {name} は組み立てた"
                 "モデルの属性と重なるので使えません。", location=place
             ))
         seen.add(name)
@@ -531,7 +531,7 @@ def check_reach(
     for name in spec.get("inputs") or {}:
         if name not in names:
             issues.append(Issue(
-                "warning", "unused_input", f"入力 {name} は、式で使っていませ"
+                "warning", "unused_input", f"入力 {name} は式で使っていませ"
                 "ん。", location=f"inputs.{name}"
             ))
 
@@ -589,7 +589,7 @@ def check_needs(
     needs = list(needs)
     if written is not None and written != needs:
         issues.append(Issue(
-            "error", "invalid_needs", "needs は、式で使うものに合わせて "
+            "error", "invalid_needs", "needs は式で使うものに合わせて "
             f"[{', '.join(needs)}] にしてください: {written!r}。",
             location="needs"
         ))

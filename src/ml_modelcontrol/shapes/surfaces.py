@@ -29,7 +29,7 @@ class Surface:
     # 三角形の集まりで表した面
     def __init__(self, points: np.ndarray, faces: np.ndarray):
         # 頂点の座標 (頂点の数, 3) と, 三角形ごとの頂点の番号 (三角形の数, 3) を
-        # 保存. 番号は, 外から見て反時計回りに並ぶ
+        # 保存. 番号は外から見て反時計回りに並ぶ
         self.points = points
         self.faces = faces
 
@@ -414,7 +414,7 @@ def joined_faces(
     rows[tuple(cells.T)] = np.arange(len(cells))
     steps, faces = np.eye(3, dtype=int), []
     for axis in range(3):
-        # 値が中と外で替わる辺. 格子の端の辺は, 周りのマスが 4 つ無いので除く
+        # 値が中と外で替わる辺. 格子の端の辺は周りのマスが 4 つ無いので除く
         near = np.moveaxis(inside, axis, 0)
         changed = np.zeros_like(near)
         changed[:-1, 1:-1, 1:-1] = (near[:-1] != near[1:])[:, 1:-1, 1:-1]

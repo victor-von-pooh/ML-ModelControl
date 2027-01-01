@@ -304,7 +304,7 @@ def test_layouts_are_the_same(tmp_path: Path) -> None:
 def test_fixed_size_and_other_layouts_stop(tmp_path: Path) -> None:
     """
     決まった大きさだけを受け取るモデルに別の大きさを渡したときと, 特徴が位置ご
-    とに並ばないモデルでは, 直し方か理由を伝えて止まることを確かめる関数
+    とに並ばないモデルでは直し方か理由を伝えて止まることを確かめる関数
 
     Parameters
     ----------
@@ -382,7 +382,7 @@ def test_random_weights_are_not_used(tmp_path: Path) -> None:
 
 def test_needs_preprocessing_record(tmp_path: Path) -> None:
     """
-    画像の前処理の設定が無いモデルは, 値の直し方が分からないので断ることを確か
+    画像の前処理の設定が無いモデルは値の直し方が分からないので断ることを確か
     める関数
 
     Parameters

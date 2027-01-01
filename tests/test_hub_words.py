@@ -290,7 +290,7 @@ def test_audio_without_network(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_inner_model_keeps_name() -> None:
     """
-    部分モデルの中で直したエラーは, 外側でもモデルの名前を持つことを確かめる
+    部分モデルの中で直したエラーは外側でもモデルの名前を持つことを確かめる
     関数
 
     Parameters
@@ -307,7 +307,7 @@ def test_inner_model_keeps_name() -> None:
     assert outer.origin is inner.origin
     assert NAME in str(outer) and "ノード whole" in str(outer)
 
-    # 初めから直してあるエラーは, 自分を自分の原因にしない
+    # 初めから直してあるエラーは自分を自分の原因にしない
     gated = GatedWeightsError("no_token", NAME)
     assert NodeBuildError("part", gated).origin is gated
     assert gated.__cause__ is None

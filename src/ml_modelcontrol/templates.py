@@ -168,7 +168,7 @@ TEMPLATE_ARGS: dict[str, dict[str, list[tuple[str, str, Any, int]]]] = {
 
 
 # テンプレートの書き換える引数 (TEMPLATE_ARGS の引数の名前の全て) の日本語の名前.
-# 画面と問題の設定の段階の文は, 写さずにここから読む
+# 画面と問題の設定の段階の文は写さずにここから読む
 ARG_NAMES: dict[str, str] = {
     "features": "学習に使う列の数",
     "latent": "潜在の幅",
@@ -196,7 +196,7 @@ ARG_NAMES: dict[str, str] = {
 }
 
 
-# 決まった値だけを書ける引数の, 書ける値 (画像を縮める例の倍率は, 全体で
+# 決まった値だけを書ける引数の, 書ける値 (画像を縮める例の倍率は全体で
 # 1/4 と 1/8 だけ)
 ARG_CHOICES: dict[str, tuple[int, ...]] = {"last_stride": (1, 2)}
 
@@ -326,7 +326,7 @@ def array_values(
     """
     数値の配列のテンプレートの, 入力と正解の形に合わせた引数の値を求める関数
 
-    返した値は, そのまま adapt_example に渡せる. 形から値を求める計算は
+    返した値はそのまま adapt_example に渡せる. 形から値を求める計算は
     ここだけに置き, 使う側は写さない. 定義の入力の shape のうち, 高さ, 幅,
     長さは入力の例の値で, モデルの計算には使わないので, 引数には含めない
 
@@ -374,7 +374,7 @@ def array_values(
             f"{single} に替えてください。"
         )
         raise ValueError(
-            f"正解の配列の形がありません。{name} は、入力の配列から正解の配列"
+            f"正解の配列の形がありません。{name} は入力の配列から正解の配列"
             "を出すように学ぶテンプレートです。データの分析の段階で正解の配列も選んで、"
             f"データセットを書き出し直してください。{other}"
         )
@@ -527,7 +527,7 @@ def check_array_size(name: str, sizes: Sequence[int]) -> None:
     ValueError
         MIN_ARRAY_SIZE より小さい軸がある場合
     """
-    # 短い軸は, チャンネルの軸の選び違いのことがある
+    # 短い軸はチャンネルの軸の選び違いのことがある
     if min(sizes) < MIN_ARRAY_SIZE:
         raise ValueError(
             f"入力の配列の空間の大きさ {size_text(sizes)} が小さすぎます。"
@@ -603,11 +603,11 @@ def check_array_axes(name: str, given: int, wanted: int) -> None:
     axes = len(ARRAY_AXES[name])
     extra = COUNTED_SHAPE if axes + 1 in (given, wanted) else ""
 
-    # 入力と正解で違うのは, チャンネルの軸の選び違いが多いので先に案内
+    # 入力と正解で違うのはチャンネルの軸の選び違いが多いので先に案内
     if given != wanted:
         raise ValueError(
             f"空間の軸の数が、入力は {given}、正解は {wanted} で違います。"
-            f"{name} は、入力と正解の空間の軸の数が同じ配列に使います。"
+            f"{name} は入力と正解の空間の軸の数が同じ配列に使います。"
             "データの分析の段階で、チャンネルの軸の選び方を確認してください。"
             f"{extra}"
         )

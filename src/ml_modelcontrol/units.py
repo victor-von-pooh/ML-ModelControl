@@ -248,7 +248,7 @@ def default_description(name: str) -> str:
     Returns
     ----------
     description: str
-        説明 (無い場合は空). 次元の数だけが違う層は, 頭の説明に次元を付加
+        説明 (無い場合は空). 次元の数だけが違う層は頭の説明に次元を付加
     """
     if name in TORCH_DESCRIPTIONS:
         return TORCH_DESCRIPTIONS[name]
@@ -589,7 +589,7 @@ def load_builtin_units() -> None:
     load_latent_units()
     load_library_units()
 
-    # 畳み込み層は, 大きい入力を分けて計算するクラスで組み立てる
+    # 畳み込み層は大きい入力を分けて計算するクラスで組み立てる
     for name, cls in CLASSES.items():
         REGISTRY[name].builder = cls
 
@@ -928,7 +928,7 @@ def register_unit(
     unit_name = name or cls.__name__
     if not UNIT_NAME.fullmatch(unit_name):
         raise ValueError(
-            f"部品の名前 {unit_name!r} は、英字か _ で始まる英数字と _ を . で"
+            f"部品の名前 {unit_name!r} は英字か _ で始まる英数字と _ を . で"
             "つないだ名前にしてください (例: my.Block)。"
         )
     if unit_name.split(".")[0] in BUILTIN_PREFIXES:

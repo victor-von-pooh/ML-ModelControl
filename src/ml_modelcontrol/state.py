@@ -527,7 +527,7 @@ def allowed_path(written: str, context: LoadContext) -> Path:
                                          *context.allowed_dirs]]
     if not any(path.is_relative_to(root) for root in roots):
         raise ValueError(
-            f"重みのファイル {written} は、読んでよいディレクトリ (定義の"
+            f"重みのファイル {written} は読んでよいディレクトリ (定義の"
             "ディレクトリと、環境変数 "
             f"{DIRS_ENV} に書いたもの) の外にあるので読みません。"
         )

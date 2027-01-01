@@ -182,7 +182,7 @@ def test_leading_axis(inputs: dict, outputs: dict, steps: int) -> None:
 ])
 def test_leading_axis_of_field(name: str) -> None:
     """
-    画像, 波形, 時系列, 格子があるときは, バッチの前に軸を足した値を, 違う形で
+    画像, 波形, 時系列, 格子があるときはバッチの前に軸を足した値を, 違う形で
     返さずにエラーにすることを確かめる関数
 
     Parameters
@@ -298,7 +298,7 @@ def test_coordinate_range(shape: list) -> None:
     assert_screen_sentence(spec["description"])
     assert "範囲 20〜100" in spec["description"]
 
-    # 重みの名前と並びは, 範囲が無いときと同じ. 範囲の無い x だけにある平均と幅
+    # 重みの名前と並びは範囲が無いときと同じ. 範囲の無い x だけにある平均と幅
     # は, 何も変えない値のまま使う
     model = build_model(spec, seed=0).double()
     base = build_model(default_spec(plain, outputs, width=16), seed=0).double()
@@ -312,7 +312,7 @@ def test_coordinate_range(shape: list) -> None:
     fitted = {**raw, "x": (raw["x"] - 20) / 40 - 1}
     assert torch.allclose(model(**raw), base(**fitted))
 
-    # 元の座標での微分は, 直した座標での微分に 1/40 を 1 回ごとに掛けた値
+    # 元の座標での微分は直した座標での微分に 1/40 を 1 回ごとに掛けた値
     slope, curve = slope_and_curve(model, raw, "x")
     base_slope, base_curve = slope_and_curve(base, fitted, "x")
     assert (curve != 0).all()
@@ -326,7 +326,7 @@ def test_coordinate_range(shape: list) -> None:
     again.load_state_dict(model.state_dict())
     assert torch.equal(again(**raw), model(**raw))
 
-    # 書き出したコードは, このライブラリが無くても同じ値と微分
+    # 書き出したコードはこのライブラリが無くても同じ値と微分
     space: dict = {}
     code = export_python(spec)
     assert "from ml_modelcontrol" not in code
@@ -696,7 +696,7 @@ def test_many_channels_widen(inputs: dict, outputs: dict, fine: int) -> None:
     # 境目 (width の 64 を超えても, 1/4 が 16 のうちは同じ)
     *(({"x": {"shape": [count, 32, 32]}}, {"out": {"shape": [count, 32, 32]}},
        [16, 32, 64, 64, 64, 32, 16]) for count in (1, 64, 67)),
-    # 畳み込みで読まない値の数は, 段の幅を変えない
+    # 畳み込みで読まない値の数は段の幅を変えない
     ({"x": {"shape": [1, 32, 32]}, "z": {"shape": [768]}},
      {"out": {"shape": [1, 32, 32]}}, [16, 32, 64, 64, 64, 32, 16]),
     # 近くの点だけを見る形と, 端がつながる形は, 初めから全ての段が width
@@ -729,7 +729,7 @@ def test_few_channels_stay(
 
 
 @pytest.mark.parametrize("sizes, fine", [
-    # 縮めた潜在表現と, 短い時系列の長さは, width まで
+    # 縮めた潜在表現と, 短い時系列の長さはwidth まで
     ([8, 8], 64), ([40], 64), ([16, 16], 32), ([20, 30], 21),
     # 境目 (1,024) から先は, width の 1/4
     ([32, 32], 16), ([2048], 16),
@@ -759,7 +759,7 @@ def test_few_cells_widen(sizes: list[int], fine: int) -> None:
 
 def test_small_cubes_stay() -> None:
     """
-    3 次元の格子は, 位置の数が少なくても広げないことを確かめる関数
+    3 次元の格子は位置の数が少なくても広げないことを確かめる関数
 
     Parameters
     ----------
@@ -786,7 +786,7 @@ def test_small_cubes_stay() -> None:
      [*(f"x_conv{index}" for index in range(2, 10)),
       *(f"y_merge{index}" for index in range(1, 8))]),
     # 3 次元の格子, 数やクラスを出す, 数から画像を出す, 座標の式, 近くだけを見
-    # る, 端がつながる, 点の集まりは, 段に畳み込みを足さない (複素数は, 複素数
+    # る, 端がつながる, 点の集まりは段に畳み込みを足さない (複素数は複素数
     # の形のテストで確かめる)
     ({"x": {"shape": [1, 8, 8, 8]}}, {"y": {"shape": [1, 8, 8, 8]}}, []),
     ({"x": {"shape": [1, 16, 16]}}, {"label": {"shape": [5]}}, []),
@@ -838,7 +838,7 @@ def test_refined_levels(
     ({"x": {"shape": [1, 16, 16]}}, {"y": {"shape": [1, 16, 16]}}, []),
     ({"x": {"shape": [1, 16, 16]}, "z": {"shape": [3]}},
      {"label": {"shape": [5]}}, []),
-    # 3 次元の格子は, 段の畳み込みを足さないので, 一番粗い段だけに渡す
+    # 3 次元の格子は段の畳み込みを足さないので, 一番粗い段だけに渡す
     ({"x": {"shape": [1, 8, 8, 8]}, "z": {"shape": [3]}},
      {"y": {"shape": [1, 8, 8, 8]}}, []),
 ])

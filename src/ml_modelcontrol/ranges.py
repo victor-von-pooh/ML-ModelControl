@@ -45,7 +45,7 @@ def range_problem(low: Any, high: Any) -> str:
             and -math.inf < end < math.inf for end in ends
         ):
             return (
-                f"low {ends[0]} と high {ends[1]} は、どちらも有限の数にして"
+                f"low {ends[0]} と high {ends[1]} はどちらも有限の数にして"
                 f"ください{place}。端の無い要素があるときは、要素ごとに並べて、"
                 "その要素を null (Python では None) にしてください。"
             )
@@ -56,7 +56,7 @@ def range_problem(low: Any, high: Any) -> str:
             )
         if max(map(abs, ends)) > LARGEST or ends[1] - ends[0] < NARROWEST:
             return (
-                f"low {ends[0]} と high {ends[1]} は、-{LARGEST} から {LARGEST} "
+                f"low {ends[0]} と high {ends[1]} は-{LARGEST} から {LARGEST} "
                 f"の数にして、{NARROWEST} 以上離してください{place}。"
             )
 

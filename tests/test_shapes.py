@@ -276,7 +276,7 @@ def test_notes_before_use() -> None:
     gaps = 0.5 - values
     gaps[0, 0, 0] = math.nan
     told = "".join(shape_of(gaps, SOLID).sentences)
-    assert "つながっていない 2 個の塊に分かれています (一番大きな塊は、" in told
+    assert "つながっていない 2 個の塊に分かれています (一番大きな塊は" in told
     assert "外からふさがった空洞が、中に 1 個あります。" in told
     assert "値にならないマスが 1 個あり、外とみなしました。" in told
     assert "端を平らな面で" not in told
@@ -302,7 +302,7 @@ def test_notes_before_use() -> None:
 
 def test_points_keep_the_range(tmp_path: Path) -> None:
     """
-    範囲を分けた点の値からは, 範囲のとおりの座標と大きさの形を取り出すことを確認す
+    範囲を分けた点の値からは範囲のとおりの座標と大きさの形を取り出すことを確認す
     る関数
 
     Parameters
@@ -336,7 +336,7 @@ def test_points_keep_the_range(tmp_path: Path) -> None:
         "1 マスの大きさは 0.1 x 0.1 x 0.05 です。"
     ]
 
-    # 平面の形は, 始めの軸が横になり, 上下を逆にしない. 端に届く形も伝える
+    # 平面の形は始めの軸が横になり, 上下を逆にしない. 端に届く形も伝える
     made = shape_of(x[:, :, 0] - 1 - y[:, :, 0] / 2, {
         "form": "outline", "relation": "<=", "axes": axes[:2]
     })
@@ -425,7 +425,7 @@ def test_sentences_are_for_the_screen() -> None:
 
 def test_cells_beside_missing_values() -> None:
     """
-    値にならないマスの隣のマスは, 間を補っても元の値のままであることを確認する関数
+    値にならないマスの隣のマスは間を補っても元の値のままであることを確認する関数
 
     Parameters
     ----------

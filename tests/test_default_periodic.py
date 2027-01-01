@@ -63,7 +63,7 @@ def test_other_resolution(sizes: tuple[int, ...]) -> None:
 def test_shift_and_finer_grid() -> None:
     """
     端がつながるので, 入力をずらすと出力も同じだけずれる. 2 倍に細かくした入
-    力の出力は, 1 つおきの点で, 学習の細かさの出力と同じになる
+    力の出力は1 つおきの点で, 学習の細かさの出力と同じになる
     """
     spec = default_spec({"a": wave()}, OUTPUT, width=8)
     model = build_model(spec, seed=0).double().eval()
@@ -111,7 +111,7 @@ def test_several_inputs_limits_and_export() -> None:
 ])
 def test_refused(inputs: dict, outputs: dict, words: str) -> None:
     """
-    組めない書き方は, 理由と直し方の文で断る
+    組めない書き方は理由と直し方の文で断る
 
     Parameters
     ----------

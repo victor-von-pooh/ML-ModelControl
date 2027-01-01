@@ -1359,7 +1359,7 @@ def test_pretrained_audio_example(tmp_path: Path) -> None:
 
     頭だけ学習する作り方 (ML-Quest のテンプレート) は, 学習済みの重みを読むノードを
     全て止めるので, 頭が外に無いと学習するものが残らないため. 頭の幅と
-    入力の形は, whisper-tiny と同じ次元の小さな設定を手元に保存して, 形の
+    入力の形はwhisper-tiny と同じ次元の小さな設定を手元に保存して, 形の
     推定と組み立てで確かめる (ネットワークを使わない)
 
     Parameters

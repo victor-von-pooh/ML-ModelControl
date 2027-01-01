@@ -224,7 +224,7 @@ def test_items_in_second_axis() -> None:
                "lstm:output")
     }, "fc")
 
-    # 系列が先頭の入力は, 件の並ぶ入力を入れ替えて渡す
+    # 系列が先頭の入力は件の並ぶ入力を入れ替えて渡す
     turned = built({"x": ([4, 7, 3], "float32")}, {
         "turn": ("op.Transpose", {"dim0": 0, "dim1": 1}, "x"),
         "lstm": ("nn.LSTM", {"input_size": 3, "hidden_size": 5}, "turn"),
@@ -326,7 +326,7 @@ def test_channels_are_found_without_layers(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    中の層を選べない画像のモデルでは, 特徴を最後に置くモデルでも, 位置だけを平均
+    中の層を選べない画像のモデルでは特徴を最後に置くモデルでも, 位置だけを平均
     した出口の特徴を返すことを確かめる関数
 
     Parameters
@@ -365,7 +365,7 @@ def test_public_models_are_opened(
     tmp_path: Path, chosen: Optional[int]
 ) -> None:
     """
-    公開のモデルの部品は中の層ごとに並び, 層を選んだ部品では, 計算に使う層までに
+    公開のモデルの部品は中の層ごとに並び, 層を選んだ部品では計算に使う層までに
     なることを確かめる関数
 
     Parameters
@@ -508,7 +508,7 @@ class Guided(nn.Module):
 
 def test_axis_of_unknown_part() -> None:
     """
-    中の構造を知らない部品では, 重みの層が出す特徴の数と同じ大きさの軸を選び, 2 つ
+    中の構造を知らない部品では重みの層が出す特徴の数と同じ大きさの軸を選び, 2 つ
     あれば決めずに理由を返すことを確かめる関数
 
     Parameters
@@ -533,7 +533,7 @@ def test_axis_of_unknown_part() -> None:
     torch.testing.assert_close(tried(value)[0], value.mean(dim=1))
     assert tried(torch.randn(3, 6, 6)) == (None, NO_AXIS)
 
-    # 画像の値でも, 特徴が 1 番目に並ぶ層を持たない部品では, 最後の軸も見る
+    # 画像の値でも, 特徴が 1 番目に並ぶ層を持たない部品では最後の軸も見る
     value = torch.randn(3, 5, 7, 6)
     torch.testing.assert_close(tried(value)[0], value.mean(dim=(1, 2)))
     assert tried(torch.randn(3, 6, 5, 6)) == (None, NO_AXIS)
@@ -546,7 +546,7 @@ def test_axis_of_unknown_part() -> None:
     for module in (Mixed(), Patches()):
         assert tried(torch.randn(3, 6, 5, 6), module) == (None, NO_AXIS)
 
-    # 前の層と違う数の正規化は, 部品の出す数とみなさない
+    # 前の層と違う数の正規化は部品の出す数とみなさない
     for module in (Written(), Guided()):
         torch.testing.assert_close(tried(value, module)[0],
                                    value.mean(dim=(1, 2)))
@@ -559,7 +559,7 @@ def test_axis_of_unknown_part() -> None:
     torch.testing.assert_close(tried(value, Scaled())[0],
                                value.mean(dim=(1, 2)))
 
-    # 最後に持つ部品では, 幅が特徴の数と同じでも特徴とみなさない
+    # 最後に持つ部品では幅が特徴の数と同じでも特徴とみなさない
     assert tried(torch.randn(3, 5, 7, 6), Shrunk()) == (None, NO_AXIS)
     value = torch.randn(3, 6, 5, 6)
     torch.testing.assert_close(
@@ -794,7 +794,7 @@ def test_features_without_layers(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    中の層を選べないモデルの特徴の部品では, 部品が 1 件に 1 つにまとめた値を返す
+    中の層を選べないモデルの特徴の部品では部品が 1 件に 1 つにまとめた値を返す
     ことを確かめる関数
 
     Parameters
@@ -866,7 +866,7 @@ def test_stack_that_cannot_be_copied(
 
 def test_complex_values_are_split() -> None:
     """
-    複素数の値は, 実部と虚部を並べた特徴になることを確かめる関数
+    複素数の値は実部と虚部を並べた特徴になることを確かめる関数
 
     Parameters
     ----------
@@ -911,7 +911,7 @@ def test_last_layer_of_stack_is_its_output(
     monkeypatch: pytest.MonkeyPatch, source: str
 ) -> None:
     """
-    重ねた部品の最後の番号は, 部品が持つ正規化と, 続く正規化の後の値になることを
+    重ねた部品の最後の番号は部品が持つ正規化と, 続く正規化の後の値になることを
     確かめる関数. 後ろの部品には普段の計算の値を渡し, 速い計算の設定にも, 元の部
     品にも触らない
 
@@ -1082,7 +1082,7 @@ def test_finished_values_are_released(
 @pytest.mark.parametrize("port", ["output", "h_n"])
 def test_only_taken_value_is_followed(port: str) -> None:
     """
-    取り出した値と違うポートや, 形の違う値に続く部品では, 値を取り替えないことを
+    取り出した値と違うポートや, 形の違う値に続く部品では値を取り替えないことを
     確かめる関数
 
     Parameters
@@ -1147,7 +1147,7 @@ def test_nearest_part_takes_the_sum() -> None:
 
 def test_norm_without_owner_is_kept() -> None:
     """
-    手前に重みを持つ部品の無い正規化は, 自分の部品として並ぶことを確かめる関数.
+    手前に重みを持つ部品の無い正規化は自分の部品として並ぶことを確かめる関数.
     手前の部品の値がほかにも使われるときは, 正規化を別の部品としては並べない
 
     Parameters
@@ -1211,7 +1211,7 @@ def test_error_tells_every_name() -> None:
 
 def test_count_is_from_first_input() -> None:
     """
-    件数は, 渡した順でなく定義の順で最初の入力から決まり, 件ごとに並ばない入力だ
+    件数は渡した順でなく定義の順で最初の入力から決まり, 件ごとに並ばない入力だ
     けから計算した値は理由を付けて除くことを確かめる関数
 
     Parameters

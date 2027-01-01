@@ -222,7 +222,7 @@ def test_compute_mixed_values() -> None:
     assert torch.allclose(both["recon"], decoded["recon"])
     assert torch.allclose(both["mu"], model(x)["mu"])
 
-    # 潜在変数だけで平均も求めた場合は, 平均の出力だけが入力 x を要る
+    # 潜在変数だけで平均も求めた場合は平均の出力だけが入力 x を要る
     with pytest.raises(ValueError) as error:
         model.compute({"z": z}, ["recon", "mu"])
     assert "出力 mu の計算に必要な入力 x" in str(error.value)

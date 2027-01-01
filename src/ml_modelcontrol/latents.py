@@ -58,7 +58,7 @@ def read_autoencoder(
     colors = {config.get(name, 3) for name in ("in_channels", "out_channels")}
     if kind not in ("AutoencoderKL", "AutoencoderTiny") or colors != {3}:
         raise ValueError(
-            f"{model_name} は、この部品で使える VAE ではありません。使えるのは、"
+            f"{model_name} はこの部品で使える VAE ではありません。使えるのは"
             "RGB の画像を読む AutoencoderKL と AutoencoderTiny だけです。"
             "stabilityai/sd-vae-ft-mse か madebyollin/taesd のような VAE を選ん"
             "でください。"
@@ -115,7 +115,7 @@ def latent_scale(config: Any) -> tuple[torch.Tensor, torch.Tensor]:
 # 0 から 1 の画像を, 公開の VAE の潜在表現に縮める部品
 class LatentEncoder(nn.Module):
     # 勾配の要らない計算で 1 回に渡す, 画像の画素の数の合計. 縦横 64 画素なら 16
-    # 枚, 256 画素なら 1 枚. VAE の画像に近い層は, 画像と同じ縦横のまま 64 から
+    # 枚, 256 画素なら 1 枚. VAE の画像に近い層は画像と同じ縦横のまま 64 から
     # 128 の特徴を持つので, 使うメモリは画素の数に比例する. これより増やしても,
     # GPU でも CPU でも速くならない
     most = 16 * 64 * 64
@@ -136,7 +136,7 @@ class LatentEncoder(nn.Module):
         self.last = getattr(model, "quant_conv", None) or nn.Identity()
         self.model_name = model_name
 
-        # そろえる値は, 推論のときも同じになるように, 重みと一緒に保存する
+        # そろえる値は推論のときも同じになるように, 重みと一緒に保存する
         center, factor = latent_scale(model.config)
         self.register_buffer("center", center)
         self.register_buffer("factor", factor)
@@ -174,7 +174,7 @@ class LatentEncoder(nn.Module):
         if image.ndim != 4 or image.shape[1] != 3:
             raise ValueError(
                 "画像は (件数, 3, 高さ, 幅) の形で渡してください (渡した値は "
-                f"{shape})。色が 1 つの画像は、データの分析の「RGB への変換」で "
+                f"{shape})。色が 1 つの画像はデータの分析の「RGB への変換」で "
                 "3 つにそろえます。"
             )
 
@@ -308,7 +308,7 @@ class LatentDecoder(nn.Module):
             raise ValueError(
                 f"{self.model_name} の潜在表現は (件数, {channels}, 高さ, 幅) の"
                 f"形で渡してください (渡した値は {shape})。潜在表現を作った VAE "
-                "と、画像に戻す VAE は、同じものにします。"
+                "と、画像に戻す VAE は同じものにします。"
             )
         height, width = [side * self.step for side in latent.shape[2:]]
         image = in_groups(self.widened, latent, height * width,

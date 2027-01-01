@@ -41,7 +41,7 @@ PASSING = (
 )
 
 # timm と torchvision の, 上の 3 つと同じ働きの部品のクラスの名前 (入っていない環境
-# でも動くように, 名前で見分ける). 正規化は, 名前に Norm があり, 畳み込みや全結合も
+# でも動くように, 名前で見分ける). 正規化は名前に Norm があり, 畳み込みや全結合も
 # 計算する部品の名前でないもの
 OTHER_PACKAGES = ("timm", "torchvision")
 OTHER_NAMES = (
@@ -238,7 +238,7 @@ def padding_of(line: Line) -> tuple[Optional[torch.Tensor], bool]:
         使う位置が 1 のマスク (件数, 位置. 余白が無ければ None) と, 余白の位置が分
         かるか
     """
-    # 位置の分かるマスクと, 位置の分からない余白のある元の並び. hidden は, 元の並び
+    # 位置の分かるマスクと, 位置の分からない余白のある元の並び. hidden は元の並び
     # から分かれた別の並びに付いたマスクでしか, 余白があると分からないもの
     masks: dict[tuple, Optional[torch.Tensor]] = {}
     vague: list[tuple[Line, Optional[tuple]]] = []
@@ -479,7 +479,7 @@ class AxisMap:
         Returns
         ----------
         spread: Spread
-            出力の並び. 違う並びが合流した軸は, どちらとも位置の対応する新しい並び
+            出力の並び. 違う並びが合流した軸はどちらとも位置の対応する新しい並び
         """
         lines = []
         for place, size in enumerate(sizes):
@@ -536,7 +536,7 @@ class AxisMap:
         Returns
         ----------
         spread: Spread
-            出力の並び. 分けも合わせもしなかった軸は, 元の並びのまま. 合わせた軸を同
+            出力の並び. 分けも合わせもしなかった軸は元の並びのまま. 合わせた軸を同
             じ大きさに分け直したら, 合わせる前の並びに戻る
         """
         lines: list[Line] = []
@@ -596,7 +596,7 @@ class AxisMap:
         Returns
         ----------
         spread: Spread
-            全ての入力とつながった並び. 件の軸は, 入力と同じ所か先頭にあるとみな
+            全ての入力とつながった並び. 件の軸は入力と同じ所か先頭にあるとみな
             せるときだけ
         """
         sources = [line for one in spreads for line in one.lines]
@@ -615,7 +615,7 @@ class AxisMap:
             return spread
 
         # 件の軸の候補. 先頭以外にあった値や, (件数 × 位置) などに並べ直した後で元に
-        # 戻した値は, 件数と同じ大きさの軸が前の 2 つのうち 1 つだけのときに限る.
+        # 戻した値は件数と同じ大きさの軸が前の 2 つのうち 1 つだけのときに限る.
         # 3 番目より後にあった値は, 出力でもそこにありそうなので決めない
         places = {one.lines.index(self.items) for one in spreads
                   if self.items in one.lines}
@@ -653,7 +653,7 @@ class AxisMap:
         value: Any
             出力の値
         main: bool = True
-            最初の出力か. ほかの出力 (注意の重みなど) は, 決まりのあるものだけを追
+            最初の出力か. ほかの出力 (注意の重みなど) は決まりのあるものだけを追
             う
 
         Returns
@@ -703,7 +703,7 @@ class AxisMap:
                 return Spread((mixed,) * len(sizes), sizes)
             fits = not main and len(lead.lines) == 3
             if fits and isinstance(module, nn.RNNBase):
-                # 層ごとの最後の状態 (h_n, c_n) は, 件の軸が 2 番目
+                # 層ごとの最後の状態 (h_n, c_n) は件の軸が 2 番目
                 lines = [Line() for _ in sizes]
                 lines[-2] = lead.lines[batch]
                 return Spread(tuple(lines), sizes)
@@ -775,7 +775,7 @@ class AxisMap:
         Parameters
         ----------
         spread: Spread
-            値の並び. 位置の軸は, 先頭の 2 つの軸の, 件の軸でない方
+            値の並び. 位置の軸は先頭の 2 つの軸の, 件の軸でない方
         used: torch.Tensor
             使う位置が 1 のマスク
 

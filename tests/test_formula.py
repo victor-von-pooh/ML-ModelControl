@@ -250,7 +250,7 @@ def test_unusable_formulas_are_refused(text: str) -> None:
 @pytest.mark.parametrize(("text", "part"), [
     ("mean(v)", "v という名前がありません"),
     ("mean(tempreature)", "近い名前: temperature"),
-    ("at(u, u=0)", "at で使えるのは、座標と求める変数の名前だけ"),
+    ("at(u, u=0)", "at で使えるのは座標と求める変数の名前だけ"),
     ("d(u, x + t)", "使える名前: x、t。"),
     ("d(u, temperature)", "(temperature は使えません)。使える名前: x、t。"),
     ("menn(u)", "近い名前の関数: mean"),
@@ -352,7 +352,7 @@ def test_listed_values_are_stacked(text: str, same: str) -> None:
     assert found.shape == wanted.shape and found.dtype == wanted.dtype
     assert torch.equal(found, wanted)
 
-    # 構文木から戻した文字は, 書いた形のまま. 複製しても変わらない
+    # 構文木から戻した文字は書いた形のまま. 複製しても変わらない
     tree = parse_formula(text)
     again = ast.unparse(copy.deepcopy(tree))
     assert "stack" not in again and "[" in again
@@ -476,7 +476,7 @@ def test_every_function_is_listed_and_computed() -> None:
     ----------
     None
     """
-    # 乱数の関数は, 学習の乱数を持つ Scope が計算する
+    # 乱数の関数は学習の乱数を持つ Scope が計算する
     groups = [*COMPUTERS, *MAKERS, *DRAWS, "at"]
     assert sorted(groups) == sorted(FUNCTIONS)
     a, b = torch.rand(3, 3) + 0.1, torch.rand(3, 3) + 0.1
@@ -579,7 +579,7 @@ def test_random_functions() -> None:
         with pytest.raises(FormulaError, match="正の整数"):
             compute(parse_formula(text), Scope({}))
 
-    # 数の多すぎる乱数は断る. randint の値の上限は, 引く数に数えない
+    # 数の多すぎる乱数は断る. randint の値の上限は引く数に数えない
     for text in ("normal(100000, 100000)", "randint(2, 1000000000)"):
         with pytest.raises(FormulaError, match="多すぎます"):
             compute(parse_formula(text), Scope({}))
@@ -676,7 +676,7 @@ def test_named_outputs_are_matched() -> None:
     for names, words in (
         (("v", "w"), "v という出力がありません。使える名前: u、w。"),
         (("速度", "向き", "圧力"), "圧力 に当たるものがありません。"),
-        (("w", "速度"), "速度 がどの出力か決められません。2 番目の出力は、"
+        (("w", "速度"), "速度 がどの出力か決められません。2 番目の出力は"
                         "名前の w で選んでいます。使える名前: u、w。")
     ):
         scope = scope_with(values, curve, names)
@@ -720,7 +720,7 @@ def test_values_at_observed_points() -> None:
 
 def test_derivatives_that_would_be_wrong_are_refused() -> None:
     """
-    1 件に 2 つ以上の値の微分と, 勾配を計算しない状態での微分は, 違う値を
+    1 件に 2 つ以上の値の微分と, 勾配を計算しない状態での微分は違う値を
     返さずに断ることを確かめる関数
 
     Parameters

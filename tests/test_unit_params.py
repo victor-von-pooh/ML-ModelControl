@@ -276,7 +276,7 @@ def test_unit_param_errors(residual: Any) -> None:
     spec["nodes"]["enc"]["params"]["num_layers"] = {"unit": "nn.ReLU"}
     assert issues_of(spec) == [("invalid_value", "params.num_layers")]
 
-    # エラーのある中の部品のノードは, 形の推定でエラーになり先へ進まない
+    # エラーのある中の部品のノードは形の推定でエラーになり先へ進まない
     spec = load_spec(yaml.safe_load(ENCODER))
     spec["nodes"]["enc"]["params"]["encoder_layer"]["unit"] = "nn.Linearr"
     result = infer(spec)
@@ -397,7 +397,7 @@ def test_unit_param_depth_and_cycle(residual: Any) -> None:
     assert [issue["code"] for issue in issues] == ["invalid_spec"]
     assert "深すぎます" in issues[0]["message"]
 
-    # YAML の &a と *a の循環は, 引数の部品でもリストでもエラー
+    # YAML の &a と *a の循環は引数の部品でもリストでもエラー
     spec = yaml.safe_load("""
 format_version: 3
 inputs: {x: {shape: [2, 3]}}

@@ -128,7 +128,7 @@ def test_ring_keeps_its_hole() -> None:
         4 * math.pi ** 2 * RING * TUBE, rel=1e-2
     )
 
-    # 頂点 - 辺 + 三角形の数は, 穴の無い形では 2, 穴が 1 つの形では 0
+    # 頂点 - 辺 + 三角形の数は穴の無い形では 2, 穴が 1 つの形では 0
     edges = len(shared_edges(surface))
     assert len(surface.points) - edges + len(surface.faces) == 0
 

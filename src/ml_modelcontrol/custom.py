@@ -176,11 +176,11 @@ def import_listed_module(module_name: str) -> ModuleType:
         module_name
     ):
         raise ValueError(
-            f"モジュールの名前 {module_name!r} は、識別子を . でつないだ名前に"
+            f"モジュールの名前 {module_name!r} は識別子を . でつないだ名前に"
             "してください (例: my_lab.units)。ファイルのパスは書けません。"
         )
 
-    # 読み込みのエラーは, モジュールの名前と元のエラーを添えて返却
+    # 読み込みのエラーはモジュールの名前と元のエラーを添えて返却
     try:
         module = importlib.import_module(module_name)
     except Exception as error:
@@ -266,7 +266,7 @@ def call_register_hook(module_name: str, hook: Any) -> list[str]:
             f"モジュール {module_name} の register_units は関数にしてください。"
         )
 
-    # 渡す関数は, 登録した名前を記録しながら register_unit を呼ぶもの
+    # 渡す関数は登録した名前を記録しながら register_unit を呼ぶもの
     # (register_unit と同じ引数. モジュールの名前を付ける)
     # 登録のエラー (モジュールの名前付き) 以外は, モジュールの名前を添えて返却
     recorder = Recorder(module_name)
