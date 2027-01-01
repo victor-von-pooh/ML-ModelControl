@@ -1811,7 +1811,7 @@ class ImageFeatures(nn.Module):
             raise ValueError(
                 "画像の値は 0 から 1 の小数で渡してください (渡した値は "
                 f"{low:.4g} から {high:.4g})。平均と標準偏差はこの部品の中で合わ"
-                "せるので、データの分析の「画素の正規化」と「既製のモデルの画像"
+                "せるので、データの分析の「画素の正規化」と「学習済みのモデルの画像"
                 "の前処理」は使いません。計算で作った画像は、0 から 1 に収めて"
                 "から渡してください。"
             )
@@ -2253,8 +2253,8 @@ class AudioFeatures(nn.Module):
             raise ValueError(
                 "音の波形は -1 から 1 の小数で渡してください (渡した値は "
                 f"{low:.4g} から {high:.4g})。音の大きさのそろえ方とメルスペク"
-                "トログラムへの変換はこの部品の中で行うので、データの分析の「既"
-                "製のモデルの特徴の抽出」は使いません。"
+                "トログラムへの変換はこの部品の中で行うので、データの分析の"
+                "「学習済みのモデルの特徴の抽出」は使いません。"
             )
         if self.limit is not None and wave.shape[1] > self.limit:
             raise ValueError(
@@ -2672,9 +2672,9 @@ class TextFeatures(nn.Module):
         """
         shape = " x ".join(str(side) for side in text.shape)
         step = (
-            "データの分析の「既製のモデルの tokenizer でトークン化」の手順で、既"
-            f"製のモデルに {self.model_name} を選ぶと、この部品に渡せる値になり"
-            "ます。"
+            "データの分析の「学習済みのモデルの tokenizer でトークン化」の"
+            f"手順で、学習済みのモデルに {self.model_name} を選ぶと、この部品に"
+            "渡せる値になります。"
         )
         whole = not (text.is_floating_point() or text.is_complex())
         if text.ndim != 3 or text.shape[1] != 2 or not whole:
@@ -2697,8 +2697,8 @@ class TextFeatures(nn.Module):
         if self.limit is not None and text.shape[2] > self.limit:
             raise ValueError(
                 f"{self.model_name} が一度に読めるのは、{self.limit:,} 個の番号"
-                f"までです (渡した文は {text.shape[2]:,} 個)。データの分析の「既"
-                "製のモデルの tokenizer でトークン化」の「並びの長さ」を "
+                f"までです (渡した文は {text.shape[2]:,} 個)。データの分析の"
+                "「学習済みのモデルの tokenizer でトークン化」の「並びの長さ」を "
                 f"{self.limit:,} 以下にしてください。"
             )
 

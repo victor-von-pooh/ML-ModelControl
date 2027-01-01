@@ -229,7 +229,7 @@ class FeatureMean(nn.Module):
 
     def forward(self, input: Optional[torch.Tensor]) -> torch.Tensor:
         """
-        既製のモデルの本体が出す特徴を平均し, 1 件ごとに 1 本のベクトルに
+        学習済みのモデルの本体が出す特徴を平均し, 1 件ごとに 1 本のベクトルに
         する関数
 
         モデルを替えても同じ定義で読めるように, 平均を取る次元を入力の次元の

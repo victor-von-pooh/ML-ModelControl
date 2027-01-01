@@ -32,7 +32,7 @@
 | 相手 | 使うこと |
 | --- | --- |
 | ML-CreateArchitecture | 部品の一覧を画面に出し, 組んだ定義を確かめて形を推定する |
-| 学習のスクリプト (ML-Quest が書き出す雛形) | 定義からモデルを組み立てる |
+| 学習のスクリプト (ML-Quest が書き出すテンプレート) | 定義からモデルを組み立てる |
 | ML-Found | config に書いた式を計算する |
 | ML-Inference, ML-Provide | 実験にコピーした定義から推論に使うモデルを組み立て, 学習済みの重みのライセンスを確かめる |
 | ML-Dashboard | 列の予測の学習を始める前に, 定義の形がデータセットに合うかを確かめる |
@@ -59,7 +59,7 @@ pip install -e ".[dev,all]"      # 外部のライブラリの部品も全て使
 
 ### 学習のスクリプトで定義からモデルを組み立てる
 
-学習のスクリプトでは, 定義のファイルから `build_model` でモデルを組み立てる. ML-Quest が書き出す雛形には, この部分が書いてある. 定義の場所は config の `model.spec` に書く (config の書き方は [ML-Found](https://github.com/victor-von-pooh/ML-Found) の README にある).
+学習のスクリプトでは, 定義のファイルから `build_model` でモデルを組み立てる. ML-Quest が書き出すテンプレートには, この部分が書いてある. 定義の場所は config の `model.spec` に書く (config の書き方は [ML-Found](https://github.com/victor-von-pooh/ML-Found) の README にある).
 
 ```python
 # train.py (学習のプロジェクトのディレクトリに置く)

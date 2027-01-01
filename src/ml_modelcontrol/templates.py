@@ -5,7 +5,7 @@ from typing import Any, Optional
 
 from ml_modelcontrol.spec import load_example
 
-# 雛形ごとの, データに合わせて書き換える引数の名前と, 書き換える場所. 場所は
+# テンプレートごとの, データに合わせて書き換える引数の名前と, 書き換える場所. 場所は
 # (種類, 名前, 鍵, 倍率) で, 種類 input は入力の shape の鍵番目の軸, param は
 # ノードの引数, shape はノードの引数 shape の鍵番目の要素, item はノードの引数
 # の並びの 1 つの要素で, 鍵が (引数, 番号) (値 × 倍率を書く)
@@ -167,7 +167,7 @@ TEMPLATE_ARGS: dict[str, dict[str, list[tuple[str, str, Any, int]]]] = {
 }
 
 
-# 雛形の書き換える引数 (TEMPLATE_ARGS の引数の名前の全て) の日本語の名前.
+# テンプレートの書き換える引数 (TEMPLATE_ARGS の引数の名前の全て) の日本語の名前.
 # 画面と問題の設定の段階の文は, 写さずにここから読む
 ARG_NAMES: dict[str, str] = {
     "features": "学習に使う列の数",
@@ -201,7 +201,7 @@ ARG_NAMES: dict[str, str] = {
 ARG_CHOICES: dict[str, tuple[int, ...]] = {"last_stride": (1, 2)}
 
 
-# 数値の配列の雛形ごとの, 空間の軸の順に並べた引数の名前 (正解の大きさを書く)
+# 数値の配列のテンプレートごとの, 空間の軸の順に並べた引数の名前 (正解の大きさを書く)
 ARRAY_AXES: dict[str, tuple[str, ...]] = {
     "field_to_field_2d": ("height", "width"),
     "field_to_field_1d": ("length",),
@@ -210,20 +210,20 @@ ARRAY_AXES: dict[str, tuple[str, ...]] = {
 }
 
 
-# ARRAY_AXES のうち, 入力と正解が複素数 (complex64) の配列の雛形
+# ARRAY_AXES のうち, 入力と正解が複素数 (complex64) の配列のテンプレート
 COMPLEX_ARRAYS = ("wave_to_wave_2d", "wave_to_wave_1d")
 
 
-# 数値の配列から 1 件に 1 つの値やクラスを出す雛形ごとの, 空間の軸の数
+# 数値の配列から 1 件に 1 つの値やクラスを出すテンプレートごとの, 空間の軸の数
 VALUE_AXES: dict[str, int] = {"field_to_value_2d": 2, "field_to_value_1d": 1}
 
 
-# 数値の配列の雛形の, 入力の空間の軸ごとの一番小さい大きさ. 1/2 に 2 回
+# 数値の配列のテンプレートの, 入力の空間の軸ごとの一番小さい大きさ. 1/2 に 2 回
 # 縮めるので, これより小さいと縮めた格子に点が残らない
 MIN_ARRAY_SIZE = 4
 
 
-# 軸が雛形より 1 つ多いときの, 件の軸を残した形の直し方
+# 軸がテンプレートより 1 つ多いときの, 件の軸を残した形の直し方
 COUNTED_SHAPE = (
     "渡した形の先頭が件の数かバッチの大きさなら、それを除いた 1 件の形を"
     "渡してください。"
@@ -232,12 +232,12 @@ COUNTED_SHAPE = (
 
 def example_args(name: str) -> dict[str, int]:
     """
-    雛形の, データに合わせて書き換える引数の名前と今の値を返す関数
+    テンプレートの, データに合わせて書き換える引数の名前と今の値を返す関数
 
     Parameters
     ----------
     name: str
-        雛形の名前 (TEMPLATE_ARGS にある同梱の例)
+        テンプレートの名前 (TEMPLATE_ARGS にある同梱の例)
 
     Returns
     ----------
@@ -247,7 +247,7 @@ def example_args(name: str) -> dict[str, int]:
     Raises
     ----------
     KeyError
-        書き換えられる雛形でない場合
+        書き換えられるテンプレートでない場合
     """
     # 最初の場所の値を倍率で割った値
     places = template_places(name)
@@ -262,7 +262,7 @@ def example_args(name: str) -> dict[str, int]:
 
 def adapt_example(name: str, values: dict[str, Any]) -> dict:
     """
-    雛形の, データに合わせて書き換える引数を渡した値にした定義を返す関数
+    テンプレートの, データに合わせて書き換える引数を渡した値にした定義を返す関数
 
     関わるノードの引数と入力の shape を全てそろえて書き換えるので, 使う側は
     ノードの名前を知らなくてよい
@@ -270,7 +270,7 @@ def adapt_example(name: str, values: dict[str, Any]) -> dict:
     Parameters
     ----------
     name: str
-        雛形の名前 (TEMPLATE_ARGS にある同梱の例)
+        テンプレートの名前 (TEMPLATE_ARGS にある同梱の例)
     values: dict[str, Any]
         引数の名前ごとの値 (1 以上の整数. NumPy の整数も可. 書かない引数は
         同梱の例のまま)
@@ -283,7 +283,7 @@ def adapt_example(name: str, values: dict[str, Any]) -> dict:
     Raises
     ----------
     KeyError
-        書き換えられる雛形でない場合
+        書き換えられるテンプレートでない場合
     ValueError
         知らない引数の名前, 1 以上の整数でない値と, ARG_CHOICES に無い値の
         場合
@@ -324,7 +324,7 @@ def array_values(
     outputs: Optional[int] = None
 ) -> dict[str, int]:
     """
-    数値の配列の雛形の, 入力と正解の形に合わせた引数の値を求める関数
+    数値の配列のテンプレートの, 入力と正解の形に合わせた引数の値を求める関数
 
     返した値は, そのまま adapt_example に渡せる. 形から値を求める計算は
     ここだけに置き, 使う側は写さない. 定義の入力の shape のうち, 高さ, 幅,
@@ -333,7 +333,7 @@ def array_values(
     Parameters
     ----------
     name: str
-        雛形の名前 (ARRAY_AXES か VALUE_AXES にある同梱の例)
+        テンプレートの名前 (ARRAY_AXES か VALUE_AXES にある同梱の例)
     input_shape: Sequence[int]
         入力の 1 件の形. (チャンネル, 空間...) の順で, バッチの軸は除く
     target_shape: Optional[Sequence[int]] = None
@@ -341,47 +341,47 @@ def array_values(
         None)
     outputs: Optional[int] = None
         1 件に出す数の個数 (クラスの数, 値の数か分位点の数. VALUE_AXES の
-        雛形だけが使う)
+        テンプレートだけが使う)
 
     Returns
     ----------
     values: dict[str, int]
         引数の名前ごとの値 (チャンネルの数は channels_in と channels_out,
         正解の大きさは空間が 2 次元なら height と width, 1 次元なら length.
-        VALUE_AXES の雛形は channels_in と outputs)
+        VALUE_AXES のテンプレートは channels_in と outputs)
 
     Raises
     ----------
     KeyError
-        数値の配列の雛形でない場合
+        数値の配列のテンプレートでない場合
     ValueError
-        雛形が要る正解の形か出力の数が無い場合, 形を読めない場合, 空間の軸の
-        数が雛形と違う場合と, 入力が小さすぎる場合
+        テンプレートが要る正解の形か出力の数が無い場合, 形を読めない場合, 空間の軸の
+        数がテンプレートと違う場合と, 入力が小さすぎる場合
     """
-    # 雛形の確認と, 形の読み取り
+    # テンプレートの確認と, 形の読み取り
     if name in VALUE_AXES:
         return single_values(name, input_shape, outputs)
     if name not in ARRAY_AXES:
         raise KeyError(
-            f"{name} は数値の配列の雛形ではありません (雛形: "
+            f"{name} は数値の配列のテンプレートではありません (テンプレート: "
             f"{'、'.join([*ARRAY_AXES, *VALUE_AXES])})。"
         )
     if target_shape is None:
-        # 値を出す雛形は実数だけを受け取るので, 複素数の雛形では案内しない
+        # 値を出すテンプレートは実数だけを受け取るので, 複素数のテンプレートでは案内しない
         single = "、".join(fitting_templates(len(ARRAY_AXES[name]), VALUE_AXES))
         other = "" if name in COMPLEX_ARRAYS else (
-            "1 件に 1 つの値やクラスを予測する課題なら、雛形を "
+            "1 件に 1 つの値やクラスを予測する課題なら、テンプレートを "
             f"{single} に替えてください。"
         )
         raise ValueError(
             f"正解の配列の形がありません。{name} は、入力の配列から正解の配列"
-            "を出すように学ぶ雛形です。データの分析の段階で正解の配列も選んで、"
+            "を出すように学ぶテンプレートです。データの分析の段階で正解の配列も選んで、"
             f"データセットを書き出し直してください。{other}"
         )
     given = read_array_shape(input_shape, "入力")
     wanted = read_array_shape(target_shape, "正解")
 
-    # 空間の軸の数と, 縮められる大きさかの確認 (複素数の雛形は縮めない)
+    # 空間の軸の数と, 縮められる大きさかの確認 (複素数のテンプレートは縮めない)
     check_array_axes(name, len(given) - 1, len(wanted) - 1)
     if name not in COMPLEX_ARRAYS:
         check_array_size(name, given[1:])
@@ -399,12 +399,12 @@ def single_values(
     name: str, input_shape: Sequence[int], outputs: Optional[int]
 ) -> dict[str, int]:
     """
-    1 件に 1 つの値やクラスを出す雛形の, 引数の値を求める関数
+    1 件に 1 つの値やクラスを出すテンプレートの, 引数の値を求める関数
 
     Parameters
     ----------
     name: str
-        雛形の名前 (VALUE_AXES にある同梱の例)
+        テンプレートの名前 (VALUE_AXES にある同梱の例)
     input_shape: Sequence[int]
         入力の 1 件の形. (チャンネル, 空間...) の順で, バッチの軸は除く
     outputs: Optional[int]
@@ -419,7 +419,7 @@ def single_values(
     ----------
     ValueError
         出力の数が無いか 1 以上の整数でない場合, 形を読めない場合, 空間の軸の
-        数が雛形と違う場合と, 入力が小さすぎる場合
+        数がテンプレートと違う場合と, 入力が小さすぎる場合
     """
     # 出力の数の確認 (真偽値と小数は断る)
     if outputs is None:
@@ -448,19 +448,19 @@ def single_values(
 
 def fitting_templates(given: int, axes: dict[str, int]) -> list[str]:
     """
-    空間の軸の数に合う雛形の名前を返す関数
+    空間の軸の数に合うテンプレートの名前を返す関数
 
     Parameters
     ----------
     given: int
         入力の空間の軸の数
     axes: dict[str, int]
-        雛形ごとの空間の軸の数
+        テンプレートごとの空間の軸の数
 
     Returns
     ----------
     names: list[str]
-        合う雛形の名前 (無ければ空)
+        合うテンプレートの名前 (無ければ空)
     """
     names = [name for name, count in axes.items() if count == given]
 
@@ -469,26 +469,26 @@ def fitting_templates(given: int, axes: dict[str, int]) -> list[str]:
 
 def axes_message(name: str, given: int, axes: dict[str, int]) -> str:
     """
-    空間の軸の数が雛形と違うことと, 直し方の文を返す関数
+    空間の軸の数がテンプレートと違うことと, 直し方の文を返す関数
 
     Parameters
     ----------
     name: str
-        選んだ雛形の名前
+        選んだテンプレートの名前
     given: int
         入力の空間の軸の数
     axes: dict[str, int]
-        替える先に選べる雛形ごとの, 空間の軸の数 (選んだ雛形も含む)
+        替える先に選べるテンプレートごとの, 空間の軸の数 (選んだテンプレートも含む)
 
     Returns
     ----------
     message: str
         画面の文
     """
-    # 軸の数に合う雛形があればその名前, 無ければ形の直し方
+    # 軸の数に合うテンプレートがあればその名前, 無ければ形の直し方
     fitting = fitting_templates(given, axes)
     if fitting:
-        advice = f"雛形を {'、'.join(fitting)} に替えてください。"
+        advice = f"テンプレートを {'、'.join(fitting)} に替えてください。"
     elif given == 0:
         advice = (
             "データの分析の段階で、チャンネルの軸の選び方を確認してください。"
@@ -496,7 +496,7 @@ def axes_message(name: str, given: int, axes: dict[str, int]) -> str:
         )
     else:
         advice = (
-            f"空間の軸が {given} の配列に使える雛形はありません。断面ごとに "
+            f"空間の軸が {given} の配列に使えるテンプレートはありません。断面ごとに "
             "1 件に分けて、空間の軸を 2 にしてください。"
         )
     message = (
@@ -509,12 +509,12 @@ def axes_message(name: str, given: int, axes: dict[str, int]) -> str:
 
 def check_array_size(name: str, sizes: Sequence[int]) -> None:
     """
-    入力の空間の大きさが, 雛形で縮められる大きさかを確かめる関数
+    入力の空間の大きさが, テンプレートで縮められる大きさかを確かめる関数
 
     Parameters
     ----------
     name: str
-        雛形の名前
+        テンプレートの名前
     sizes: Sequence[int]
         入力の空間の軸ごとの大きさ
 
@@ -579,12 +579,12 @@ def read_array_shape(shape: Sequence[int], label: str) -> tuple[int, ...]:
 
 def check_array_axes(name: str, given: int, wanted: int) -> None:
     """
-    入力と正解の空間の軸の数が, 雛形に合うことを確かめる関数
+    入力と正解の空間の軸の数が, テンプレートに合うことを確かめる関数
 
     Parameters
     ----------
     name: str
-        雛形の名前 (ARRAY_AXES にある同梱の例)
+        テンプレートの名前 (ARRAY_AXES にある同梱の例)
     given: int
         入力の空間の軸の数
     wanted: int
@@ -597,9 +597,9 @@ def check_array_axes(name: str, given: int, wanted: int) -> None:
     Raises
     ----------
     ValueError
-        入力と正解で軸の数が違う場合と, 雛形の軸の数と違う場合
+        入力と正解で軸の数が違う場合と, テンプレートの軸の数と違う場合
     """
-    # 軸が雛形より 1 つ多いのは, 先頭に件の軸を残した形のことがある
+    # 軸がテンプレートより 1 つ多いのは, 先頭に件の軸を残した形のことがある
     axes = len(ARRAY_AXES[name])
     extra = COUNTED_SHAPE if axes + 1 in (given, wanted) else ""
 
@@ -614,7 +614,7 @@ def check_array_axes(name: str, given: int, wanted: int) -> None:
     if given == axes:
         return
 
-    # 替える先は, 選んだ雛形と同じ種類の値 (実数か複素数) を扱うもの
+    # 替える先は, 選んだテンプレートと同じ種類の値 (実数か複素数) を扱うもの
     counts = {
         other: len(names) for other, names in ARRAY_AXES.items()
         if (other in COMPLEX_ARRAYS) == (name in COMPLEX_ARRAYS)
@@ -643,12 +643,12 @@ def size_text(sizes: Sequence[int]) -> str:
 
 def template_places(name: str) -> dict[str, list[tuple[str, str, Any, int]]]:
     """
-    雛形の, 引数ごとの書き換える場所を返す関数
+    テンプレートの, 引数ごとの書き換える場所を返す関数
 
     Parameters
     ----------
     name: str
-        雛形の名前
+        テンプレートの名前
 
     Returns
     ----------
@@ -658,12 +658,12 @@ def template_places(name: str) -> dict[str, list[tuple[str, str, Any, int]]]:
     Raises
     ----------
     KeyError
-        書き換えられる雛形でない場合
+        書き換えられるテンプレートでない場合
     """
-    # 表にある雛形だけ
+    # 表にあるテンプレートだけ
     if name not in TEMPLATE_ARGS:
         raise KeyError(
-            f"{name} は書き換えられる雛形ではありません (雛形: "
+            f"{name} は書き換えられるテンプレートではありません (テンプレート: "
             f"{'、'.join(TEMPLATE_ARGS)})。"
         )
     places = TEMPLATE_ARGS[name]
