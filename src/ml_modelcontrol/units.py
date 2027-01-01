@@ -859,7 +859,7 @@ def output_ports(
                 for step in steps
             ):
                 raise ValueError(
-                    f"出力ポート {port} の取り出し方は、番号か名前の並びにして"
+                    f"出力ポート {port} の取り出し方は番号か名前の並びにして"
                     f"ください (今は {path!r})。"
                 )
             ports.append(PortSpec(port, path=list(steps)))

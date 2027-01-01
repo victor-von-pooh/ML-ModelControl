@@ -614,7 +614,7 @@ def check_array_axes(name: str, given: int, wanted: int) -> None:
     if given == axes:
         return
 
-    # 替える先は, 選んだテンプレートと同じ種類の値 (実数か複素数) を扱うもの
+    # 替える先は選んだテンプレートと同じ種類の値 (実数か複素数) を扱うもの
     counts = {
         other: len(names) for other, names in ARRAY_AXES.items()
         if (other in COMPLEX_ARRAYS) == (name in COMPLEX_ARRAYS)
