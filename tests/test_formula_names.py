@@ -222,7 +222,7 @@ CASES = [
      lambda v: nn.Upsample(9, mode="linear", align_corners=True)(
          v.x[None, None]
      )[0, 0]),
-    # torch.grid_sampler の場所は横, 縦の順で -1 から 1
+    # torch.grid_sampler の場所は, 横, 縦の順で -1 から 1
     ("grid_sample", "resample(A, p)", lambda v: torch.grid_sampler(
         v.A[None, None], v.p.flip(-1)[None, None] / 1.5 - 1, 0, 1, True
     )[0, 0, 0], {"p": (7, 2)}),

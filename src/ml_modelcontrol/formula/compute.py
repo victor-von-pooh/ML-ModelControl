@@ -3356,7 +3356,7 @@ def wave_length(length: Any, count: int, step: int, most: int) -> int:
         raise FormulaError(
             f"istft の 4 つ目 (波形の長さ {size:,}) が長すぎます。時刻が "
             f"{count:,} 個で、ずらす数が {step:,} の表から戻せるのは"
-            f"{most:,} までです。"
+            f" {most:,} までです。"
         )
 
     return size

@@ -545,7 +545,7 @@ def test_timm_layers(tmp_path: Path, name: str, shapes: list) -> None:
 
 def test_unknown_order_stops(tmp_path: Path) -> None:
     """
-    途中の出力が何番目の層のものかを確かめられないモデルでは推測した層の値を返
+    途中の出力が何番目の層のものかを確かめられないモデルでは, 推測した層の値を返
     さずに, 理由を伝えて断ることを確かめる関数
 
     Parameters

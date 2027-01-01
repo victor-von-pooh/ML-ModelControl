@@ -533,7 +533,7 @@ def test_axis_of_unknown_part() -> None:
     torch.testing.assert_close(tried(value)[0], value.mean(dim=1))
     assert tried(torch.randn(3, 6, 6)) == (None, NO_AXIS)
 
-    # 画像の値でも, 特徴が 1 番目に並ぶ層を持たない部品では最後の軸も見る
+    # 画像の値でも, 特徴が 1 番目に並ぶ層を持たない部品では, 最後の軸も見る
     value = torch.randn(3, 5, 7, 6)
     torch.testing.assert_close(tried(value)[0], value.mean(dim=(1, 2)))
     assert tried(torch.randn(3, 6, 5, 6)) == (None, NO_AXIS)
@@ -730,7 +730,7 @@ def test_inputs_without_shape_are_items(known: str) -> None:
 
 def test_frames_go_back_to_items() -> None:
     """
-    コマごとに計算するために件とコマの軸を合わせた値は理由を付けて除き, 元の並
+    コマごとに計算するために件とコマの軸を合わせた値は, 理由を付けて除き, 元の並
     びに戻した後の部品は取り出すことを確かめる関数
 
     Parameters
@@ -794,7 +794,7 @@ def test_features_without_layers(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    中の層を選べないモデルの特徴の部品では部品が 1 件に 1 つにまとめた値を返す
+    中の層を選べないモデルの特徴の部品では, 部品が 1 件に 1 つにまとめた値を返す
     ことを確かめる関数
 
     Parameters
@@ -1015,7 +1015,7 @@ def test_value_is_followed_out_of_blocks() -> None:
 
 def test_value_used_twice_around_blocks() -> None:
     """
-    部分モデルの外と中のどちらかで 2 か所に渡る値は片方の活性化関数の後の値に取
+    部分モデルの外と中のどちらかで 2 か所に渡る値は, 片方の活性化関数の後の値に取
     り替えないことを確かめる関数
 
     Parameters
@@ -1148,7 +1148,7 @@ def test_nearest_part_takes_the_sum() -> None:
 def test_norm_without_owner_is_kept() -> None:
     """
     手前に重みを持つ部品の無い正規化は自分の部品として並ぶことを確かめる関数.
-    手前の部品の値がほかにも使われるときは正規化を別の部品としては並べない
+    手前の部品の値がほかにも使われるときは, 正規化を別の部品としては並べない
 
     Parameters
     ----------

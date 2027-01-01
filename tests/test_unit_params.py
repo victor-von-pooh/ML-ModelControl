@@ -397,7 +397,7 @@ def test_unit_param_depth_and_cycle(residual: Any) -> None:
     assert [issue["code"] for issue in issues] == ["invalid_spec"]
     assert "深すぎます" in issues[0]["message"]
 
-    # YAML の &a と *a の循環は引数の部品でもリストでもエラー
+    # YAML の &a と *a の循環は, 引数の部品でもリストでもエラー
     spec = yaml.safe_load("""
 format_version: 3
 inputs: {x: {shape: [2, 3]}}

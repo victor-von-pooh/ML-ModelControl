@@ -143,7 +143,7 @@ def export_python(
         このライブラリを入れなくても動くコードにするか. 演算 (op.Add など)
         と Hugging Face の部品のクラスの定義をコードに書き写す. False の
         場合は ml_modelcontrol から読み込む. 外部のライブラリ (PyTorch
-        Geometric, timm など) の部品はどちらでもそのライブラリから読み込む
+        Geometric, timm など) の部品は, どちらでもそのライブラリから読み込む
 
     Returns
     ----------

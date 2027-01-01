@@ -703,7 +703,7 @@ class AxisMap:
                 return Spread((mixed,) * len(sizes), sizes)
             fits = not main and len(lead.lines) == 3
             if fits and isinstance(module, nn.RNNBase):
-                # 層ごとの最後の状態 (h_n, c_n) は件の軸が 2 番目
+                # 層ごとの最後の状態 (h_n, c_n) は, 件の軸が 2 番目
                 lines = [Line() for _ in sizes]
                 lines[-2] = lead.lines[batch]
                 return Spread(tuple(lines), sizes)
