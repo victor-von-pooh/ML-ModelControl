@@ -59,7 +59,7 @@ def read_autoencoder(
     if kind not in ("AutoencoderKL", "AutoencoderTiny") or colors != {3}:
         raise ValueError(
             f"{model_name} はこの部品で使える VAE ではありません。使えるのは"
-            "RGB の画像を読む AutoencoderKL と AutoencoderTiny だけです。"
+            " RGB の画像を読む AutoencoderKL と AutoencoderTiny だけです。"
             "stabilityai/sd-vae-ft-mse か madebyollin/taesd のような VAE を選ん"
             "でください。"
         )
