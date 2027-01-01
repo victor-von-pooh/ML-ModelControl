@@ -330,7 +330,7 @@ def test_mask_stays_in_its_branch(how: str) -> None:
     near(result.found["patch", None], values["patch"].mean(dim=1))
     assert result.skipped == {}
     if how == "add":
-        # 後に計算した方は, 足した後の値. 片方の余白の位置は使わない
+        # 後に計算した方は足した後の値. 片方の余白の位置は使わない
         near(result.found[
             max(("text", "image"), key=model.order.index), None
         ], used_mean(values["both"], IDS))
