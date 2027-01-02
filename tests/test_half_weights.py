@@ -63,3 +63,35 @@ def test_half_weights_are_trained_in_full_precision(
         optimizer.step()
         optimizer.zero_grad()
     assert all(torch.isfinite(value).all() for value in model.parameters())
+
+
+def test_quantized_model_is_still_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    量子化したモデルは自分の float() を断るので, それを呼ばずに読めることを
+    確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        float() を, 量子化したモデルと同じように断る関数に替える
+
+    Returns
+    ----------
+    None
+    """
+    config = transformers.BertConfig(
+        vocab_size=32, hidden_size=16, num_hidden_layers=1,
+        num_attention_heads=2, intermediate_size=16
+    )
+    transformers.BertModel(config).half().save_pretrained(tmp_path)
+
+    def refuse(self: torch.nn.Module, *args: object) -> None:
+        raise ValueError("`.float()` is not supported for quantized model.")
+
+    monkeypatch.setattr(transformers.PreTrainedModel, "float", refuse)
+    model = HuggingFaceModel("AutoModel", str(tmp_path))
+    assert {value.dtype for value in model.parameters()} == {torch.float32}

@@ -386,8 +386,9 @@ class HuggingFaceModel(nn.Module):
             self.model = model_cls.from_config(config)
 
         # 16 ビットで配られた重みのまま学習すると, 2 回目の更新から損失が nan に
-        # なることがあり, 後ろの層とも精度が合わないので, 32 ビットにそろえる
-        self.model.float()
+        # なることがあり, 後ろの層とも精度が合わないので, 32 ビットにそろえる.
+        # 量子化したモデルの float() はエラーになるので, 外側の部品から呼ぶ
+        self.float()
         whole = self.model
 
         # エンコーダーとデコーダーを持つモデル (Whisper, T5 など) は, デコー
