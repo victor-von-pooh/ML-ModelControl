@@ -8,7 +8,7 @@ from ml_modelcontrol import build_model, compare_seen, measure_seen, validate
 
 def rays(count: int, generator: torch.Generator) -> torch.Tensor:
     """
-    向きから受ける電波に雑音を足した, 複素数の値を返す関数
+    向きから受ける電波にノイズを足した, 複素数の値を返す関数
 
     Parameters
     ----------
@@ -34,7 +34,7 @@ def rays(count: int, generator: torch.Generator) -> torch.Tensor:
 # 1 件の値の作り方
 MAKERS = {
     "電波": rays,
-    "雑音": lambda count, generator: torch.randn(
+    "ノイズ": lambda count, generator: torch.randn(
         count, 16, generator=generator
     ),
     "画像": lambda count, generator: torch.rand(

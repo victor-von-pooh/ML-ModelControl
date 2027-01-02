@@ -83,7 +83,7 @@ def latent_scale(config: Any) -> tuple[torch.Tensor, torch.Tensor]:
     """
     潜在表現の大きさを 1 くらいにそろえる, 引く値と掛ける値を返す関数
 
-    そろえ方は VAE ごとに違い, そろえないと足す雑音との比が狂うため
+    そろえ方は VAE ごとに違い, そろえないと足すノイズとの比が狂うため
 
     Parameters
     ----------

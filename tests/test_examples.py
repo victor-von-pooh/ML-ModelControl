@@ -762,7 +762,7 @@ def test_point_cloud_classifier_example() -> None:
 
 def test_denoise_audio_example() -> None:
     """
-    雑音の除去の例が, (バッチ, チャンネル, 標本の数) の波形から同じ形の
+    ノイズ除去の例が, (バッチ, チャンネル, 標本の数) の波形から同じ形の
     波形を出し, 入力をそのまま通す道を持ち, 正解の波形との L1 で学習して
     入力をそのまま返すモデルより正解に近づくことを確かめる関数
 
@@ -793,7 +793,7 @@ def test_denoise_audio_example() -> None:
         # 推定した差分が 0 なら入力をそのまま返す (入力を通す道)
         assert torch.equal(passed, noisy)
 
-    # 学習のスクリプトと同じ波形の L1 で, 正弦波に足した雑音を減らせる
+    # 学習のスクリプトと同じ波形の L1 で, 正弦波に足したノイズを減らせる
     torch.manual_seed(0)
     model.train()
     steps = torch.arange(2000) / 16000
