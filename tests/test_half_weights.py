@@ -102,7 +102,7 @@ def test_language_model_keeps_given_precision(
     tmp_path: Path, half: torch.dtype
 ) -> None:
     """
-    文を書くモデルは, LoRA で元の重みを小さいまま持てるように, 配られた型の
+    言語モデルは, LoRA で元の重みを小さいまま持てるように, 配られた型の
     まま読むことを確かめる関数
 
     Parameters
@@ -122,3 +122,34 @@ def test_language_model_keeps_given_precision(
     transformers.GPT2LMHeadModel(config).to(half).save_pretrained(tmp_path)
     model = HuggingFaceModel("AutoModelForCausalLM", str(tmp_path))
     assert {value.dtype for value in model.parameters()} == {half}
+
+
+def test_captioning_model_is_read_in_full_precision(tmp_path: Path) -> None:
+    """
+    画像から文を書くモデルは, 学習で損失が nan にならないように, 16 ビットで
+    配られていても 32 ビットで読むことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    config = transformers.VisionEncoderDecoderConfig(
+        encoder=transformers.ViTConfig(
+            hidden_size=16, num_hidden_layers=1, num_attention_heads=2,
+            intermediate_size=32, image_size=16, patch_size=8
+        ).to_dict(),
+        decoder=transformers.GPT2Config(
+            vocab_size=32, n_embd=16, n_layer=1, n_head=2, n_positions=16,
+            add_cross_attention=True
+        ).to_dict()
+    )
+    transformers.VisionEncoderDecoderModel(config).to(
+        torch.float16
+    ).save_pretrained(tmp_path)
+    model = HuggingFaceModel("AutoModelForImageTextToText", str(tmp_path))
+    assert {value.dtype for value in model.parameters()} == {torch.float32}

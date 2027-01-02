@@ -388,10 +388,10 @@ class HuggingFaceModel(nn.Module):
         # 16 ビットで配られた重みのまま学習すると, 2 回目の更新から損失が nan に
         # なることがあり, 後ろの層とも精度が合わないので, 32 ビットにそろえる.
         # 量子化したモデルの float() はエラーになるので, 外側の部品から呼ぶ.
-        # 文を書く大きなモデルは配られた型のまま読む. LoRA では元の重みを
-        # 変えないので 16 ビットのまま持ち, 全ての重みを学習するときは呼ぶ側が
-        # 32 ビットにする
-        if kind not in ("AutoModelForCausalLM", "AutoModelForImageTextToText"):
+        # 言語モデルは配られた型のまま読む. LoRA では元の重みを変えないので
+        # 16 ビットのまま持ち, 全ての重みを学習するときは呼ぶ側が 32 ビットに
+        # する
+        if kind != "AutoModelForCausalLM":
             self.float()
         whole = self.model
 
