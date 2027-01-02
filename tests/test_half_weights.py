@@ -95,3 +95,30 @@ def test_quantized_model_is_still_read(
     monkeypatch.setattr(transformers.PreTrainedModel, "float", refuse)
     model = HuggingFaceModel("AutoModel", str(tmp_path))
     assert {value.dtype for value in model.parameters()} == {torch.float32}
+
+
+@pytest.mark.parametrize("half", [torch.float16, torch.bfloat16])
+def test_language_model_keeps_given_precision(
+    tmp_path: Path, half: torch.dtype
+) -> None:
+    """
+    文を書くモデルは, LoRA で元の重みを小さいまま持てるように, 配られた型の
+    まま読むことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+    half: torch.dtype
+        配る重みの型
+
+    Returns
+    ----------
+    None
+    """
+    config = transformers.GPT2Config(
+        vocab_size=32, n_embd=16, n_layer=1, n_head=2, n_positions=16
+    )
+    transformers.GPT2LMHeadModel(config).to(half).save_pretrained(tmp_path)
+    model = HuggingFaceModel("AutoModelForCausalLM", str(tmp_path))
+    assert {value.dtype for value in model.parameters()} == {half}
