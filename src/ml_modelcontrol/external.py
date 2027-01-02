@@ -384,6 +384,10 @@ class HuggingFaceModel(nn.Module):
                 model_name, **options, **extra
             )
             self.model = model_cls.from_config(config)
+
+        # 16 ビットで配られた重みのまま学習すると, 2 回目の更新から損失が nan に
+        # なることがあり, 後ろの層とも精度が合わないので, 32 ビットにそろえる
+        self.model.float()
         whole = self.model
 
         # エンコーダーとデコーダーを持つモデル (Whisper, T5 など) は, デコー
@@ -1616,9 +1620,6 @@ class ImageFeatures(nn.Module):
             model_name, [name for name in fresh if "pooler" not in name]
         )
 
-        # 半分の精度で配られた重みもあるので, 後ろの層の精度にそろえる
-        self.body.float()
-
         # 0 から 1 の RGB の直し方と, 画像全体の特徴を pooler から取るか. 推
         # 論でも同じ計算になるように, 重みと一緒に保存する
         color, base, self.size = self.color_rule(
@@ -2031,8 +2032,6 @@ class AudioFeatures(nn.Module):
             name for name in self.body.missing if "mask" not in name
         ])
 
-        # 半分の精度で配られた重みもあるので, 特徴抽出器の値の精度にそろえる
-        self.body.float()
         self.main = getattr(self.body.model, "main_input_name", None)
         if self.main not in ("input_values", "input_features"):
             raise ValueError(
@@ -2384,8 +2383,6 @@ class TextFeatures(nn.Module):
             name for name in self.body.missing if "pooler" not in name
         ])
 
-        # 半分の精度で配られた重みもあるので, 後ろの層の精度にそろえる
-        self.body.float()
         if getattr(self.body.model, "main_input_name", "") != "input_ids":
             raise ValueError(
                 f"{model_name} は文を読むモデルではないので、この部品では使えま"
