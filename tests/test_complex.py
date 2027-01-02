@@ -873,7 +873,7 @@ def received_waveform(count: int) -> tuple[torch.Tensor, torch.Tensor]:
     通信で受け取った波形と, 送った波形の組を作る関数
 
     増幅器のひずみ (大きいほど縮み, 位相も回る), 遅れて届く反射の重なり,
-    全体の位相の回転と雑音を加える
+    全体の位相の回転とノイズを加える
 
     Parameters
     ----------
@@ -909,7 +909,7 @@ def spread_wavefront(count: int) -> tuple[torch.Tensor, torch.Tensor]:
     """
     離れた面で測った光の波面と, 物体の面の波の組を作る関数
 
-    物体の面の波を, 角スペクトル法で離れた面まで進め, 全体の位相の回転と雑音を
+    物体の面の波を, 角スペクトル法で離れた面まで進め, 全体の位相の回転とノイズを
     加える
 
     Parameters
@@ -933,7 +933,7 @@ def spread_wavefront(count: int) -> tuple[torch.Tensor, torch.Tensor]:
     source = torch.polar((1.0 + 0.3 * smooth.imag).clamp_min(0.1),
                          smooth.real)
 
-    # 空間の周波数ごとの位相のずれ, 全体の位相の回転と雑音
+    # 空間の周波数ごとの位相のずれ, 全体の位相の回転とノイズ
     turn = torch.polar(torch.ones_like(square), 1.1 - 40.0 * square)
     measured = torch.fft.ifft2(torch.fft.fft2(source) * turn)
     measured = measured + 0.02 * random_complex(count, 1, 16, 16, seed=1)

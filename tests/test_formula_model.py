@@ -65,7 +65,7 @@ HEAT = {
     "outputs": {"value": {"shape": [2, 1], "dtype": "float32"}}
 }
 
-# 雑音から点を作るモデル
+# ノイズから点を作るモデル
 CLOUD = {
     "format_version": 4, "formula": "scale * G(z)", "inputs": {},
     "values": {"z": "normal(件数, 3)"},
